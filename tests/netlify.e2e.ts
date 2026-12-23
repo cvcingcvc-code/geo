@@ -24,6 +24,18 @@ test.describe('首屏预览', () => {
       await expectPreview(page)
     }
   })
+
+  test('工作台未执行脚本时仍可读摘要、访问完整预览和下载报告', async ({ page }) => {
+    const response = await page.goto('/demo/')
+    expect(response?.status()).toBe(200)
+    const root = page.locator('#root')
+    const text = await root.innerText()
+    for (const label of ['模拟', '已搜到', '待核实']) expect(text).toContain(label)
+    for (const n of [68, 62, 20]) expect(text).toMatch(new RegExp(`\\b${n}\\b`))
+    await expect(root.locator('a[href="/preview/"]')).toBeVisible()
+    await expect(root.locator('a[href="/GEO-report.pdf"]')).toBeVisible()
+    await fits(page)
+  })
 })
 
 test('公开概览支持按逐题结论筛选、编号检索和进入工作台', async ({ page }) => {
@@ -56,6 +68,80 @@ test('公开概览支持按逐题结论筛选、编号检索和进入工作台',
     .click()
   await expect(page).toHaveURL(/\/demo\/?(?:[?#].*)?$/)
   await expect(page.locator('.donut b')).toHaveText('68')
+})
+
+test('公开概览可查看新增和丢失问题、切换平台证据并直接下载 PDF', async ({ page }) => {
+  for (const path of ['/preview/', '/']) {
+    await page.goto(path)
+    const rows = page.locator('[data-geo-preview] tbody tr:visible')
+    for (const [change, label, count] of [
+      ['gained', '新增', 10],
+      ['lost', '丢失', 2],
+    ] as const) {
+      await page.locator(`button[data-change-filter="${change}"]`).click()
+      await expect(rows).toHaveCount(count)
+      await expect(rows.filter({ hasText: label })).toHaveCount(count)
+    }
+    await page.locator('button[data-filter=""]').click()
+    await expect(rows).toHaveCount(150)
+    await page.locator('input[type=search]').fill('S001')
+    await expect(rows).toHaveCount(1)
+    await rows.first().locator('.question-link').first().click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    for (const label of ['S001', '模拟数据', '青岚数字科技']) await expect(dialog).toContainText(label)
+    const qwen = dialog.getByRole('tab', { name: /千问/ })
+    await qwen.click()
+    await expect(qwen).toHaveAttribute('aria-selected', 'true')
+    await fits(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  }
+
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.locator('a[href="/GEO-report.pdf"]').first().click(),
+  ])
+  expect(await pdf.failure()).toBeNull()
+  expect(
+    readFileSync(await pdf.path())
+      .subarray(0, 5)
+      .toString(),
+  ).toBe('%PDF-')
+})
+
+test('按平台查看覆盖、分享指定问题并区分缺少采样', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const assets: string[] = []
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname.startsWith('/assets/')) assets.push(req.url())
+  })
+  await page.goto('/')
+  const rows = page.locator('tbody tr:visible')
+  for (const [i, count] of [40, 30, 20, 10].entries()) {
+    await page.locator('[data-platform]').nth(i).click()
+    await expect(rows).toHaveCount(count)
+  }
+  await page.locator('[data-change-filter="gained"]').click()
+  await rows.first().locator('.question-link').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('S059')
+  await btn(page, '下一题').click()
+  await expect(dialog).toContainText('S060')
+  await dialog.getByRole('tab', { name: /千问/ }).click()
+  await btn(page, '复制本题链接').click()
+  await expect(dialog.getByRole('status')).toHaveText('已复制')
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toBe(new URL('/preview/?q=S060&p=qwen', page.url()).href)
+  await page.goto(link)
+  await expect(dialog).toContainText('S060')
+  await expect(dialog.getByRole('tab', { name: /千问/ })).toHaveAttribute('aria-selected', 'true')
+  await btn(page, '关闭').click()
+  await expect(page).toHaveURL(/\/preview\/$/)
+  await page.goto('/preview/?q=S131&p=yuanbao')
+  await expect(dialog).toContainText('尚未取得')
+  await expect(dialog).not.toContainText('模拟回答')
+  expect(assets).toEqual([])
 })
 
 const runtimeScript = /\/assets\/runtime-[\w-]+\.js(?:\?.*)?$/

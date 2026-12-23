@@ -1,4 +1,5 @@
 import { publicReport } from './public-report'
+import type { ExportData } from '../server/services/reports'
 import { mkdirSync, renameSync } from 'node:fs'
 import { build as viteBuild } from 'vite'
 import { build } from 'esbuild'
@@ -13,6 +14,38 @@ const root = process.cwd()
 const output = resolve('netlify-site')
 const file = (name: string) => join(output, name)
 const digest = (input: Uint8Array | string) => createHash('sha256').update(input).digest('hex')
+
+// 放在 React 根节点内。禁用脚本或主包被拦截时，访客仍能查看整表和下载报告。
+function fallback({ summary: s, round }: ExportData) {
+  assert.equal(round.entity.name, '青岚数字科技')
+  assert.equal(round.entry, 'demo')
+  assert.equal(round.no, 2)
+  return `<main data-geo-fallback>
+  <style>
+    [data-geo-fallback]{max-width:560px;margin:clamp(20px,9vh,100px) auto;padding:0 18px;color:#142c46;font:15px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
+    [data-geo-fallback] section{background:#fff;border:1px solid #dfe8ef;border-radius:18px;padding:clamp(18px,5vw,36px)}
+    [data-geo-fallback] header{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px}
+    [data-geo-fallback] h1{font-size:clamp(20px,4vw,25px);margin:24px 0 4px}
+    [data-geo-fallback] small{color:#88510a;font-size:13px}
+    [data-geo-fallback] dl{display:grid;grid-template-columns:1fr auto;gap:12px;margin:22px 0;padding:18px;background:#f3f8fa;border-radius:12px}
+    [data-geo-fallback] dd{margin:0;font-weight:700;color:#087e78;text-align:right}
+    [data-geo-fallback] a{display:block;text-align:center;font-weight:600;padding:12px 4px;border-radius:10px;color:#08736c}
+    [data-geo-fallback] a:first-of-type{background:#08736c;color:white}
+  </style>
+  <section>
+    <header><img src="/logo.svg" width="34" height="34" alt="">基连互动 GEO</header>
+    <h1>青岚数字科技 · 第 ${round.no} 轮复测</h1>
+    <small>模拟数据，非平台实测</small>
+    <dl>
+      <dt>已搜到</dt><dd>${s.FOUND} 条</dd>
+      <dt>四平台均未搜到</dt><dd>${s.NOT_FOUND} 条</dd>
+      <dt>待核实</dt><dd>${s.PENDING} 条</dd>
+    </dl>
+    <a href="/preview/">查看全部 ${s.total} 条问题 →</a>
+    <a href="/GEO-report.pdf" download>下载完整报告（PDF）</a>
+  </section>
+</main>`
+}
 
 // 使用独立的空目录和内存数据库生成固定演示。启动时不加载仓库 .env 或 .data。
 async function makeSeed() {
@@ -30,22 +63,34 @@ async function makeSeed() {
       for (const name of ['sessions', 'jobs', 'costs', 'attachments', 'shares']) {
         assert.equal(db.count('SELECT COUNT(*) AS n FROM ' + name), 0)
       }
-      const { exportData } = await import('../server/services/reports')
+      const { exportData, pdfFor } = await import('../server/services/reports')
       const { demoAccounts, access } = await import('../server/auth')
       const { pid, id } = db.one<{ pid: string; id: string }>('SELECT pid,id FROM rounds WHERE no=2')
       const d = exportData(access(db, demoAccounts(db).customer, pid), id, {})
-      writeFileSync(file('index.html'), publicReport(d, root))
       const { instantDemo } = await import('./instant-demo')
       const { boot, evidence } = instantDemo(db)
+      writeFileSync(file('index.html'), publicReport(d, root, evidence))
+      const preview = fallback(d)
+      // 使用随站点发布的中文字体，构建机无需安装额外字库。
+      const previousFont = process.env.PDF_FONT
+      try {
+        process.env.PDF_FONT = file('assets/ReportSC.otf')
+        writeFileSync(file('GEO-report.pdf'), await pdfFor(d))
+      } finally {
+        if (previousFont === undefined) delete process.env.PDF_FONT
+        else process.env.PDF_FONT = previousFont
+      }
       const payload = gzipSync(boot, { level: 9 }).toString('base64')
       const workbench = readFileSync(file('workbench.html'), 'utf8')
       assert.match(workbench, /<div id="root"><\/div>/)
       writeFileSync(
         file('workbench.html'),
-        workbench.replace(
-          '</body>',
-          `<script id="geo-sample" type="application/octet-stream">${payload}</script></body>`,
-        ),
+        workbench
+          .replace('<div id="root"></div>', `<div id="root">${preview}</div>`)
+          .replace(
+            '</body>',
+            `<script id="geo-sample" type="application/octet-stream">${payload}</script></body>`,
+          ),
       )
       writeFileSync(file('assets/evidence.bin'), gzipSync(evidence, { level: 9 }))
       const path = join(temp, 'sample.sqlite')

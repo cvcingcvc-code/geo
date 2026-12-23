@@ -20,6 +20,24 @@ function readDir() {
   }
   return contents
 }
+function validateReport(bytes) {
+  const pdf = Buffer.from(bytes).toString('latin1')
+  assert.match(pdf, /^%PDF-1\.\d/)
+  const offset = pdf.match(/startxref\s+(\d+)\s+%%EOF\s*$/)?.[1]
+  assert(offset && pdf.startsWith('xref', Number(offset)), '公开报告缺少完整的 PDF 索引')
+  assert((pdf.match(/\/Type\s+\/Page\b/g) ?? []).length >= 10, '公开报告应包含全部 150 题')
+  assert.match(pdf, /\/FontFile3\b/)
+  assert.match(pdf, /\/ToUnicode\b/)
+  for (const text of ['基连互动 GEO', '检索覆盖'])
+    assert(pdf.includes(Buffer.from(text, 'utf16le').swap16().toString('latin1')), '报告元数据不匹配')
+  // PDFKit 的对象均按行输出，检查字典项时不扫描压缩的字体和页面流。
+  const objects = pdf.replace(/\nstream\r?\n[\s\S]*?\nendstream\b/g, '')
+  assert(
+    !/\/(?:JavaScript|JS|OpenAction|Launch|URI|EmbeddedFiles?|Encrypt)\b/.test(objects),
+    '公开报告包含非预期对象',
+  )
+}
+
 function validate(files) {
   const asText = (name) => new TextDecoder().decode(files[name])
   const manifest = JSON.parse(asText('runtime-cache.json'))
@@ -46,6 +64,7 @@ function validate(files) {
     'geo-sw.js',
     'logo.svg',
     'GEO_template.csv',
+    'GEO-report.pdf',
     ...resources,
     ...runtime,
   ]
@@ -66,6 +85,7 @@ function validate(files) {
         /-----BEGIN [^-\n]*PRIVATE KEY-----|https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.netlify\.com)\//,
       )
   }
+  validateReport(files['GEO-report.pdf'])
   const overview = asText('index.html')
   assert.equal(asText('preview/index.html'), overview)
   assert.equal(asText('demo/index.html'), asText('workbench.html'))
@@ -74,6 +94,11 @@ function validate(files) {
   assert.match(overview, /src=["']\/overview\.js["']/)
   assert.doesNotMatch(overview, /src=["']\/assets\/index-[\w-]+\.js["']/)
   const workbench = asText('workbench.html')
+  for (const html of [overview, workbench])
+    assert(/href=["']\/GEO-report\.pdf["']/.test(html), '缺少公开 PDF 下载入口')
+  assert(/<div id="root">\s*<main data-geo-fallback/.test(workbench), '工作台缺少静态概览')
+  assert(workbench.includes('href="/preview/"'), '工作台缺少完整预览链接')
+  assert(workbench.includes('模拟数据，非平台实测'), '工作台静态概览缺少演示提示')
   const boot = workbench.match(
     /id="geo-sample" type="application\/octet-stream">([A-Za-z0-9+/=]+)<\/script>/,
   )?.[1]

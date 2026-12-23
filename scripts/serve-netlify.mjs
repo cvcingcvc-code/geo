@@ -28,6 +28,7 @@ const types = {
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.otf': 'font/otf',
+  '.pdf': 'application/pdf',
   '.wasm': 'application/wasm',
   '.csv': 'text/csv; charset=utf-8',
   '.json': 'application/json',
