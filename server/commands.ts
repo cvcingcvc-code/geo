@@ -1,3 +1,4 @@
+import { showcase } from './services/showcase'
 import { importEvidence } from './services/intake'
 import { samplingProgress } from './services/progress'
 import { wordbankCommands, wordbank } from './services/wordbank'
@@ -96,6 +97,7 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   封存报告: seal,
   提交检测: record,
   批量采样回填: importEvidence,
+  建立运营演练: showcase,
   复核证据: reviewAttempt,
   随机抽查: draw,
   反馈异议: feedback,

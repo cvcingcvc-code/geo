@@ -1,4 +1,6 @@
+import { policies } from './services/rules'
 import { workerReady } from './health'
+import { portfolio } from './services/portfolio'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
@@ -193,6 +195,10 @@ export async function buildApp(live: Store, demo?: Store) {
     await checkUpload(context(req), req.body)
     return dispatch(context(req), req.body)
   })
+  app.get(base + '/portfolio/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => portfolio(ctx, (req.params as { id: string }).id), true)
+  })
   app.get(base + '/competition/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => competition(ctx, (req.params as { id: string }).id), true)
@@ -233,8 +239,33 @@ export async function buildApp(live: Store, demo?: Store) {
       const ctx = context(req)
       const { rid, format } = req.params as { rid: string; format: string }
       ensure(['pdf', 'csv', 'zip', 'xlsx', 'delivery'].includes(format), '格式不支持')
-      const d = ctx.db.transaction(() => exportData(ctx, rid, req.query as Record<string, string>), true)
-      audit(ctx.db, ctx.pid, ctx.user.id, '导出 ' + format, rid)
+      const grant = () => {
+        const current = context(req)
+        const entry = ctx.db.one<{ entry: Parameters<typeof policies>[1] }>(
+          'SELECT entry FROM rounds WHERE pid=? AND id=?',
+          ctx.pid,
+          rid,
+        ).entry
+        const time = Date.now()
+        const evidence = ctx.db.one(
+          `SELECT min(a.expires) AS nearest,count(*) AS records FROM attempts a
+          JOIN cells c ON a.cell=c.id AND a.pid=c.pid JOIN rounds r ON r.id=c.rid AND r.pid=c.pid
+          WHERE a.pid=? AND r.entry=? AND a.purged IS NULL AND a.expires>?`,
+          ctx.pid,
+          entry,
+          time,
+        )
+        return JSON.stringify([current.user.id, current.role, policies(current, entry), evidence])
+      }
+      const { d, permission } = ctx.db.transaction(
+        () => ({ permission: grant(), d: exportData(ctx, rid, req.query as Record<string, string>) }),
+        true,
+      )
+      const send = (mime: string, bytes: Buffer | string) => {
+        ensure(permission === grant(), '生成期间权限或证据已变化，请刷新后重试', 409)
+        audit(ctx.db, ctx.pid, ctx.user.id, '导出 ' + format, rid)
+        return res.type(mime).send(bytes)
+      }
       res.header(
         'Content-Disposition',
         'attachment; filename="GEO-R' +
@@ -244,11 +275,11 @@ export async function buildApp(live: Store, demo?: Store) {
           (format === 'delivery' ? 'zip' : format) +
           '"',
       )
-      if (format === 'delivery') return res.type('application/zip').send(await deliveryPackage(ctx, d))
-      if (format === 'xlsx') return res.type(excelMime).send(await workbook(deliveryTables(ctx, d)))
-      if (format === 'csv') return res.type('text/csv; charset=utf-8').send(csvFor(d))
-      if (format === 'pdf') return res.type('application/pdf').send(await pdfFor(d))
-      return res.type('application/zip').send(await archiveFor(ctx, d))
+      if (format === 'delivery') return send('application/zip', await deliveryPackage(ctx, d))
+      if (format === 'xlsx') return send(excelMime, await workbook(deliveryTables(ctx, d)))
+      if (format === 'csv') return send('text/csv; charset=utf-8', csvFor(d))
+      if (format === 'pdf') return send('application/pdf', await pdfFor(d))
+      return send('application/zip', await archiveFor(ctx, d))
     },
   )
   app.get(base + '/cells/:cell', async (req) => detail(context(req), (req.params as { cell: string }).cell))

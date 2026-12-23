@@ -103,6 +103,14 @@ export function seedDemo(db: Store) {
       db.run('UPDATE rounds SET starts=?,ends=?,created=? WHERE id=?', start, end, start, id)
       seal(reviewer, { rid: id }, end)
     }
+    // 仅给新建的合成项目补充示例服务区间。首轮结束后的下一自然日开始服务。
+    const demoDate = (v: number) => new Date(v + 8 * 3600000).toISOString().slice(0, 10)
+    db.run(
+      "UPDATE projects SET profile=json_set(profile,'$.start',?,'$.end',?) WHERE id=?",
+      demoDate(today - 6 * day),
+      demoDate(today + 23 * day),
+      pid,
+    )
     const practice = createProject(db, u.admin, {
       name: '云溪咨询 · 练习项目',
       brand: '云溪咨询',

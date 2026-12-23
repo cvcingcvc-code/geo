@@ -31,6 +31,7 @@ type Post = {
   channel: string
   url: string
   published: number
+  status: string
   verified: number | null
 }
 export function briefFor(
@@ -41,6 +42,7 @@ export function briefFor(
   period: Period,
   until: number,
   filtered: boolean,
+  scheduled = false,
 ) {
   const { pid, db } = ctx
   const relevant = all.filter((x) => x.scope === r.scope && x.entry === r.entry && x.no <= r.no)
@@ -68,7 +70,9 @@ export function briefFor(
       ? r.starts
       : period === 'service'
         ? Math.min(first.starts, first.created)
-        : midnight(until - 1) - day * { day: 0, week: 6, month: 29 }[period]
+        : scheduled && period === 'month'
+          ? Date.parse(isoDay(until - 1).slice(0, 7) + '-01T00:00:00+08:00')
+          : midnight(until - 1) - day * { day: 0, week: 6, month: 29 }[period]
   const range = isoDay(start) + ' 至 ' + isoDay(until - 1)
   // 工作量按项目统计，轮次与入口只作证据范围，不能把发布算作新增覆盖。
   const scoped = !filtered && r.scope === 'formal'
@@ -92,10 +96,11 @@ export function briefFor(
     : []
   const posts = scoped
     ? db.all<Post>(
-        `SELECT v.article,v.version,l.channel,CASE WHEN l.verified<? THEN l.url ELSE '' END url,l.published,
-   CASE WHEN l.verified<? THEN l.verified END verified FROM releases l
-   JOIN versions v ON v.id=l.versionId AND v.pid=l.pid WHERE l.pid=? AND l.published>=? AND l.published<? AND l.created<? ORDER BY l.published`,
-        until,
+        `SELECT v.article,v.version,l.channel,CASE WHEN c.result='通过' THEN l.url ELSE '' END url,l.published,
+   COALESCE(c.result,'待核验') status, CASE WHEN c.result='通过' THEN c.created END verified FROM releases l
+   JOIN versions v ON v.id=l.versionId AND v.pid=l.pid
+   LEFT JOIN release_checks c ON c.id=(SELECT rc.id FROM release_checks rc WHERE rc.pid=l.pid AND rc.release=l.id AND rc.created<? ORDER BY rc.created DESC,rc.rowid DESC LIMIT 1)
+   WHERE l.pid=? AND l.published>=? AND l.published<? AND l.created<? ORDER BY l.published,l.id`,
         until,
         pid,
         start,
@@ -123,7 +128,7 @@ export function briefFor(
     0,
   )
   const work = scoped
-    ? `本期项目新建 ${drafts} 篇，审核通过 ${approved} 篇，发布回填 ${posts.length} 条，已核验 ${checked} 条。`
+    ? `本期项目新建 ${drafts} 篇，审核通过 ${approved} 篇，发布回填 ${posts.length} 条，核验通过 ${checked} 条。`
     : '当前仅统计所选问题。'
   const before = baseline === null ? '尚无明确的服务前基线。' : `服务前搜到 ${baseline} 条。`
   const delta =

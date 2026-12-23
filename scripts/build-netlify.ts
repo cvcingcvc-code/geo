@@ -63,7 +63,7 @@ async function makeSeed() {
       for (const name of ['sessions', 'jobs', 'costs', 'attachments', 'shares']) {
         assert.equal(db.count('SELECT COUNT(*) AS n FROM ' + name), 0)
       }
-      const { deliveryPackage } = await import('../server/services/delivery-book')
+      const { deliveryPackage, verifyPackage } = await import('../server/services/delivery-book')
       const { unzipSync } = await import('fflate')
       const { exportData } = await import('../server/services/reports')
       const { demoAccounts, access } = await import('../server/auth')
@@ -79,6 +79,7 @@ async function makeSeed() {
       try {
         process.env.PDF_FONT = file('assets/ReportSC.otf')
         const bundle = await deliveryPackage(ctx, d)
+        verifyPackage(bundle, d)
         const reports = unzipSync(bundle)
         writeFileSync(file('GEO-report.pdf'), reports['report.pdf'])
         writeFileSync(file('GEO-report.xlsx'), reports['report.xlsx'])
@@ -253,6 +254,16 @@ for (const name of ['assets/runtime-geo.js', 'THIRD-PARTY.txt', '_headers', '_re
   files['/' + name] = digest(readFileSync(file(name)))
 writeFileSync(
   file('runtime-cache.json'),
-  JSON.stringify({ version, realm: 'demo', algorithm: 'SHA-256', files }, null, 2) + '\n',
+  JSON.stringify(
+    {
+      version,
+      commit: /^[0-9a-f]{40}$/.test(process.env.COMMIT_REF || '') ? process.env.COMMIT_REF : null,
+      realm: 'demo',
+      algorithm: 'SHA-256',
+      files,
+    },
+    null,
+    2,
+  ) + '\n',
 )
 console.log('Netlify 在线演示版本', version)

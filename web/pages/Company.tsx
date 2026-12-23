@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Building2, UserPlus, Plus, PenLine } from 'lucide-react'
+import { Portfolio } from './Portfolio'
+import { Building2, UserPlus, Plus, PenLine, PanelsTopLeft } from 'lucide-react'
 import { roles, type Project } from '../../shared/project'
 import { fmt, request, useApp } from '../api'
 import {
@@ -144,13 +145,22 @@ export function Company() {
     act,
     select,
     ops,
+    route,
+    go,
   } = useApp()
   const [mode, set] = useState(''),
     [existing, binding] = useState(false)
   const close = () => set('')
+  if (ops && route.focus === 'portfolio') return <Portfolio />
   return (
     <>
       <Title title="企业管理" sub="维护企业身份、服务合同与访问权限">
+        {ops && (
+          <Button onClick={() => go('company', 'portfolio')}>
+            <PanelsTopLeft />
+            多客户运营总览
+          </Button>
+        )}
         {ops && (
           <Button className="primary" onClick={() => set('new')}>
             <Plus />

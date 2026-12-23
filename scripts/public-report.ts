@@ -114,7 +114,7 @@ export function publicReport(report: ExportData, root: string, evidence: string)
 <div class="period">第 ${round.no} 轮复测 <span></span> ${icon('calendar')} ${day(round.starts)} – ${day(round.ends)}</div></div>
 <div class="actions"><button hidden class="btn print">${icon('print')}打印</button><a class="btn download" href="/GEO-report.pdf" download="${company}-第${round.no}轮检索概览.pdf">${icon('download')}下载 PDF</a></div>
 </section>
-<nav class="demo-links" aria-label="演示与交付"><a href="/demo/#page=cockpit">客户驾驶舱 ${icon('right')}</a><a href="/demo/#page=wordbank&amp;focus=career">博百家职场专项 ${icon('right')}</a><a href="/demo/#page=production">批量生产 ${icon('right')}</a><a href="/GEO-report.xlsx" download>${icon('download')} Excel 明细</a><a href="/GEO-delivery.zip" download>${icon('download')} 完整交付包</a></nav>
+<nav class="demo-links" aria-label="演示与交付"><a href="/demo/#page=cockpit">客户驾驶舱 ${icon('right')}</a><a href="/demo/#page=showcase">运营演练 ${icon('right')}</a><a href="/demo/#page=wordbank&amp;focus=career">博百家职场专项 ${icon('right')}</a><a href="/demo/#page=production">批量生产 ${icon('right')}</a><a class="workbook-link" href="/GEO-report.xlsx" download>${icon('download')} Excel 明细</a><a href="/GEO-delivery.zip" download>${icon('download')} 完整交付包</a></nav>
 <section class="metrics" aria-label="覆盖情况">
 <article class="cover">
   <div><h2>已搜到的问题</h2><div class="figure"><b>${s.FOUND}</b> / ${s.total} 条</div>

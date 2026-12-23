@@ -258,6 +258,7 @@ type CellData = {
   hasProof: number
   damaged: number
   revoked: number
+  policy: string | null
 }
 type CellMeta = {
   id: string
@@ -273,6 +274,14 @@ type CellMeta = {
   limited: boolean
 }
 export type Reading = 'internal' | 'export'
+// rule 已经是轮次冻结许可与现行许可的交集。每次采样的许可是该条记录独有的上限。
+export function capturedRule(rule: Policy, policy: string) {
+  return intersect(JSON.parse(policy) as Policy, rule)
+}
+export function canExportAttempt(rule: Policy, policy: string) {
+  const effective = capturedRule(rule, policy)
+  return readable(effective) && effective.export
+}
 export function readRows(ctx: Ctx, r: Round, mode: Reading = 'internal', qid?: string) {
   const { db, pid } = ctx
   const filter = qid ? [qid] : []
@@ -287,27 +296,45 @@ export function readRows(ctx: Ctx, r: Round, mode: Reading = 'internal', qid?: s
   const current = policies(ctx, r.entry)
   const permissions = byPlatform((p) => intersect(r.config.rules[p], current[p]))
   const records = db.all<CellData>(
-    `SELECT c.id,c.qid,c.platform,c.verdict,c.reason,c.selected,c.locked,c.risk,a.expires,a.purged,a.observed,
+    `SELECT c.id,c.qid,c.platform,c.verdict,c.reason,c.selected,c.locked,c.risk,a.expires,a.purged,a.observed,a.policy,
  a.proof IS NOT NULL AS hasProof, (a.proof IS NOT NULL AND proof_ok(a.proof,a.digest)=0) AS damaged,
- (a.purged IS NOT NULL AND a.purged<a.expires) AS revoked, (SELECT count(*) FROM attempts t WHERE t.cell=c.id) count,EXISTS(SELECT 1 FROM revisions v WHERE v.attempt=c.selected) reviewed
- FROM cells c LEFT JOIN attempts a ON a.id=c.selected AND a.pid=c.pid WHERE c.pid=? AND c.rid=?` +
+ (a.purged IS NOT NULL AND a.purged<a.expires) AS revoked, (SELECT count(*) FROM attempts t WHERE t.cell=c.id AND t.pid=c.pid) count,EXISTS(SELECT 1 FROM revisions v WHERE v.attempt=c.selected) reviewed
+ FROM cells c LEFT JOIN attempts a ON a.id=c.selected AND a.pid=c.pid AND a.cell=c.id WHERE c.pid=? AND c.rid=?` +
       (qid ? ' AND c.qid=?' : ''),
     pid,
     r.id,
     ...filter,
   )
+  // 不从其他尝试回填选中结果。仅导出且有重试时另取旧尝试的许可，避免统计受限记录。
+  const prior = new Map<string, number>()
+  if (mode === 'export' && records.some((c) => c.count > 1)) {
+    const logs = db.all<{ cell: string; platform: Platform; policy: string }>(
+      `SELECT a.cell,c.platform,a.policy FROM cells c JOIN attempts a ON a.pid=c.pid AND a.cell=c.id
+       WHERE c.pid=? AND c.rid=? AND a.id<>c.selected AND (a.purged IS NULL OR a.purged>=a.expires)` +
+        (qid ? ' AND c.qid=?' : ''),
+      pid,
+      r.id,
+      ...filter,
+    )
+    for (const log of logs)
+      if (canExportAttempt(permissions[log.platform], log.policy))
+        prior.set(log.cell, (prior.get(log.cell) ?? 0) + 1)
+  }
   const map = new Map(records.map((c) => [c.qid + ':' + c.platform, c]))
   return items.map((item) => {
     const record = (p: Platform) => map.get(item.qid + ':' + p)!
-    const restricted = (rule: Policy) => !readable(rule) || (mode === 'export' && !rule.export)
+    const restricted = byPlatform((p) => {
+      const c = record(p)
+      if (c?.revoked || (c?.selected && !c.policy)) return true
+      const effective = c?.policy ? capturedRule(permissions[p], c.policy) : permissions[p]
+      return !readable(effective) || (mode === 'export' && !effective.export)
+    })
     const cells = byPlatform<Cell>((p) =>
-      restricted(permissions[p]) || record(p)?.damaged || record(p)?.revoked
-        ? 'UNKNOWN'
-        : record(p)?.verdict || 'UNKNOWN',
+      restricted[p] || record(p)?.damaged ? 'UNKNOWN' : record(p)?.verdict || 'UNKNOWN',
     )
     const meta = byPlatform<CellMeta>((p) => {
       const c = record(p)
-      const limited = restricted(permissions[p]) || !!c?.revoked
+      const limited = restricted[p]
       const expired = !!c?.purged || (!!c?.expires && c.expires <= Date.now())
       const available = !c?.damaged && !!c?.hasProof && !expired && readable(permissions[p]) && !limited
       return {
@@ -319,7 +346,8 @@ export function readRows(ctx: Ctx, r: Round, mode: Reading = 'internal', qid?: s
         available,
         expired: limited ? false : expired,
         observed: limited ? null : c?.observed,
-        count: limited && mode === 'export' ? 0 : c?.count || 0,
+        count:
+          mode === 'export' ? (prior.get(c?.id) ?? 0) + Number(!!c?.selected && !limited) : c?.count || 0,
         reviewed: !limited && !!c?.reviewed,
         limited,
       }

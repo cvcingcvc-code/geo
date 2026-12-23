@@ -10,7 +10,7 @@ import { policies, intersect } from './rules'
 import { round, roundList, readRows } from './rounds'
 import { assertPublishable, targets, channels, type Release, type Reminder } from './content'
 import { validFacts } from './research'
-import { cellInfo } from './evidence'
+import { detail } from './evidence'
 
 function cleanURL(raw: string) {
   const url = new URL(raw)
@@ -76,17 +76,17 @@ export function verifyRelease(ctx: Ctx, body: unknown) {
       data.public && data.matched && data.note.length >= 10,
       '须确认公开可读、核对正文和版本，并写明具体位置，不能仅填 HTTP 200',
     )
+    const valid = validFacts(ctx)
+    const v = db.one<{ facts: string }>(
+      'SELECT facts FROM versions WHERE pid=? AND id=? AND approved IS NOT NULL',
+      pid,
+      l.versionId,
+    )
+    ensure(
+      (JSON.parse(v.facts) as string[]).every((id) => valid.some((f) => f.id === id)),
+      '关键事实失效，请先更新文章并重审',
+    )
     if (!l.verified) {
-      const valid = validFacts(ctx)
-      const v = db.one<{ facts: string }>(
-        'SELECT facts FROM versions WHERE pid=? AND id=? AND approved IS NOT NULL',
-        pid,
-        l.versionId,
-      )
-      ensure(
-        (JSON.parse(v.facts) as string[]).every((id) => valid.some((f) => f.id === id)),
-        '关键事实失效，请先更新文章并重审',
-      )
       db.run(
         'UPDATE releases SET verified=?,verifier=?,verification=? WHERE pid=? AND id=?',
         now,
@@ -130,6 +130,16 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     'SELECT * FROM reminders WHERE pid=? AND id=? AND completedRound IS NULL',
     pid,
     id,
+  )
+  ensure(
+    !db.get(
+      'SELECT 1 FROM reminders WHERE pid=? AND release=? AND rid=? AND completedRound=?',
+      pid,
+      reminder.release,
+      reminder.rid,
+      rid,
+    ),
+    '同一发布记录的一轮采样只能用于一个复测时间点',
   )
   const before = round(ctx, reminder.rid),
     after = round(ctx, rid)
@@ -308,9 +318,12 @@ export function correction(ctx: Ctx, body: unknown) {
   const { cell, note, fact } = z
     .object({ cell: required(), note: required(500), fact: field() })
     .parse(body)
-  const info = cellInfo(ctx, cell)
+  const info = detail(ctx, cell)
   ensure(info.cell.risk || info.cell.reason === '同名待消歧', '请选择需要纠正的事实风险记录')
-  ensure(info.rule.analyze && info.rule.display, '当前无权分析该记录')
+  ensure(
+    info.attempts.some((a) => a.id === info.cell.selected && a.analyzable),
+    '当前无权分析该记录',
+  )
   if (fact)
     ensure(
       validFacts(ctx).some((x) => x.id === fact),

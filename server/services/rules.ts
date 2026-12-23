@@ -82,6 +82,7 @@ export function saveRule(ctx: Ctx, body: unknown) {
         config.stats,
       '付费调用前需核准单次费用上界与证据权限',
     )
+  const previous = policies(ctx, entry)[platform]
   const limited = restricted(entry, platform, config)
   ensure(json(config) === json(limited), '元宝 API 未核准留存，默认禁止保存、分析、展示和导出')
   const { pid, db, user } = ctx
@@ -120,5 +121,20 @@ export function saveRule(ctx: Ctx, body: unknown) {
     ...keys,
   )
   db.run('UPDATE attempts SET purged=?,proof=NULL,digest=NULL WHERE id IN (' + expired + ')', now, ...keys)
+  // 策略收紧后立即隐藏该入口的历史包，阻止正在生成的旧版本回写。
+  if (
+    config.days < previous.days ||
+    (['display', 'retain', 'export', 'analyze', 'stats'] as const).some(
+      (key) => previous[key] && !limited[key],
+    )
+  ) {
+    db.run(
+      `UPDATE delivery_runs SET status='failed',attempts=3,updated=?,lease=NULL,note='证据授权已变更，请按最新授权重新生成',summary='{}'
+       WHERE pid=? AND entry=? AND status IN ('ready','building')`,
+      now,
+      pid,
+      entry,
+    )
+  }
   return entry + '-' + platform
 }

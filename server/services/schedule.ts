@@ -30,7 +30,10 @@ export function scheduledReports(ctx: Ctx) {
   )
   return runs.map((row) => ({
     ...row,
-    summary: ctx.role === 'customer' ? null : (JSON.parse(row.summary) as ReturnType<typeof summarize>),
+    summary:
+      ctx.role === 'customer' || row.summary === '{}'
+        ? null
+        : (JSON.parse(row.summary) as ReturnType<typeof summarize>),
   }))
 }
 export function retryDelivery(ctx: Ctx, body: unknown) {

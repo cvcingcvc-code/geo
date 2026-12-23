@@ -93,8 +93,8 @@ export function diagnose(ctx: Ctx, body: unknown) {
   const refs = platforms.flatMap((platform) => {
     if (row.cells[platform] === 'UNKNOWN' || !row.meta[platform].available) return []
     const d = detail(ctx, row.meta[platform].id),
-      a = d.attempts[0]
-    return d.rule.analyze && a?.proof
+      a = d.attempts.find((item) => item.id === d.cell.selected)
+    return a?.analyzable && a.proof
       ? a.proof.citations.map((url) => ({ platform, attempt: a.id, url }))
       : []
   })

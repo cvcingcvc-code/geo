@@ -211,7 +211,7 @@ export function ExportPanel({
       <div className="download-list">
         {(
           [
-            ['delivery', '一键交付', '中文 PDF、Excel、增减明细、证据索引与下一阶段计划', FileArchive],
+            ['delivery', '一键交付', 'PDF 报告、Excel、增减明细、证据索引与下一阶段计划', FileArchive],
             ['xlsx', 'Excel 工作簿', '11 个工作表，含逐题明细、文章和发布清单', FileSpreadsheet],
             ['pdf', '中文 PDF', '本轮结论、采样和问题明细', FileText],
             ['csv', 'CSV 表格', '按问题逐行导出四个平台结果', FileSpreadsheet],

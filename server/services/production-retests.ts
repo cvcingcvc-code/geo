@@ -116,6 +116,8 @@ function mark(ctx: Ctx, m: Reminder, state: ScheduleState, note: string, rid: st
   audit(ctx.db, ctx.pid, ctx.user.id, state === 'completed' ? '自动关联发布复测' : '自动创建发布复测', rid)
   return rid
 }
+const waitForSeal = '等待同入口的检测轮次封存，未提交新采样'
+class WaitForSeal extends Error {}
 function execute(ctx: Ctx, row: Dispatch) {
   operations(ctx)
   const { db, pid } = ctx
@@ -162,7 +164,10 @@ function execute(ctx: Ctx, row: Dispatch) {
   const shared = db.get<{ id: string }>(
     `SELECT r.id FROM rounds r JOIN retest_dispatches d ON d.rid=r.id AND d.pid=r.pid
     WHERE r.pid=? AND r.signature=? AND r.entry=? AND r.scope='formal' AND r.starts>=? AND r.starts<=?
-      AND r.starts<? AND d.api=? AND r.sealed IS NULL AND r.ends>? AND NOT EXISTS(
+      AND r.starts<? AND d.api=? AND r.sealed IS NULL AND r.ends>?
+      AND NOT EXISTS(SELECT 1 FROM retest_dispatches used JOIN reminders orig ON orig.id=used.reminder AND orig.pid=used.pid
+        WHERE used.rid=r.id AND used.pid=r.pid AND orig.release=? AND orig.rid=?)
+      AND NOT EXISTS(
         SELECT 1 FROM sections s JOIN decisions q ON q.id=s.decision JOIN releases l ON l.versionId=s.versionId
           JOIN items b ON b.bank=? AND q.qid=b.qid AND b.pid=q.pid
           WHERE l.pid=r.pid AND l.id=? AND q.pid=r.pid AND q.rid=?
@@ -176,11 +181,21 @@ function execute(ctx: Ctx, row: Dispatch) {
     m.due + day,
     row.api,
     now,
+    m.release,
+    before.id,
     before.bank,
     m.release,
     before.id,
   )
   if (shared) return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
+  if (
+    db.get(
+      "SELECT 1 FROM rounds WHERE pid=? AND entry=? AND scope='formal' AND sealed IS NULL",
+      pid,
+      before.entry,
+    )
+  )
+    throw new WaitForSeal(waitForSeal)
   const rid = startRound(ctx, {
     ...before.config,
     scope: 'formal',
@@ -208,7 +223,12 @@ export function triggerRetest(ctx: Ctx, body: unknown) {
     id,
   )
   ensure(!row.api, '官方 API 由服务端按授权调度，手动操作请在检测中心办理')
-  return execute(ctx, row)
+  try {
+    return execute(ctx, row)
+  } catch (error) {
+    if (error instanceof WaitForSeal) ensure(false, waitForSeal)
+    throw error
+  }
 }
 
 // 独立工作进程调用，各项单独事务。失败不保留空轮、不复投已提交的外部任务。
@@ -218,8 +238,9 @@ export function runDueRetests(db: Store, limit = 12) {
      LEFT JOIN rounds r ON r.id=d.rid AND r.pid=d.pid
      WHERE m.due<=? AND ((d.state='scheduled' AND d.rid IS NULL)
        OR (d.state='started' AND (m.completedRound IS NOT NULL OR r.sealed IS NOT NULL)))
-     ORDER BY m.due,d.reminder LIMIT ?`,
+     ORDER BY CASE WHEN d.note=? THEN d.updated ELSE 0 END,m.due,d.reminder LIMIT ?`,
     Date.now(),
+    waitForSeal,
     limit,
   )
   let completed = 0
@@ -259,6 +280,16 @@ export function runDueRetests(db: Store, limit = 12) {
           reminder,
         )
         if (!row) return
+        if (error instanceof WaitForSeal && row.state === 'scheduled' && !row.rid) {
+          db.run(
+            'UPDATE retest_dispatches SET note=?,updated=? WHERE reminder=?',
+            waitForSeal,
+            Date.now(),
+            reminder,
+          )
+          if (row.note !== waitForSeal) audit(db, row.pid, row.uid, '自动复测等待前一轮封存', reminder)
+          return
+        }
         if (
           row.state === 'started' &&
           !db.get('SELECT id FROM rounds WHERE pid=? AND id=? AND sealed IS NOT NULL', row.pid, row.rid)

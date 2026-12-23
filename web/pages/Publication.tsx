@@ -395,7 +395,17 @@ export function Publication() {
             const r = rounds.find((x) => x.id === m.rid)!
             const task = production.retests.find((d) => d.reminder === m.id)
             const after = rounds.filter(
-              (x) => x.sealed && x.starts >= m.due && x.signature === r.signature && x.no > r.no,
+              (x) =>
+                x.sealed &&
+                x.starts >= m.due &&
+                x.signature === r.signature &&
+                x.no > r.no &&
+                x.entry === r.entry &&
+                x.scope === 'formal' &&
+                !reminders.some(
+                  (other) =>
+                    other.release === m.release && other.rid === m.rid && other.completedRound === x.id,
+                ),
             )
             return (
               <div className="issue stack tight" key={m.id}>

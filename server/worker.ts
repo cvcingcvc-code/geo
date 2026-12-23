@@ -30,7 +30,7 @@ function cleanup() {
         issues.push(name)
       }
     }
-    void runDeliveries(db)
+    void (db.realm === 'live' ? runDeliveries(db) : Promise.resolve())
       .catch(() => {
         issues.push('定时交付')
       })

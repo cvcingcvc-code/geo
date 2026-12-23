@@ -14,8 +14,9 @@ import {
   verdicts,
 } from '../../shared/coverage'
 import { required } from '../../shared/project'
-import { type Proof } from '../../shared/monitor'
-import { matrix, round, roundList } from './rounds'
+import { byPlatform, type Proof } from '../../shared/monitor'
+import { canExportAttempt, matrix, round, roundList } from './rounds'
+import { intersect, policies } from './rules'
 import { operations, type Ctx } from '../auth'
 import { ensure, uid, day, json, sha } from '../db'
 
@@ -78,7 +79,7 @@ export function exportData(
   const limited = actual.some((x) => platforms.some((p) => x.meta[p].limited))
   const period = periodSchema.parse(query.period)
   const time = r.sealed || Date.now()
-  const brief = briefFor(ctx, r, all, rows, period, cutoff ?? time + 1, filtered)
+  const brief = briefFor(ctx, r, all, rows, period, cutoff ?? time + 1, filtered, cutoff !== undefined)
   const since = brief.start
   const trend =
     period === 'round'
@@ -104,7 +105,7 @@ export function exportData(
     entity.name,
     entries[entry],
     r.scope === 'explore' ? '探索批次（不作验收）' : '检索覆盖',
-    periods[period],
+    cutoff !== undefined && period === 'month' ? '客户月报（自然月）' : periods[period],
   ].join(' · ')
   const stamp = [
     simulated,
@@ -116,6 +117,7 @@ export function exportData(
     .join('  |  ')
   return {
     title,
+    scheduled: cutoff !== undefined,
     brief,
     stamp,
     limited,
@@ -387,8 +389,10 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
       '报告范围',
     ],
   ]
+  const current = policies(ctx, r.entry)
+  const permissions = byPlatform((p) => intersect(r.config.rules[p], current[p]))
   const records = db.sql
-    .prepare(`SELECT a.id,a.seq,a.channel,a.observed,a.created,a.verdict,a.reason,a.purged,a.expires,proof_ok(a.proof,a.digest) ok,
+    .prepare(`SELECT a.id,a.seq,a.channel,a.observed,a.created,a.verdict,a.reason,a.purged,a.expires,a.policy,proof_ok(a.proof,a.digest) ok,
  (SELECT count(*) FROM revisions v WHERE v.attempt=a.id AND v.pid=a.pid) reviewed FROM attempts a WHERE pid=? AND cell=? ORDER BY seq`)
   const docs: unknown[][] = [
     [
@@ -422,27 +426,36 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
   for (const row of d.rows) {
     for (const p of platforms) {
       const a = row.meta[p]
-      if (!a.limited)
-        for (const log of records.all(pid, a.id)) {
-          const expired = log.purged || Number(log.expires) <= Date.now()
-          const state = expired ? '已到期，不可回放' : log.ok ? '可核验' : '未留存或校验失败'
-          attempts.push([
-            row.qid,
-            platformNames[p],
-            log.seq,
-            log.id,
-            log.channel,
-            formatDate(Number(log.observed)),
-            formatDate(Number(log.created)),
-            verdicts[String(log.verdict) as keyof typeof verdicts],
-            log.reason,
-            log.id === a.selected ? '是' : '否',
-            log.reviewed,
-            state,
-            d.stamp,
-          ])
-        }
-      const e = a.available && a.selected ? proof.get(pid, a.selected, Date.now()) : null
+      const allowed = records
+        .all(pid, a.id)
+        .filter(
+          (log) =>
+            (log.purged === null || Number(log.purged) >= Number(log.expires)) &&
+            canExportAttempt(permissions[p], String(log.policy)),
+        )
+      for (const log of allowed) {
+        const expired = log.purged || Number(log.expires) <= Date.now()
+        const state = expired ? '已到期，不可回放' : log.ok ? '可核验' : '未留存或校验失败'
+        attempts.push([
+          row.qid,
+          platformNames[p],
+          log.seq,
+          log.id,
+          log.channel,
+          formatDate(Number(log.observed)),
+          formatDate(Number(log.created)),
+          verdicts[String(log.verdict) as keyof typeof verdicts],
+          log.reason,
+          log.id === a.selected ? '是' : '否',
+          log.reviewed,
+          state,
+          d.stamp,
+        ])
+      }
+      const e =
+        a.available && a.selected && allowed.some((log) => log.id === a.selected)
+          ? proof.get(pid, a.selected, Date.now())
+          : null
       const data: Proof | null =
         e && sha(String(e.proof)) === e.digest ? JSON.parse(String(e.proof)).public : null
       evidence.push([
@@ -450,7 +463,7 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
         platformNames[p],
         verdicts[row.cells[p]],
         formatDate(a.observed),
-        a.count,
+        allowed.length,
         a.selected,
         a.reviewed ? '已复核' : '未复核',
         a.reason,
@@ -539,13 +552,13 @@ export function saveShare(ctx: Ctx, body: unknown) {
   return id
 }
 export function readShare(ctx: Ctx, id: string) {
-  const row = ctx.db.one<{ rid: string }>(
-    'SELECT r.rid FROM shares s JOIN reports r ON r.id=s.report AND r.pid=s.pid WHERE s.pid=? AND s.id=? AND s.revoked IS NULL AND s.expires>?',
+  const row = ctx.db.one<{ rid: string; expires: number }>(
+    'SELECT r.rid,s.expires FROM shares s JOIN reports r ON r.id=s.report AND r.pid=s.pid WHERE s.pid=? AND s.id=? AND s.revoked IS NULL AND s.expires>?',
     ctx.pid,
     id,
     Date.now(),
   )
-  return exportData(ctx, row.rid, {})
+  return { ...exportData(ctx, row.rid, {}), expires: row.expires }
 }
 export function dropShare(ctx: Ctx, body: unknown) {
   operations(ctx)

@@ -1,0 +1,189 @@
+.portfolio {
+  container: portfolio / inline-size;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pf-filters,
+.pf-balance,
+.pf-renew {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.pf-filters input {
+  padding: 9px 13px;
+  min-width: 0;
+  width: min(300px, 100%);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+}
+.pf-totals {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+.pf-totals button {
+  background: white;
+  border: 1px solid var(--line);
+  padding: 14px 18px;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  font-size: 13px;
+  border-radius: var(--radius);
+}
+.pf-totals b {
+  font-size: 27px;
+}
+.pf-totals button[aria-pressed='true'] {
+  background: var(--ink);
+  color: #c7e3ea;
+  border-color: var(--ink);
+}
+.pf-totals button[aria-pressed='true'] b {
+  color: white;
+}
+.pf-totals button:hover {
+  border-color: var(--accent);
+}
+.pf-balance {
+  font-size: 13px;
+  color: var(--text);
+}
+.pf-legend {
+  font-size: 13px;
+  color: var(--sub);
+  margin-top: -8px;
+}
+.pf-legend summary {
+  cursor: pointer;
+}
+.pf-legend p {
+  margin-top: 6px;
+}
+.pf-project .muted {
+  font-size: 12px;
+}
+.pf-project .card-title h2 a {
+  color: var(--ink);
+}
+.pf-body {
+  display: grid;
+  grid-template-columns: 1fr 1.24fr 1fr 1.36fr 1fr;
+  gap: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.pf-body section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text);
+}
+.pf-body b {
+  font-size: 22px;
+}
+.pf-body a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pf-body a:first-child {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.pf-body svg {
+  width: 14px;
+  height: 14px;
+}
+.pf-body progress {
+  width: min(134px, 100%);
+  height: 6px;
+  accent-color: var(--accent);
+}
+.pf-body .pf-caution {
+  color: var(--orange);
+}
+.pf-body .pf-danger {
+  color: var(--red);
+}
+.pf-body .pf-growth {
+  color: var(--accent);
+}
+.pf-renew {
+  background: #fff7e9;
+  color: #81511a;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  margin-top: 15px;
+}
+.pf-renew a {
+  margin-left: auto;
+}
+@container portfolio (max-width:960px) {
+  .pf-body,
+  .pf-totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pf-body section {
+    font-size: 14px;
+  }
+}
+@container portfolio (max-width:560px) {
+  .pf-totals {
+    gap: 7px;
+  }
+  .pf-totals button {
+    padding: 9px 12px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+  .pf-totals b {
+    font-size: 22px;
+  }
+  .pf-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 12px;
+  }
+  .pf-body section {
+    font-size: 13px;
+  }
+  .pf-body section:last-child {
+    grid-column: 1/-1;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px 12px;
+  }
+  .pf-body section:last-child a {
+    margin: 0;
+  }
+  .pf-body a {
+    min-height: 30px;
+  }
+  .pf-project .actions {
+    justify-content: flex-start;
+  }
+  .pf-filters .spacer {
+    display: none;
+  }
+  .pf-filters small {
+    order: 4;
+  }
+  .pf-filters {
+    justify-content: space-between;
+  }
+  .pf-renew {
+    gap: 7px;
+  }
+  .pf-renew a {
+    margin-left: 0;
+  }
+}

@@ -79,16 +79,18 @@ export function saveLimits(ctx: Ctx, body: unknown) {
   )
   return ctx.pid
 }
-function midnight() {
-  return Math.floor((Date.now() + 8 * 3600000) / day) * day - 8 * 3600000
+function midnight(at = Date.now()) {
+  return Math.floor((at + 8 * 3600000) / day) * day - 8 * 3600000
 }
-function usage(ctx: Ctx, account = false) {
+function usage(ctx: Ctx, account = false, at = Date.now()) {
+  const start = midnight(at)
   return ctx.db.one<Usage>(
     'SELECT count(*) calls,coalesce(sum(max(c.cents,coalesce(s.cents,0))),0) cents FROM costs c LEFT JOIN settlements s ON c.job=s.job WHERE ' +
       (account ? 'c.uid' : 'c.pid') +
-      '=? AND c.created>=?',
+      '=? AND c.created>=? AND c.created<?',
     account ? ctx.user.id : ctx.pid,
-    midnight(),
+    start,
+    start + day,
   )
 }
 function billing(ctx: Ctx) {
@@ -246,10 +248,10 @@ export function queueState(ctx: Ctx) {
     accountSpent: staff ? usage(ctx, true) : { calls: 0, cents: 0 },
   }
 }
-function budget(ctx: Ctx, calls: number, cents: number) {
+function budget(ctx: Ctx, calls: number, cents: number, at = Date.now()) {
   const cfg = limits(ctx),
-    p = usage(ctx),
-    u = usage(ctx, true)
+    p = usage(ctx, false, at),
+    u = usage(ctx, true, at)
   ensure(cfg.active, '该项目尚未启用调用预算')
   ensure(p.calls + calls <= cfg.maxCalls && p.cents + cents <= cfg.maxCents, '企业当日次数或费用上限不足')
   ensure(
@@ -269,6 +271,17 @@ function reserve(ctx: Ctx, job: Job, cents: number) {
     Date.now(),
   )
 }
+type ExistingJob = Pick<Job, 'id' | 'status' | 'uid' | 'payload' | 'due'> & { spent: number }
+function existingJob({ db, pid }: Ctx, key: string) {
+  return (
+    db.get<ExistingJob>(
+      `SELECT j.id,j.status,j.uid,j.payload,j.due,EXISTS(SELECT 1 FROM costs c WHERE c.job=j.id) spent
+    FROM jobs j WHERE j.pid=? AND j.jobKey=?`,
+      pid,
+      key,
+    ) ?? null
+  )
+}
 function queue(
   ctx: Ctx,
   agent: Agent,
@@ -277,19 +290,18 @@ function queue(
   due: number,
   data: unknown,
   cell: string | null = null,
+  saved: ExistingJob | null = existingJob(ctx, key),
 ) {
   const { db, pid, user } = ctx,
     id = uid('job'),
     now = Date.now()
-  const saved = db.get<{ id: string; status: string }>(
-    'SELECT id,status FROM jobs WHERE pid=? AND jobKey=?',
-    pid,
-    key,
-  )
   if (saved) {
-    if (saved.status === 'cancelled')
+    if (
+      (saved.status === 'cancelled' || (kind === 'detection' && saved.status === 'failed')) &&
+      !saved.spent
+    )
       db.run(
-        "UPDATE jobs SET status='waiting',due=?,uid=?,updated=?,payload=? WHERE id=?",
+        "UPDATE jobs SET status='waiting',due=?,uid=?,updated=?,payload=?,started=NULL,note='' WHERE id=?",
         due,
         user.id,
         now,
@@ -403,14 +415,40 @@ export function enqueue(ctx: Ctx, body: unknown) {
   const prepared = [...new Set(cells)].map((id) => {
     const d = detection(ctx, id)
     ensure(d.r.id === rid && due < d.r.ends, '计划格不属于本轮或时间超出窗口')
-    const tries = autoRetry ? d.r.config.retries + 2 - d.seq : 1
-    return { id, ...d, tries }
+    const saved = existingJob(ctx, id + ':' + d.seq)
+    const scheduled = Math.max(due, d.r.starts)
+    let tries = autoRetry ? d.r.config.retries + 2 - d.seq : 1
+    if (saved) {
+      ensure(saved.status !== 'uncertain', '该计划格的调用状态待核账，不能重复提交')
+      ensure(saved.status !== 'paused', '该计划格已暂停，请在任务调度中恢复')
+      if (saved.status === 'waiting' || saved.status === 'running') {
+        const prior = JSON.parse(saved.payload)
+        ensure(!['paused', 'cancelled'].includes(prior.retryControl), '本轮已暂停或取消后续重试')
+        ensure(prior.autoRetry === autoRetry, '已在队列中，不能重复提交不同的重试设置')
+        ensure(
+          saved.due === scheduled || Math.max(saved.due, scheduled) <= Date.now(),
+          '已在队列中，请先取消原预约再变更时间',
+        )
+        tries = 0
+      } else {
+        ensure(
+          !saved.spent && (saved.status === 'cancelled' || saved.status === 'failed'),
+          '已有外发或核账记录，禁止重放，请另建补测',
+        )
+        ensure(saved.uid === ctx.user.id || ctx.role === 'admin', '仅创建人或管理员可以重新提交此任务')
+      }
+    }
+    return { id, ...d, tries, saved, scheduled }
   })
-  budget(
-    ctx,
-    prepared.reduce((sum, j) => sum + j.tries, 0),
-    prepared.reduce((sum, j) => sum + j.cents * j.tries, 0),
-  )
+  // 幂等命中不重复计价。按实际预约日做预检，外发前仍在事务内按执行日逐次预占。
+  const attempts = prepared.reduce((sum, j) => sum + j.tries, 0)
+  if (attempts)
+    budget(
+      ctx,
+      attempts,
+      prepared.reduce((sum, j) => sum + j.cents * j.tries, 0),
+      Math.max(Date.now(), prepared[0].scheduled),
+    )
   let first = ''
   for (const j of prepared) {
     const id = queue(
@@ -418,9 +456,10 @@ export function enqueue(ctx: Ctx, body: unknown) {
       'D',
       'detection',
       j.id + ':' + j.seq,
-      Math.max(due, j.r.starts),
+      j.scheduled,
       { autoRetry, seq: j.seq, cents: j.cents },
       j.id,
+      j.saved,
     )
     if (!first) first = id
   }
@@ -468,12 +507,32 @@ export function controlRound(ctx: Ctx, body: unknown) {
     ctx.role,
     user.id,
   )
-  ensure(rows.changes, '没有可操作的排队任务')
+  // 在途请求不能撤销，但后续限流重试还没有外发。把整轮控制指令保存在对应在途任务中。
+  const pending = db.run(
+    `UPDATE jobs SET payload=json_set(payload,'$.retryControl',?),updated=?
+    WHERE pid=? AND kind='detection' AND status='running' AND json_extract(payload,'$.autoRetry')=1
+      AND cell IN (SELECT id FROM cells WHERE pid=? AND rid=?) AND (?='admin' OR uid=?)
+      AND coalesce(json_extract(payload,'$.retryControl'),'waiting') IN (?,?)`,
+    next,
+    Date.now(),
+    pid,
+    pid,
+    rid,
+    ctx.role,
+    user.id,
+    statuses[0],
+    statuses[1] ?? statuses[0],
+  )
+  ensure(rows.changes || pending.changes, '没有可操作的排队任务')
   audit(
     db,
     pid,
     user.id,
-    { pause: '按轮暂停', resume: '按轮恢复', cancel: '按轮取消' }[action] + ' ' + rows.changes + ' 次',
+    { pause: '按轮暂停', resume: '按轮恢复', cancel: '按轮取消' }[action] +
+      ' ' +
+      rows.changes +
+      ' 次' +
+      (pending.changes ? '，同步控制 ' + pending.changes + ' 个在途任务的后续重试' : ''),
     rid,
   )
   return rid
@@ -521,11 +580,23 @@ function claim(db: Store) {
     return j
   })
 }
+// claim 返回认领前的记录；迟到响应不能覆盖已核账、已恢复或已经重新认领的任务。
+function currentClaim(db: Store, j: Job) {
+  return db.get<{ retryControl: string | null }>(
+    "SELECT json_extract(payload,'$.retryControl') retryControl FROM jobs WHERE id=? AND pid=? AND status='running' AND tries=?",
+    j.id,
+    j.pid,
+    j.tries + 1,
+  )
+}
 export function recover(db: Store) {
   const now = Date.now()
   db.transaction(() => {
     db.run(
-      `UPDATE jobs SET status=CASE WHEN EXISTS(SELECT 1 FROM costs WHERE job=jobs.id) THEN 'uncertain' ELSE 'waiting' END,
+      `UPDATE jobs SET status=CASE WHEN EXISTS(SELECT 1 FROM costs WHERE job=jobs.id) THEN 'uncertain'
+    WHEN kind='detection' AND json_extract(payload,'$.retryControl') IN ('paused','cancelled') THEN json_extract(payload,'$.retryControl')
+    ELSE 'waiting' END,
+  payload=CASE WHEN kind='detection' THEN json_remove(payload,'$.retryControl') ELSE payload END,
   note='执行进程中断，已预占的任务须核账，不会自动重复调用',updated=? WHERE status='running' AND started<?`,
       now,
       now - 120000,
@@ -545,6 +616,7 @@ export async function runNext(db: Store, transport?: Dispatch) {
       ensure(ctx.db.realm === 'live', '演示空间不允许外发')
       const page = await inspectWeb(data.url)
       db.transaction(() => {
+        if (!currentClaim(db, j)) return
         const active = executor(db, j)
         const id = material(active, {
           kind: 'supply',
@@ -580,6 +652,7 @@ export async function runNext(db: Store, transport?: Dispatch) {
       db.transaction(() => reserve(ctx, j, data.cents))
       const output = await askModel(input, model, process.env.GENERATION_API_KEY!, transport)
       db.transaction(() => {
+        if (!currentClaim(db, j)) return
         const active = executor(db, j)
         ensure(sha(json([modelInput(active, data), model])) === data.digest, '授权内容改变')
         db.run(
@@ -608,6 +681,8 @@ export async function runNext(db: Store, transport?: Dispatch) {
       })
       const response = await send(d.p, d.req, process.env[providers[d.p].key]!, transport)
       db.transaction(() => {
+        const current = currentClaim(db, j)
+        if (!current) return
         const live = executor(db, j)
         const id = capture(live, { ...response, cell: j.cell }, true, !!transport)
         const a = db.one<{ verdict: string; reason: string }>(
@@ -616,23 +691,36 @@ export async function runNext(db: Store, transport?: Dispatch) {
         )
         db.run("UPDATE costs SET status='attempted' WHERE job=?", j.id)
         finish(db, j, a.verdict === 'UNKNOWN' ? 'failed' : 'done', a.reason + ' · ' + id)
-        if (data.autoRetry && response.error === 'rate' && data.seq <= d.r.config.retries) {
+        if (
+          data.autoRetry &&
+          current.retryControl !== 'cancelled' &&
+          response.error === 'rate' &&
+          data.seq <= d.r.config.retries
+        ) {
           const due = Date.now() + 30000 * 2 ** (data.seq - 1)
-          if (due < d.r.ends)
-            queue(
+          if (due < d.r.ends) {
+            const retry = queue(
               live,
               'D',
               'detection',
               j.cell + ':' + (data.seq + 1),
               due,
-              { ...data, seq: data.seq + 1 },
+              { autoRetry: true, cents: data.cents, seq: data.seq + 1 },
               j.cell,
             )
+            if (current.retryControl === 'paused')
+              db.run(
+                "UPDATE jobs SET status='paused' WHERE id=? AND pid=? AND status='waiting'",
+                retry,
+                j.pid,
+              )
+          }
         }
       })
     } else throw new Problem('任务类型未启用')
   } catch (e) {
     db.transaction(() => {
+      if (!currentClaim(db, j)) return
       const spent = db.get('SELECT 1 FROM costs WHERE job=?', j.id)
       finish(
         db,

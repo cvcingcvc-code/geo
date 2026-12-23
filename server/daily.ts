@@ -1,10 +1,10 @@
-import { Store, ensure, uid, sha, json } from './db'
+import { Store, ensure, uid, sha, json, day } from './db'
 import { access, audit, type Ctx, type User } from './auth'
-import { midnight, type Period } from './services/brief'
+import { midnight, isoDay, type Period } from './services/brief'
 import { exportData, type ExportData } from './services/reports'
-import { deliveryPackage, verifyPackage } from './services/delivery-book'
+import { deliveryTables, renderDelivery, verifyPackage } from './services/delivery-book'
 import type { DeliveryRun } from './services/schedule'
-import { platforms } from '../shared/coverage'
+import { policies } from './services/rules'
 
 const minute = 60000
 type Run = DeliveryRun & { owner: string; digest: string; fingerprint: string; lease: string }
@@ -20,36 +20,29 @@ function actor(db: Store, pid: string, id?: string) {
   ensure(user, '没有可用的交付负责人', 403)
   return access(db, user, pid)
 }
-function signature(d: ExportData) {
-  return sha(
-    json([
-      d.sealDigest,
-      d.rows.map((x) => [
-        x.qid,
-        x.change,
-        x.baseline,
-        platforms.map((p) => [x.cells[p], x.meta[p].limited, x.meta[p].available, x.meta[p].reviewed]),
-      ]),
-      d.brief,
-    ]),
-  )
+function snapshot(ctx: Ctx, d: ExportData) {
+  const tables = deliveryTables(ctx, d)
+  const fingerprint = sha(json([d.sealDigest, d.summary, d.brief, policies(ctx, d.round.entry), tables]))
+  return { d, tables, fingerprint }
 }
 // 每个企业和入口独立选择截止昨日最后一个封存轮，按自然日、周一和月初建立任务。
-function prepare(db: Store, now: number) {
-  const cutoff = midnight(now)
-  if (now < cutoff + 420 * minute) return
+function prepare(db: Store, now: number, cutoff: number) {
+  let failed = false
   const periods: Period[] = ['day']
   const today = new Date(cutoff + 8 * 3600000)
   if (today.getUTCDay() === 1) periods.push('week')
   if (today.getUTCDate() === 1) periods.push('month')
-  const sealed = db.all<{ pid: string; entry: string; id: string }>(
-    `SELECT pid,entry,id FROM
+  const sealed = db.all<{ pid: string; entry: string; id: string; endDate: string | null }>(
+    `SELECT pid,entry,r.id,json_extract(p.profile,'$.end') endDate FROM
   (SELECT pid,entry,id,row_number() OVER (PARTITION BY pid,entry ORDER BY no DESC) AS ordinal
-  FROM rounds WHERE scope='formal' AND sealed IS NOT NULL AND sealed<?) WHERE ordinal=1`,
+  FROM rounds WHERE scope='formal' AND sealed IS NOT NULL AND sealed<?) r JOIN projects p ON p.id=r.pid WHERE ordinal=1`,
     cutoff,
   )
-  for (const r of sealed)
-    for (const period of periods) {
+  const yesterday = isoDay(cutoff - 1)
+  for (const r of sealed) {
+    if (r.endDate && r.endDate < yesterday) continue
+    const planned: Period[] = r.endDate === yesterday ? [...periods, 'service'] : periods
+    for (const period of planned) {
       if (
         db.get(
           'SELECT 1 FROM delivery_runs WHERE pid=? AND entry=? AND period=? AND cutoff=?',
@@ -85,13 +78,39 @@ function prepare(db: Store, now: number) {
             audit(db, r.pid, ctx.user.id, '自动汇总昨日数据', id)
         })
       } catch {
-        db.run(
-          "INSERT OR REPLACE INTO worker_health VALUES('delivery-warning',?,?)",
-          now,
-          '存在无法汇总的企业，请核对负责人、封存及授权',
-        )
+        failed = true
       }
     }
+  }
+  return !failed
+}
+
+// 每日汇总完成后保存位置。当前日优先，停机漏掉的日期分批补齐。
+// 首次启用从当天开始，避免在新安装中追溯所有历史业务。
+function prepareDue(db: Store, now: number) {
+  const current = midnight(now)
+  const latest = now >= current + 420 * minute ? current : current - day
+  const marker = db.get<{ heartbeat: number }>(
+    "SELECT heartbeat FROM worker_health WHERE name='delivery-cursor'",
+  )
+  const cursor = marker?.heartbeat ?? current - day
+  if (!marker) db.run("INSERT OR IGNORE INTO worker_health VALUES('delivery-cursor',?,'')", cursor)
+  if (latest <= cursor) return
+  const ok = prepare(db, now, latest)
+  let last = cursor
+  for (let i = 0; i < 3 && last < latest; i++) {
+    const next = last + day
+    if (!(next === latest ? ok : prepare(db, now, next))) break
+    last = next
+  }
+  db.run("UPDATE worker_health SET heartbeat=max(heartbeat,?) WHERE name='delivery-cursor'", last)
+  const note =
+    !ok || last < Math.min(cursor + 3 * day, latest)
+      ? '部分企业汇总受阻，请检查授权、负责人或封存数据'
+      : last < latest
+        ? '停机期间的报告正在补齐'
+        : ''
+  db.run("INSERT OR REPLACE INTO worker_health VALUES('delivery-warning',?,?)", now, note)
 }
 function claim(db: Store, now: number) {
   return db.transaction(() => {
@@ -101,7 +120,7 @@ function claim(db: Store, now: number) {
       now - 15 * minute,
     )
     const run = db.get<Run>(
-      `SELECT * FROM delivery_runs WHERE status IN ('summarized','failed') AND attempts<3 AND due<=? ORDER BY due,created LIMIT 1`,
+      `SELECT * FROM delivery_runs WHERE status IN ('summarized','failed') AND attempts<3 AND due<=? ORDER BY cutoff DESC,due,created LIMIT 1`,
       now,
     )
     if (!run) return
@@ -116,17 +135,17 @@ function claim(db: Store, now: number) {
   })
 }
 export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
-  prepare(db, now)
+  prepareDue(db, now)
   for (let i = 0; i < limit; i++) {
     const run = claim(db, now)
     if (!run) break
     try {
-      const ctx = actor(db, run.pid, run.owner)
-      const source = () =>
-        exportData(actor(db, run.pid, run.owner), run.rid, { period: run.period }, run.cutoff)
-      const d = db.transaction(source, true)
-      const fingerprint = signature(d)
-      const bytes = await deliveryPackage(ctx, d)
+      const source = () => {
+        const ctx = actor(db, run.pid, run.owner)
+        return snapshot(ctx, exportData(ctx, run.rid, { period: run.period }, run.cutoff))
+      }
+      const { d, tables, fingerprint } = db.transaction(source, true)
+      const bytes = await renderDelivery(d, tables)
       verifyPackage(bytes, d)
       db.transaction(() => {
         if (
@@ -137,8 +156,12 @@ export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
           )
         )
           return
-        ensure(signature(source()) === fingerprint, '口径发生变化，需重新生成')
-        db.run('INSERT INTO delivery_packets VALUES(?,?)', run.id, bytes)
+        ensure(source().fingerprint === fingerprint, '口径发生变化，需重新生成')
+        db.run(
+          'INSERT INTO delivery_packets VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload',
+          run.id,
+          bytes,
+        )
         db.run(
           `UPDATE delivery_runs SET status='ready',updated=?,digest=?,fingerprint=?,summary=?,note='文件与指标校验通过，未对外发送',lease=NULL WHERE id=?`,
           Math.max(now, Date.now()),
@@ -164,17 +187,28 @@ export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
 }
 export function readPackage(ctx: Ctx, id: string) {
   const { db, pid } = ctx
-  return db.transaction(() => {
+  const bytes = db.transaction(() => {
     const run = db.one<Run>("SELECT * FROM delivery_runs WHERE pid=? AND id=? AND status='ready'", pid, id)
     const live = exportData(ctx, run.rid, { period: run.period }, run.cutoff)
-    ensure(signature(live) === run.fingerprint, '当前授权或证据状态已变化，请使用最新报告导出', 409)
+
     const { payload } = db.one<{ payload: Uint8Array }>(
       'SELECT payload FROM delivery_packets WHERE id=?',
       id,
     )
     const data = Buffer.from(payload)
-    ensure(sha(data) === run.digest, '交付包完整性校验失败', 409)
+    if (snapshot(ctx, live).fingerprint !== run.fingerprint || sha(data) !== run.digest) {
+      db.run(
+        `UPDATE delivery_runs SET status='failed',attempts=3,updated=?,summary='{}',note='授权、报告内容或文件已变化，请重新生成' WHERE pid=? AND id=?`,
+        Date.now(),
+        pid,
+        id,
+      )
+      audit(db, pid, ctx.user.id, '交付包复验未通过，暂停下载', id)
+      return null
+    }
     audit(db, pid, ctx.user.id, '下载定时交付包', id)
     return data
   })
+  ensure(bytes, '交付包校验状态已变化，请通知运营重新生成', 409)
+  return bytes
 }

@@ -27,3 +27,11 @@ npm run verify:netlify -- delivery/GEO-Netlify.zip
 原站应用本次发布后，应能从首页进入 [客户驾驶舱](https://amazing-fox-a03706.netlify.app/demo/#page=cockpit)、[博百家职场](https://amazing-fox-a03706.netlify.app/demo/#page=wordbank&focus=career) 和 [批量生产](https://amazing-fox-a03706.netlify.app/demo/#page=production)。专项入口会在当前浏览器的管理员演示空间按需建立独立项目。默认两轮合成样例保持不变。网页响应应包括 /GEO-report.xlsx 和 /GEO-delivery.zip 两个下载路径，均使用同一合成样本生成。旧浏览器内的演示库按迁移文件校验后原地升级，升级前不会清空练习数据。
 
 静态站只在页面打开时处理受限的演示操作，不会向外部模型发请求。持续执行的任务、跨设备客户权限、账单核对和自动归档请部署 [服务端版本](DEPLOYMENT.md)。公开首页和演示库不是同步系统。若已修改练习数据，请在对应工作台内重新导出。
+
+## 核对原站版本和下载内容
+
+首页「运营演练」会进入[独立项目入口](https://amazing-fox-a03706.netlify.app/demo/#page=showcase)。点击「进入运营演练」后出现澄禾工坊、4 条问题、两篇模拟文稿。切换回青岚即可查看 150 题固定样例。不同访客的练习状态相互独立。
+
+用 `npm run site:check` 匿名读取原站。构建机提供 Netlify 的 COMMIT_REF 时，运行 `npm run site:check -- --commit=提交短号` 可核对版本前缀。脚本读取部署清单，比较首页、登录、预览、工作台和下载文件与实际资源的 SHA-256。手工打包未携带提交号时只校验资源。代理拒绝连接、读取失败、旧版本、内容不一致都不能证明目标版本可用。
+
+本机先启动 `npm run preview:netlify`，另开终端执行 `npm run site:check -- --local`。本机测试只验证目录内的产物，不证明原站发布成功。

@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowRight, ClipboardList, Download, FileCheck, Link2, Printer, Shuffle } from 'lucide-react'
 import { entries, platformNames, platforms, changes, results, verdicts } from '../../shared/coverage'
 import type { ExportData } from '../../server/services/reports'
@@ -24,17 +25,63 @@ function Shared({ id }: { id: string }) {
   const { route } = useApp()
   const [data, set] = useState<ExportData>(),
     [error, fail] = useState('')
+  const print = useRef<() => void>(() => {})
   useEffect(() => {
     let active = true
-    request<ExportData>(`/projects/${route.pid}/shares/${id}`)
-      .then((d) => {
-        if (active) set(d)
-      })
-      .catch(() => {
-        if (active) fail('分享已过期、被撤销或无权访问')
-      })
+    let sequence = 0
+    let timer: number | undefined
+    function hide() {
+      window.clearTimeout(timer)
+      set(undefined)
+      fail('分享已过期、被撤销或无权访问，请重新核对登录状态和网络。')
+    }
+    async function check(printing = false) {
+      const current = ++sequence
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        if (active && current === sequence) {
+          ++sequence
+          hide()
+        }
+      }, 15000)
+      try {
+        const d = await request<ExportData & { expires: number }>(`/projects/${route.pid}/shares/${id}`)
+        if (!active || sequence !== current) return
+        const remaining = d.expires - Date.now()
+        if (!(remaining > 0)) return hide()
+        window.clearTimeout(timer)
+        const update = () => {
+          set(d)
+          fail('')
+        }
+        if (printing) flushSync(update)
+        else update()
+        timer = window.setTimeout(
+          () => {
+            if (Date.now() >= d.expires) hide()
+            else void check()
+          },
+          Math.min(remaining, 60000),
+        )
+        if (printing) window.print()
+      } catch {
+        if (active && sequence === current) hide()
+      }
+    }
+    const revisit = () => {
+      if (document.visibilityState === 'visible') void check()
+    }
+    print.current = () => {
+      void check(true)
+    }
+    window.addEventListener('focus', revisit)
+    document.addEventListener('visibilitychange', revisit)
+    void check()
     return () => {
       active = false
+      window.clearTimeout(timer)
+      window.removeEventListener('focus', revisit)
+      document.removeEventListener('visibilitychange', revisit)
     }
   }, [id, route.pid])
   if (error) return <Alert>{error}</Alert>
@@ -43,7 +90,7 @@ function Shared({ id }: { id: string }) {
   return (
     <>
       <Title title={data.title} sub={data.context}>
-        <Button onClick={() => window.print()}>
+        <Button onClick={() => print.current()}>
           <Printer />
           打印报告
         </Button>
@@ -64,6 +111,15 @@ function Shared({ id }: { id: string }) {
             ? '无可比数据'
             : `可比 ${s.comparable} 条，新增 ${s.gained} 条，丢失 ${s.lost} 条，净增 ${s.net} 条`}
         </p>
+        <div className="report-brief">
+          <p>{data.brief.scope}</p>
+          <p>{data.brief.work}</p>
+          <p>{data.brief.summary}</p>
+          <p>
+            <b>下一步</b>　{data.brief.next}
+          </p>
+          <small>本轮变化对比上一轮，累计变化对比服务前基线。时间先后不能证明发文导致了覆盖变化。</small>
+        </div>
         {data.rows.map((row) => (
           <div key={row.qid} className="list-row">
             <div>
@@ -269,7 +325,7 @@ export function Reports() {
         <p className="muted">
           {import.meta.env.MODE === 'netlify' || route.entry === 'demo'
             ? '这里是演示项目。可导出本轮报告，定时生成需要在正式服务器运行。'
-            : '按北京时间 07:00 汇总截至昨日的已封存数据，07:30 生成并校验交付包。每周一附周报，每月 1 日附月报。仅供下载，不会自动外发。'}
+            : '按北京时间 07:00 汇总截至昨日的已封存数据，07:30 生成并校验交付包。周一附周报，月初附上个自然月月报，服务结束次日附服务总结。仅供下载，不会自动外发。'}
         </p>
         <div className="scroll-box">
           {scheduled

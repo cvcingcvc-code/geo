@@ -230,3 +230,87 @@ test('同一处置问题仅更换岗位、城市、工作年限或人群，不�
   assert.equal(all.filter((q) => q.confirmedAt).length, 0)
   db.close()
 })
+
+test('职场样本的行业、岗位、城市、年限与人群为模拟情境，千条问句各有具体追问', () => {
+  const { db, operator, users } = setup()
+  const id = db.transaction(() => commands.建立博百家职场演示(operator, {}))
+  const ctx = access(db, users.operator, id)
+  const all = questions(ctx)
+  const bank = wordbank(ctx, all)
+  const byID = new Map(all.map((q) => [q.qid, q]))
+  const focus = bank.focus.map((qid) => byID.get(qid)!)
+  for (const items of [all, focus]) {
+    for (const [k, n] of Object.entries({ 行业: 8, 城市: 8, 工作年限: 4, 岗位: 15, 目标人群: 10 })) {
+      assert.ok(
+        items.every((q) => !!q.original[k] && q.original[k] !== '中国大陆'),
+        k,
+      )
+      assert.ok(new Set(items.map((q) => q.original[k])).size >= n, k)
+    }
+    assert.ok(
+      items.every(
+        (q) =>
+          !/付费咨询|评估外部支持|怎样比较报价|如何比较不同处理方案的风险|准备沟通时有哪些表达示例/.test(
+            q.text,
+          ),
+      ),
+    )
+    assert.ok(items.every((q) => q.original['情境说明']?.includes('模拟')))
+    assert.ok(items.every((q) => !q.demand && !q.confirmedAt))
+  }
+  assert.equal(new Set(all.map((q) => q.original['工作场景'])).size, 128)
+  const followups = all.map((q) => q.text.split(q.original['工作场景'] + '，').at(-1))
+  assert.equal(new Set(followups).size, 1000)
+  assert.ok(bank.plans.every((t) => byID.get(t.qid)!.original['拓展层级'] === '场景主问'))
+  assert.equal(new Set(bank.plans.map((t) => byID.get(t.qid)!.topic)).size, 16)
+  assert.ok(all.filter((q) => q.topic === '应届毕业生').every((q) => q.original['工作年限'] === '应届'))
+  db.close()
+})
+
+test('通用模式分散关键词与场景，支持档案变量且保留品牌自查，职场手动输入覆盖默认条件', () => {
+  const { db, operator: c } = setup()
+  const input = {
+    count: 150,
+    product: '信息检索工具',
+    industry: '电商',
+    city: '杭州',
+    role: '销售经理',
+    years: '5 年',
+    audience: '区域主管',
+    pain: '交付延期',
+    advantage: '支持自定义字段',
+    competitor: '对照服务',
+  }
+  db.transaction(() => commands.批量拓词(c, input))
+  const list = questions(c)
+  for (const key of ['客户痛点', '产品优势', '竞争对手']) {
+    assert.ok(
+      list.some((q) =>
+        q.text.includes(
+          key === '客户痛点' ? input.pain : key === '产品优势' ? input.advantage : input.competitor,
+        ),
+      ),
+    )
+  }
+  for (const label of new Set(list.map((q) => q.original['关键词类型']))) {
+    const matches = list.filter((q) => q.original['关键词类型'] === label)
+    assert.ok(new Set(matches.map((q) => q.topic)).size >= 8, label)
+    if (label === '品牌词') assert.ok(matches.every((q) => q.status === 'excluded'))
+  }
+  db.transaction(() => commands.批量拓词(c, { ...input, mode: 'career', count: 3000 }))
+  const job = questions(c).slice(150)
+  assert.equal(job.length, 3000)
+  assert.equal(new Set(job.map((q) => q.text)).size, 3000)
+  assert.ok(
+    job.every(
+      (q) =>
+        q.original['行业'] === input.industry &&
+        q.original['岗位'] === input.role &&
+        q.original['城市'] === input.city &&
+        q.original['工作年限'] === input.years &&
+        q.audience.includes(input.audience),
+    ),
+  )
+  assert.ok(job.every((q) => q.status === 'candidate' && !q.demand))
+  db.close()
+})

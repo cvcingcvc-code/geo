@@ -1,3 +1,4 @@
+import { Showcase } from './components/Showcase'
 import { Cockpit } from './pages/Cockpit'
 import { Wordbank } from './pages/Wordbank'
 import { Production } from './pages/Production'
@@ -52,6 +53,14 @@ const links = [
     items: [
       { page: 'home', label: '检索概览', icon: Activity, view: Overview },
       { page: 'cockpit', label: '客户驾驶舱', icon: ChartNoAxesCombined, view: Cockpit },
+      {
+        page: 'showcase',
+        label: '运营演练',
+        icon: Workflow,
+        view: () => <Showcase standalone />,
+        demo: true,
+        admin: true,
+      },
       { page: 'monitor', label: '检测中心', icon: ScanSearch, view: Monitor },
       { page: 'reports', label: '客户交付', icon: FileBarChart2, view: Reports },
     ],
@@ -312,6 +321,7 @@ function App() {
     ...group,
     items: group.items.filter(
       (item) =>
+        !('demo' in item && item.demo && !session.demo) &&
         !('team' in item && item.team && role === 'customer') &&
         !('staff' in item && item.staff && !ops) &&
         !('admin' in item && item.admin && role !== 'admin'),

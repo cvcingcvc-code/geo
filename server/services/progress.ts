@@ -24,6 +24,20 @@ export function samplingProgress(ctx: Ctx, state: Pick<ReturnType<typeof dashboa
     staff && db.realm === 'live'
       ? db.get<Worker>("SELECT heartbeat,note FROM worker_health WHERE name='worker'")
       : null
+  if (worker) {
+    const alerts =
+      ctx.role === 'admin'
+        ? db.get<{ note: string }>("SELECT note FROM worker_health WHERE name='delivery-warning'")?.note
+        : ''
+    const missed = db.count(
+      "SELECT count(*) n FROM delivery_runs WHERE pid=? AND status<>'ready' AND cutoff+28800000<=?",
+      pid,
+      now,
+    )
+    worker.note = [worker.note, alerts, missed ? missed + ' 项交付已过 08:00 仍未就绪' : '']
+      .filter(Boolean)
+      .join(' · ')
+  }
   const jobs =
     r?.entry === 'api'
       ? db.all<Job>(

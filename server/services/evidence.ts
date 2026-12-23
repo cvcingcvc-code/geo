@@ -5,7 +5,7 @@ import { required, date } from '../../shared/project'
 import { type Proof, evidenceSchema, classify, readable, cleanBody } from '../../shared/monitor'
 import { type Ctx, operations, review, customer } from '../auth'
 import { ensure, uid, json, sha, day, type Store } from '../db'
-import { round } from './rounds'
+import { capturedRule, round } from './rounds'
 import { policies, intersect } from './rules'
 type StoredCell = {
   id: string
@@ -183,7 +183,10 @@ export function reviewAttempt(ctx: Ctx, body: unknown) {
   const { cell, r, rule } = cellInfo(ctx, a.cell)
   ensure(!r.sealed && cell.selected === id, '只能复核进行中轮次的当前样本')
   ensure(
-    readable(rule) && a.proof && a.expires > Date.now() && sha(a.proof) === a.digest,
+    readable(capturedRule(rule, a.policy)) &&
+      a.proof &&
+      a.expires > Date.now() &&
+      sha(a.proof) === a.digest,
     '证据不可用、已到期或校验失败',
   )
   const data = JSON.parse(a.proof) as Saved
@@ -227,9 +230,9 @@ export function downloadAttachment(ctx: Ctx, id: string, until: number, token: s
   )
   const { db, pid } = ctx
   const a = db.one<Attempt>('SELECT * FROM attempts WHERE pid=? AND id=?', pid, id)
-  const { rule } = cellInfo(ctx, a.cell)
+  const rule = capturedRule(cellInfo(ctx, a.cell).rule, a.policy)
   ensure(
-    a.proof && a.expires > Date.now() && readable(rule) && rule.attachment && rule.export,
+    !a.purged && a.proof && a.expires > Date.now() && readable(rule) && rule.attachment && rule.export,
     '附件过期或受限',
     403,
   )
@@ -246,16 +249,19 @@ export function detail(ctx: Ctx, id: string) {
   const { db, pid } = ctx,
     { cell, r, rule } = cellInfo(ctx, id)
   const canSee = readable(rule)
+  let selectedRule = rule
   const attempts = db
     .all<Attempt>('SELECT * FROM attempts WHERE pid=? AND cell=? ORDER BY seq DESC', pid, id)
     .map((a) => {
       const expired = !!a.purged || a.expires <= Date.now()
-      const permitted = canSee && readable(JSON.parse(a.policy)) && !(a.purged && a.purged < a.expires)
+      const effective = capturedRule(rule, a.policy)
+      if (a.id === cell.selected) selectedRule = effective
+      const permitted = readable(effective) && !(a.purged && a.purged < a.expires)
       const ok = permitted && !expired && a.proof && sha(a.proof) === a.digest
       const data: Saved | null = ok ? JSON.parse(a.proof!) : null
       const until = Math.min(a.expires, Date.now() + 300000)
       const attachment =
-        data?.attachment && rule.attachment && rule.export
+        data?.attachment && effective.attachment && effective.export
           ? `/api/projects/${pid}/attachments/${a.id}?until=${until}&token=${attachmentToken(ctx, a.id, until)}`
           : null
       const answer = data?.public
@@ -278,6 +284,7 @@ export function detail(ctx: Ctx, id: string) {
               ? '未留存或校验失败'
               : '校验通过',
         attachment,
+        analyzable: !!answer && effective.analyze,
         proof: answer ?? null,
         digest: ok ? a.digest : null,
         match: matched,
@@ -286,12 +293,14 @@ export function detail(ctx: Ctx, id: string) {
       }
     })
   const revisions = canSee
-    ? db.all<Revision>(
-        `SELECT v.id,v.attempt,v.previous,v.verdict,v.reason,v.created,u.displayName FROM revisions v JOIN attempts a ON a.id=v.attempt JOIN users u ON v.uid=u.id WHERE v.pid=? AND a.cell=? AND a.expires>? AND a.purged IS NULL ORDER BY v.created DESC`,
-        pid,
-        id,
-        Date.now(),
-      )
+    ? db
+        .all<Revision>(
+          `SELECT v.id,v.attempt,v.previous,v.verdict,v.reason,v.created,u.displayName FROM revisions v JOIN attempts a ON a.id=v.attempt JOIN users u ON v.uid=u.id WHERE v.pid=? AND a.cell=? AND a.expires>? AND a.purged IS NULL ORDER BY v.created DESC`,
+          pid,
+          id,
+          Date.now(),
+        )
+        .filter((v) => attempts.some((a) => a.id === v.attempt && a.proof))
     : []
   const selected = attempts.find((a) => a.id === cell.selected)
   const visible = canSee && selected?.status !== '权限受限'
@@ -303,7 +312,13 @@ export function detail(ctx: Ctx, id: string) {
       risk: visible && !damaged ? cell.risk : 0,
       reason: !visible ? '权限受限' : damaged ? '原始证据校验异常' : cell.reason,
     },
-    rule,
+    // 新采样仍按现行与冻结许可判断。查看选中记录时不扩展其核查和导出权限。
+    rule: {
+      ...rule,
+      onsite: selectedRule.onsite,
+      export: selectedRule.export,
+      analyze: selectedRule.analyze,
+    },
     r,
     attempts,
     revisions,

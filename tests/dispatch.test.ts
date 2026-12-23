@@ -86,3 +86,30 @@ test('北京时间 07:00 汇总，07:30 自动交付，进程并行和重启不�
     db.close()
   }
 })
+
+test('跨日停机补齐每个缺失自然日，月报按完整自然月，服务到期后只交一次总结', async () => {
+  const db = new Store('demo', ':memory:')
+  try {
+    seedDemo(db)
+    const user = demoAccounts(db).admin
+    const ctx = access(db, user, projects(db, user)[0].id)
+    const rid = db.one<{ id: string }>('SELECT id FROM rounds WHERE pid=? AND no=2', ctx.pid).id
+    const year = new Date().getUTCFullYear() + 1
+    const march = Date.parse(year + '-03-01T00:00:00+08:00')
+    const end = new Date(march - 1 + 8 * 3600000).toISOString().slice(0, 10)
+    db.run("UPDATE projects SET profile=json_set(profile,'$.end',?) WHERE id=?", end, ctx.pid)
+    const monthly = exportData(ctx, rid, { period: 'month' }, march)
+    assert.equal(monthly.brief.range, year + '-02-01 至 ' + end)
+    await runDeliveries(db, march - 3 * day + 7 * 3600000, 0)
+    await runDeliveries(db, march + day + 6 * 3600000, 0)
+    await runDeliveries(db, march + 2 * day + 8 * 3600000, 0)
+    const jobs = scheduledReports(ctx)
+    assert.equal(jobs.filter((x) => x.period === 'day').length, 4)
+    assert.equal(jobs.filter((x) => x.period === 'month').length, 1)
+    assert.equal(jobs.filter((x) => x.period === 'service').length, 1)
+    assert.ok(jobs.every((x) => x.cutoff <= march))
+    assert.equal(jobs.find((x) => x.period === 'month')?.due, march + 450 * 60000)
+  } finally {
+    db.close()
+  }
+})

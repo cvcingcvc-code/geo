@@ -16,6 +16,32 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
   const full = d.round.scope === 'formal' && !d.filtered ? cockpit(ctx, d.round.id, 'export') : null
   const history = new Map(full?.rows.map((row) => [row.qid, row]))
   const signals = full?.signals
+  // 定时归档只存统计和索引，逐条回答引用在手动导出时按当时授权重新读取。
+  const signalByCell = new Map(
+    (d.scheduled ? [] : (signals?.items ?? [])).map((item) => [
+      JSON.stringify([item.qid, item.platform]),
+      item,
+    ]),
+  )
+  const linked = new Map<string, string[]>()
+  if (b.articles.length || b.posts.length) {
+    const sections = ctx.db.all<{ article: string; version: number; qid: string }>(
+      `SELECT DISTINCT v.article,v.version,d.qid FROM versions v
+    JOIN sections s ON s.versionId=v.id JOIN decisions d ON d.id=s.decision AND d.pid=v.pid
+    WHERE v.pid=? AND v.created<? AND d.created<? ORDER BY d.qid`,
+      ctx.pid,
+      b.until,
+      b.until,
+    )
+    for (const s of sections) {
+      const k = s.article + '/' + s.version
+      const list = linked.get(k) ?? []
+      list.push(s.qid)
+      linked.set(k, list)
+    }
+  }
+  const linkedQuestions = (x: { article: string; version: number }) =>
+    linked.get(x.article + '/' + x.version)?.join('、') ?? ''
   const overview: Table['data'] = [
     ['基连互动 GEO', d.title],
     ['报告范围', d.stamp],
@@ -50,6 +76,12 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
           ['已核验发布链接获引用', signals.verified],
         ]
       : []),
+    [
+      '证据范围',
+      d.scheduled
+        ? '定时包保留索引。请登录并按当前授权核对回答来源。'
+        : '引用仅含可分析、可导出且仍在留存期的回答。空白不表示平台未引用。',
+    ],
     ['下一步', b.next],
     ['解释', '四个平台命中同一问题仅计一条。采样前后变化不能证明文章导致了变化。'],
   ]
@@ -90,12 +122,27 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
     condition: (x: ExportData['rows'][number]) => boolean,
   ): Table => ({ sheet, file, data: [header, ...matrix.filter((_, i) => condition(d.rows[i]))] })
   const evidence: Table['data'] = [
-    ['问题ID', '平台', '采样时间', '状态', '理由', '记录编号', '审核', '可回放', '基线状态', '上轮状态'],
+    [
+      '问题ID',
+      '平台',
+      '采样时间',
+      '状态',
+      '理由',
+      '记录编号',
+      '审核',
+      '可回放',
+      '基线状态',
+      '上轮状态',
+      '推荐位置',
+      '回答引用',
+      '引用已核验发布链接',
+    ],
   ]
   for (const row of d.rows)
     for (const p of platforms) {
       const m = row.meta[p],
-        past = history.get(row.qid)
+        past = history.get(row.qid),
+        signal = signalByCell.get(JSON.stringify([row.qid, p]))
       evidence.push([
         row.qid,
         platformNames[p],
@@ -107,6 +154,9 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
         m.available ? '是' : '否',
         past?.baseline ? verdicts[past.baseline.cells[p]] : '—',
         past?.previous ? verdicts[past.previous.cells[p]] : '—',
+        signal?.position === 'first' ? '第一推荐' : signal?.position === 'recommended' ? '推荐' : '',
+        signal?.citations.join(' ') ?? '',
+        signal?.verified.join(' ') ?? '',
       ])
     }
   const plan: Table['data'] = [['问题ID', '问题', '处理顺序', '下一步']]
@@ -135,7 +185,7 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
       sheet: '文章生产',
       file: 'articles',
       data: [
-        ['文章ID', '当前版本', '渠道', '已审核标题', '创建时间', '审批时间'],
+        ['文章ID', '当前版本', '渠道', '已审核标题', '创建时间', '审批时间', '关联问题'],
         ...b.articles.map((x) => [
           x.article,
           x.version,
@@ -143,6 +193,7 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
           x.title,
           formatDate(x.created),
           formatDate(x.approved),
+          linkedQuestions(x),
         ]),
       ],
     },
@@ -150,14 +201,16 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
       sheet: '发布回填',
       file: 'published',
       data: [
-        ['文章ID', '版本', '渠道', '已核验链接', '发布时间', '核验时间'],
+        ['文章ID', '版本', '渠道', '已核验链接', '发布时间', '核验时间', '关联问题', '截止时核验结果'],
         ...b.posts.map((x) => [
           x.article,
           x.version,
           x.channel,
-          x.url || '待核验',
+          x.url || '—',
           formatDate(x.published),
           formatDate(x.verified),
+          linkedQuestions(x),
+          x.status,
         ]),
       ],
     },
@@ -220,7 +273,9 @@ export async function workbook(tables: Table[]) {
 
 // 在首个异步操作前固定每个表的内容，不夹入并行编辑和权限变更。
 export async function deliveryPackage(ctx: Ctx, d: ExportData) {
-  const tables = deliveryTables(ctx, d)
+  return renderDelivery(d, deliveryTables(ctx, d))
+}
+export async function renderDelivery(d: ExportData, tables: ReturnType<typeof deliveryTables>) {
   const files: Record<string, Uint8Array> = {}
   for (const table of tables) files[table.file + '.csv'] = strToU8(safeCSV(table.data))
   files['report.xlsx'] = await workbook(tables)

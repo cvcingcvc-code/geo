@@ -66,12 +66,17 @@ export function Expansion({ close, done }: BatchProps) {
         submit={async (v) => {
           const id = await act(
             '批量拓词',
-            { ...v, count: Number(v.custom || v.size) },
+            { ...v, preferNew: !!v.preferNew, count: Number(v.custom || v.size) },
             '已完成分类、去重与评分',
           )
           done(id)
         }}
       >
+        <CheckBox
+          name="preferNew"
+          checked
+          label="优先未使用的独立问法，模板不足时按实际数量生成。取消后可生成不同人群的问法变体。"
+        />
         <div className="grid2">
           <Field
             label="拓展方向"

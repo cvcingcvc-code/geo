@@ -1,0 +1,47 @@
+.showcase-card {
+  background: linear-gradient(115deg, #effaf7, #fff 76%);
+  border-color: #c8e9e2;
+  overflow-wrap: anywhere;
+}
+.showcase-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.showcase-head > .stack {
+  flex: 1 1 420px;
+  min-width: 0;
+}
+.showcase-head h2 {
+  color: var(--ink);
+  font-size: 19px;
+  line-height: 1.5;
+}
+.showcase-steps {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+}
+.showcase-steps > section {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.showcase-steps svg {
+  color: var(--accent);
+}
+.showcase-card p {
+  font-size: 13px;
+}
+@media (max-width: 540px) {
+  .showcase-head .btn {
+    width: 100%;
+  }
+}

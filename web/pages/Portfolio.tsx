@@ -1,0 +1,343 @@
+import { useState } from 'react'
+import { ArrowLeft, ArrowUpRight, Clock, Globe, RefreshCw } from 'lucide-react'
+import type { PortfolioData } from '../../server/services/portfolio'
+import { entries, type Entry } from '../../shared/coverage'
+import { fmt, useApp } from '../api'
+import { Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
+import { useRead } from './CockpitDetail'
+import './portfolio.css'
+
+type Company = PortfolioData['items'][number]
+const labels = {
+  all: '全部企业',
+  renew: '续费跟进',
+  loss: '覆盖流失',
+  tasks: '任务异常',
+  retest: '复测待办',
+  billing: '待核账',
+  contract: '签认缺口',
+  missing: '数据缺口',
+  quiet: '暂无提示',
+}
+type Filter = keyof typeof labels
+const counts = ['all', 'renew', 'loss', 'tasks', 'retest', 'billing'] as const
+const money = (n: number) => '¥' + (n / 100).toFixed(2)
+const signed = (n: number | null) => (n === null ? '—' : (n > 0 ? '+' : '') + n)
+
+function flags(x: Company): Filter[] {
+  const risks: Filter[] = []
+  const c = x.coverage
+  if (x.daysLeft !== null && x.daysLeft <= 30) risks.push('renew')
+  if (c?.lost) risks.push('loss')
+  if (x.jobs.failed || x.jobs.uncertain || x.jobs.stalled) risks.push('tasks')
+  if (x.retests.due || x.retests.blocked) risks.push('retest')
+  if (x.cost.unchecked) risks.push('billing')
+  if (x.missing) risks.push('contract')
+  if (
+    !x.start ||
+    !x.end ||
+    !x.facts ||
+    !c ||
+    c.baseline === null ||
+    c.valid < c.planned ||
+    c.total !== x.confirmed
+  )
+    risks.push('missing')
+  return risks.length ? risks : ['quiet']
+}
+
+function Term({ company: x }: { company: Company }) {
+  if (x.daysLeft === null) return <Tag>未登记到期日</Tag>
+  if (x.daysLeft < 0) return <Tag tone="bad">已到期 {Math.abs(x.daysLeft)} 天</Tag>
+  if (x.daysLeft === 0) return <Tag tone="warn">今天到期</Tag>
+  return <Tag tone={x.daysLeft <= 30 ? 'warn' : ''}>距到期 {x.daysLeft} 天</Tag>
+}
+
+function ProjectRow({ item: x, entry }: { item: Company; entry: Entry }) {
+  const { coverage: c, daysLeft, cost, jobs, retests } = x
+  const renew = daysLeft !== null && daysLeft <= 30
+  // 用应用的完整哈希地址保留目标企业、入口和轮次，包括尚未封存的最新轮。
+  function href(page: string) {
+    const round = page === 'cockpit' || page === 'monitor' || page === 'reports' ? (c?.id ?? '') : ''
+    return '#' + new URLSearchParams({ pid: x.id, page, entry, round, focus: '' })
+  }
+  const lost = c?.lost ?? 0
+  return (
+    <Card
+      className="pf-project"
+      title={
+        <a href={href('company')}>
+          {x.name}
+          <ArrowUpRight size={14} />
+        </a>
+      }
+      extra={
+        <>
+          <span className="muted">
+            {x.start || '未登记'} 至 {x.end || '未登记'}
+          </span>
+          <Term company={x} />
+        </>
+      }
+    >
+      <div className="pf-body">
+        <section>
+          <a href={href('questions')}>
+            合同签认 <ArrowUpRight />
+          </a>
+          <div>
+            <b>{x.confirmed}</b> / {x.target} 题
+          </div>
+          <progress aria-label="合同签认进度" value={x.confirmed} max={x.target} />
+          <small>
+            待补 {x.missing} 题 · 变更待确认 {x.changes}
+          </small>
+          <a href={href('research')} className={x.facts ? '' : 'pf-caution'}>
+            有效公开事实 {x.facts} 条 <ArrowUpRight />
+          </a>
+        </section>
+        <section>
+          <a href={href(c ? 'cockpit' : 'monitor')}>
+            当前覆盖{c ? ' · 第 ' + c.no + ' 轮' : ''}
+            <ArrowUpRight />
+          </a>
+          {c ? (
+            <>
+              <div>
+                <b>{c.FOUND}</b> / {c.total} 题　
+                <Tag tone={c.sealed ? 'good' : 'warn'}>{c.sealed ? '已封存' : '进行中'}</Tag>
+              </div>
+              <small>
+                待核实 {c.PENDING} 题 · 未覆盖 {c.NOT_FOUND} 题
+              </small>
+              <a className={c.valid < c.planned ? 'pf-caution' : ''} href={href('monitor')}>
+                有效采样 {c.valid} / {c.planned}
+                <ArrowUpRight />
+              </a>
+              {c.total !== x.confirmed && <small>本轮题数与当前签认数不同</small>}
+            </>
+          ) : (
+            <>
+              <div>未开始正式检测</div>
+              <small>此入口暂无覆盖数据</small>
+            </>
+          )}
+        </section>
+        <section>
+          <a href={href('cockpit')}>
+            相对服务前 <ArrowUpRight />
+          </a>
+          <div>
+            净新增{' '}
+            <b className={c?.net && c.net < 0 ? 'pf-danger' : 'pf-growth'}>{signed(c?.net ?? null)}</b>
+          </div>
+          {c?.baseline != null ? (
+            <small>
+              初始覆盖 {c.baseline} / {c.baselineTotal} 题
+            </small>
+          ) : (
+            <small>无服务前基线</small>
+          )}
+          {c?.comparable ? (
+            <small className={lost ? 'pf-danger' : ''}>
+              可比 {c.comparable} · 新增 {c.gained} · 丢失 {lost}
+            </small>
+          ) : (
+            <small>暂无可比问题</small>
+          )}
+        </section>
+        <section>
+          <a href={href('jobs')}>
+            费用与任务 <ArrowUpRight />
+          </a>
+          <span>今日预占 {money(cost.todayReserved)}</span>
+          <small>今日调用已核实 {money(cost.todayActual)}</small>
+          <span className={cost.unchecked ? 'pf-caution' : ''}>
+            待核账 {cost.unchecked} 笔 · {money(cost.outstanding)}
+          </span>
+          <small className={jobs.failed + jobs.uncertain + jobs.stalled ? 'pf-danger' : ''}>
+            失败 {jobs.failed} · 响应未确认 {jobs.uncertain} · 超时 {jobs.stalled} · 暂停 {jobs.paused}
+          </small>
+        </section>
+        <section>
+          <a href={href('publication')}>
+            复测与交付 <ArrowUpRight />
+          </a>
+          <span className={retests.due + retests.blocked ? 'pf-caution' : ''}>
+            已到期 {retests.due} · 受阻 {retests.blocked}
+          </span>
+          <small>{retests.next ? '下次提醒 ' + fmt(retests.next, true) : '暂无后续提醒'}</small>
+          <a href={href('reports')}>
+            查看交付记录 <ArrowUpRight />
+          </a>
+        </section>
+      </div>
+      {renew && (
+        <div className="pf-renew">
+          <Clock size={16} />
+          <span>
+            续费跟进　
+            {!c?.comparable
+              ? '先核对合同范围与基线，再安排成效回顾。'
+              : lost
+                ? '回顾流失问题及复测计划，准备续期沟通。'
+                : '整理可比结果和已完成的工作，核对续期需求。'}
+          </span>
+          <a href={href('company')}>
+            核对服务合同 <ArrowUpRight size={14} />
+          </a>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+function Accounts({ entry }: { entry: Entry }) {
+  const { route } = useApp()
+  const { data, error, retry } = useRead<PortfolioData>('/projects/' + route.pid + '/portfolio/' + entry)
+  const [filter, choose] = useState<Filter>('all')
+  const [term, search] = useState('')
+  const [page, setPage] = useState(0)
+  function change(key: Filter) {
+    choose(key)
+    setPage(0)
+  }
+  if (error)
+    return (
+      <Alert>
+        {error} <Button onClick={retry}>重试</Button>
+      </Alert>
+    )
+  if (!data)
+    return (
+      <Card>
+        <small role="status">正在核对项目权限、合同与轮次…</small>
+      </Card>
+    )
+  const list = data.items
+    .filter((x) => x.name.toLowerCase().includes(term.trim().toLowerCase()))
+    .map((item) => ({ item, risks: flags(item) }))
+  const visible = list
+    .filter((x) => filter === 'all' || x.risks.includes(filter))
+    .sort(
+      (a, b) =>
+        (a.item.daysLeft ?? Infinity) - (b.item.daysLeft ?? Infinity) || b.risks.length - a.risks.length,
+    )
+  const size = 8
+  const total = Math.ceil(visible.length / size)
+  const current = Math.max(0, Math.min(total - 1, page))
+  const sum = (key: 'todayReserved' | 'todayActual' | 'outstanding') =>
+    visible.reduce((a, x) => a + x.item.cost[key], 0)
+  return (
+    <>
+      <div className="pf-filters">
+        <input
+          type="search"
+          aria-label="搜索企业"
+          placeholder="搜索企业名称"
+          value={term}
+          onChange={(e) => {
+            search(e.target.value)
+            setPage(0)
+          }}
+        />
+        <Choice label="风险筛选" value={filter} options={labels} change={(v) => change(v as Filter)} />
+        <span className="spacer" />
+        <small>{fmt(data.at, true)} · 北京时间</small>
+        <Button className="small" onClick={retry}>
+          <RefreshCw />
+          刷新
+        </Button>
+      </div>
+      <div className="pf-totals">
+        {counts.map((key) => (
+          <button
+            key={key}
+            aria-pressed={filter === key}
+            onClick={() => change(filter === key ? 'all' : key)}
+          >
+            <span>{labels[key]}</span>
+            <b>{key === 'all' ? list.length : list.filter((x) => x.risks.includes(key)).length}</b>
+          </button>
+        ))}
+      </div>
+      <div className="pf-balance">
+        <b>当前筛选 {visible.length} 家</b>
+        <span>今日预占 {money(sum('todayReserved'))}</span>
+        <span>已核实 {money(sum('todayActual'))}</span>
+        <span>跨日待核账预占 {money(sum('outstanding'))}</span>
+      </div>
+      <details className="pf-legend">
+        <summary>范围和跟进规则</summary>
+        <p>
+          仅列出当前账号拥有管理或运营权限的企业。统计卡按名称搜索结果计算企业数量，风险可重叠。合同签认、正式检测和复测按所选入口展示，任务与费用为整家企业的数据。
+        </p>
+        <p>
+          覆盖取最新正式轮次。仅对服务前基线和本轮原问与条件一致、两轮均具备四个平台有效结果的问题计算增减。未填写服务日期、缺少有效公开事实或基线、题数变化和采样不足都会触发数据缺口。
+        </p>
+        <p>
+          到期当天、已到期及未来 30
+          天内到期的服务进入续费跟进。跟进建议仅供人工核实，不预测客户续费意愿。任务异常含失败、响应未确认或运行超过
+          120 秒，复测到期与受阻可能重叠。
+        </p>
+        <p>
+          今日费用按调用日统计。预占是费用上限，已核实金额按人工登记的账单计算。待核账统计所有日期的已结束未核账任务，由管理员在任务调度中核对。
+        </p>
+      </details>
+      {visible.slice(current * size, current * size + size).map(({ item }) => (
+        <ProjectRow key={item.id} item={item} entry={entry} />
+      ))}
+      {!visible.length && (
+        <Empty title="没有匹配的企业">
+          <Button
+            onClick={() => {
+              search('')
+              change('all')
+            }}
+          >
+            清除筛选
+          </Button>
+        </Empty>
+      )}
+      {total > 1 && (
+        <div className="actions">
+          <Button disabled={!current} onClick={() => setPage(current - 1)}>
+            上一页
+          </Button>
+          {current + 1} / {total}
+          <Button disabled={current + 1 === total} onClick={() => setPage(current + 1)}>
+            下一页
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function Portfolio() {
+  const { session, route, go, ops } = useApp()
+  const [entry, set] = useState<Entry>(route.entry)
+  if (!ops) return <Alert>当前项目无运营权限。</Alert>
+  return (
+    <div className="portfolio stack">
+      <Title title="多客户运营总览" sub="检查合同缺口、覆盖变化和复测进度，按到期日安排跟进。">
+        {session.demo ? (
+          <Tag tone="warn">演示入口 · 模拟数据</Tag>
+        ) : (
+          <Choice
+            label="运营检测入口"
+            value={entry}
+            options={{ app: entries.app, web: entries.web, api: entries.api }}
+            change={(value) => set(value as Entry)}
+            icon={<Globe />}
+          />
+        )}
+        <Button onClick={() => go('company')}>
+          <ArrowLeft />
+          返回企业管理
+        </Button>
+      </Title>
+      <Accounts key={entry} entry={entry} />
+    </div>
+  )
+}

@@ -167,7 +167,16 @@ function saveBatch(ctx: Ctx, kind: 'career' | 'generate' | 'import' | 'consultat
 function generate(ctx: Ctx, body: unknown) {
   begin(ctx)
   const settings = expansionInput.parse(body)
-  const list = expand(project(ctx), settings)
+  const { preferNew } = z.object({ preferNew: z.boolean().default(false) }).parse(body)
+  const before = preferNew ? questions(ctx) : []
+  const pool = expand(project(ctx), { ...settings, count: Math.min(3000, settings.count + before.length) })
+  const used = new Set(before.flatMap((q) => [intentKey(q.text), core(q.text, q.original)]))
+  const list = preferNew
+    ? pool
+        .filter((q) => !used.has(intentKey(q.text)) && !used.has(core(q.text, q.original ?? {})))
+        .slice(0, settings.count)
+    : pool
+  ensure(list.length, '本组模板没有新的独立问法，请调整核心产品、补充真实咨询，或取消优先新问后提取变体。')
   const sorted = list
     .map((x, i) => ({
       i,
