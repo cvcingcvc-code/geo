@@ -1,4 +1,5 @@
-import { Store, ensure, uid, sha, json, day } from './db'
+import { setImmediate as yieldTurn } from 'node:timers/promises'
+import { Store, Problem, ensure, uid, sha, json, day } from './db'
 import { access, audit, type Ctx, type User } from './auth'
 import { midnight, isoDay, type Period } from './services/brief'
 import { exportData, type ExportData } from './services/reports'
@@ -26,7 +27,7 @@ function snapshot(ctx: Ctx, d: ExportData) {
   return { d, tables, fingerprint }
 }
 // 每个企业和入口独立选择截止昨日最后一个封存轮，按自然日、周一和月初建立任务。
-function prepare(db: Store, now: number, cutoff: number) {
+async function prepare(db: Store, now: number, cutoff: number, pause: () => boolean) {
   let failed = false
   const periods: Period[] = ['day']
   const today = new Date(cutoff + 8 * 3600000)
@@ -49,6 +50,7 @@ function prepare(db: Store, now: number, cutoff: number) {
     if (r.endDate && r.endDate < yesterday) continue
     const planned: Period[] = r.endDate === yesterday ? [...periods, 'service'] : periods
     for (const period of planned) {
+      if (pause()) return 'paused'
       if (
         db.get(
           'SELECT 1 FROM delivery_runs WHERE pid=? AND entry=? AND period=? AND cutoff=?',
@@ -107,14 +109,16 @@ function prepare(db: Store, now: number, cutoff: number) {
       } catch {
         failed = true
       }
+      // 仅在事务提交后让出执行权，避免大批汇总阻塞检测任务或停止信号。
+      await yieldTurn()
     }
   }
-  return !failed
+  return failed ? 'failed' : 'complete'
 }
 
 // 每日汇总完成后保存位置。当前日优先，停机漏掉的日期分批补齐。
 // 首次启用从当天开始，避免在新安装中追溯所有历史业务。
-function prepareDue(db: Store, now: number) {
+async function prepareDue(db: Store, now: number, pause: () => boolean) {
   const current = midnight(now)
   const latest = now >= current + 420 * minute ? current : current - day
   const marker = db.get<{ heartbeat: number }>(
@@ -123,26 +127,33 @@ function prepareDue(db: Store, now: number) {
   const cursor = marker?.heartbeat ?? current - day
   if (!marker) db.run("INSERT OR IGNORE INTO worker_health VALUES('delivery-cursor',?,'')", cursor)
   if (latest <= cursor) return
-  const ok = prepare(db, now, latest)
-  let last = cursor
-  for (let i = 0; i < 3 && last < latest; i++) {
+  const currentResult = await prepare(db, now, latest, pause)
+  let last = cursor,
+    result = currentResult
+  for (let i = 0; i < 3 && last < latest && result !== 'paused'; i++) {
     const next = last + day
-    if (!(next === latest ? ok : prepare(db, now, next))) break
+    result = next === latest ? currentResult : await prepare(db, now, next, pause)
+    if (result !== 'complete') break
     last = next
   }
   db.run("UPDATE worker_health SET heartbeat=max(heartbeat,?) WHERE name='delivery-cursor'", last)
   const note =
-    !ok || last < Math.min(cursor + 3 * day, latest)
-      ? '部分企业汇总受阻，请检查授权、负责人或封存数据'
-      : last < latest
-        ? '停机期间的报告正在补齐'
-        : ''
+    result === 'paused'
+      ? '正在分批汇总，未完成的日期将在下一轮继续'
+      : currentResult === 'failed' || result === 'failed'
+        ? '部分企业汇总受阻，请检查授权、负责人或封存数据'
+        : last < latest
+          ? '停机期间的报告正在补齐'
+          : ''
   db.run("INSERT OR REPLACE INTO worker_health VALUES('delivery-warning',?,?)", now, note)
 }
 function claim(db: Store, now: number) {
   return db.transaction(() => {
     db.run(
-      `UPDATE delivery_runs SET status='failed',note='生成进程中断，等待恢复',lease=NULL,due=? WHERE status='building' AND updated<=?`,
+      `UPDATE delivery_runs SET status='failed',
+         note=CASE WHEN attempts>=3 THEN '生成进程中断，已达重试上限，请人工处理' ELSE '生成进程中断，等待恢复' END,
+         lease=NULL,due=?,updated=? WHERE status='building' AND updated<=?`,
+      now,
       now,
       now - 15 * minute,
     )
@@ -161,10 +172,21 @@ function claim(db: Store, now: number) {
     return { ...run, lease }
   })
 }
-export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
-  prepareDue(db, now)
+// 每分钟检查一次。以单调时钟控制领单时间，保留余量给心跳和其他任务。
+// 生成中的报告允许完成，停止或超时后不再领取下一份。数字参数供指定时刻的重放使用。
+type DeliveryControl = { stopped?: () => boolean }
+export async function runDeliveries(db: Store, control: number | DeliveryControl = {}, limit = Infinity) {
+  const started = performance.now()
+  const now = typeof control === 'number' ? () => control : () => Date.now()
+  const stopped = typeof control === 'number' ? undefined : control.stopped
+  if (stopped?.()) return
+  // 给已有到期任务留出领单时间。未汇总完的日期按唯一键续建。
+  await prepareDue(db, now(), () => !!stopped?.() || performance.now() - started >= 30_000)
   for (let i = 0; i < limit; i++) {
-    const run = claim(db, now)
+    if (i) await yieldTurn()
+    if (stopped?.() || performance.now() - started >= 45_000) break
+    const claimedAt = now()
+    const run = claim(db, claimedAt)
     if (!run) break
     try {
       const source = () => {
@@ -191,7 +213,7 @@ export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
         )
         db.run(
           `UPDATE delivery_runs SET status='ready',updated=?,digest=?,fingerprint=?,summary=?,note='文件与指标校验通过，未对外发送',lease=NULL WHERE id=?`,
-          Math.max(now, Date.now()),
+          Math.max(claimedAt, now()),
           sha(bytes),
           fingerprint,
           json(d.summary),
@@ -200,10 +222,11 @@ export async function runDeliveries(db: Store, now = Date.now(), limit = 8) {
         audit(db, run.pid, run.owner, '自动交付内部验收通过', run.id)
       })
     } catch {
+      const failedAt = Math.max(claimedAt, now())
       db.run(
         `UPDATE delivery_runs SET status='failed',updated=?,due=?,lease=NULL,note=? WHERE id=? AND lease=?`,
-        now,
-        now + 5 * minute,
+        failedAt,
+        failedAt + 5 * minute,
         '请检查中文字体、负责人、导出授权及封存完整性' +
           (run.attempts < 2 ? '，5 分钟后重试' : '，请人工处理'),
         run.id,
@@ -216,14 +239,19 @@ export function readPackage(ctx: Ctx, id: string) {
   const { db, pid } = ctx
   const bytes = db.transaction(() => {
     const run = db.one<Run>("SELECT * FROM delivery_runs WHERE pid=? AND id=? AND status='ready'", pid, id)
-    const live = exportData(ctx, run.rid, { period: run.period }, run.cutoff)
-
-    const { payload } = db.one<{ payload: Uint8Array }>(
-      'SELECT payload FROM delivery_packets WHERE id=?',
-      id,
-    )
-    const data = Buffer.from(payload)
-    if (snapshot(ctx, live).fingerprint !== run.fingerprint || sha(data) !== run.digest) {
+    // 先按企业和就绪状态鉴权。只有本企业已存在的任务才允许标记为待重建。
+    const packet = db.get<{ payload: Uint8Array }>('SELECT payload FROM delivery_packets WHERE id=?', id)
+    const data = packet && Buffer.from(packet.payload)
+    let matches = false
+    if (data && sha(data) === run.digest) {
+      try {
+        const live = exportData(ctx, run.rid, { period: run.period }, run.cutoff)
+        matches = snapshot(ctx, live).fingerprint === run.fingerprint
+      } catch (error) {
+        if (!(error instanceof Problem && [404, 409].includes(error.status))) throw error
+      }
+    }
+    if (!matches) {
       db.run(
         `UPDATE delivery_runs SET status='failed',attempts=3,updated=?,summary='{}',note='授权、报告内容或文件已变化，请重新生成' WHERE pid=? AND id=?`,
         Date.now(),

@@ -30,7 +30,7 @@ function cleanup() {
         issues.push(name)
       }
     }
-    void (db.realm === 'live' ? runDeliveries(db) : Promise.resolve())
+    void (db.realm === 'live' ? runDeliveries(db, { stopped: () => stopping }) : Promise.resolve())
       .catch(() => {
         issues.push('定时交付')
       })
@@ -57,7 +57,6 @@ function next() {
       finish()
     })
 }
-cleanup()
 const tasks = setInterval(next, 400)
 const timer = setInterval(cleanup, 60_000)
 console.log('GEO 工作进程已启动')
@@ -68,3 +67,4 @@ for (const event of ['SIGINT', 'SIGTERM'] as const)
     clearInterval(timer)
     finish()
   })
+cleanup()

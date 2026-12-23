@@ -8,7 +8,7 @@ import { material } from '../server/services/research'
 import { dashboard, seal, startRound } from '../server/services/rounds'
 import { record } from '../server/services/evidence'
 import { saveRule } from '../server/services/rules'
-import { runDeliveries } from '../server/daily'
+import { readPackage, runDeliveries } from '../server/daily'
 import { retryDelivery, scheduledReports } from '../server/services/schedule'
 import { samplingProgress } from '../server/services/progress'
 import { demand, q11 } from './helpers'
@@ -201,4 +201,171 @@ test('入口切换和 60 条以外的重建不丢单，旧包授权失效与首�
   db.run("UPDATE delivery_runs SET status='ready',updated=? WHERE id='prior'", now)
   assert.equal(scheduledReports(client, 'app')[0].id, 'prior')
   assert.doesNotMatch(progress(), /需重建/)
+})
+
+test('同批超过八份不滞留，停止信号到达时完成已领取的一份并保留余单', async (t) => {
+  const { db, add } = fixture(t)
+  for (let i = 0; i < 10; i++) add()
+  t.mock.timers.setTime(at(450))
+  await runDeliveries(db, Date.now(), 0)
+  let stopping = false
+  setImmediate(() => {
+    stopping = true
+  })
+  await runDeliveries(db, { stopped: () => stopping })
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE status='ready'"), 1)
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE status='summarized'"), 9)
+  db.run("UPDATE reports SET digest='invalid'")
+  await runDeliveries(db)
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE status='failed' AND attempts=1"), 9)
+})
+
+test('批次满 45 秒后不再领单，下一批从剩余任务开始且按领取时刻计租约', async (t) => {
+  const { db, add } = fixture(t)
+  add()
+  add()
+  t.mock.timers.setTime(at(450))
+  await runDeliveries(db, Date.now(), 0)
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  const task = runDeliveries(db)
+  await Promise.resolve()
+  elapsed = 45_000
+  t.mock.timers.tick(elapsed)
+  await task
+  assert.equal(
+    db.count("SELECT count(*) n FROM delivery_runs WHERE status='ready' AND updated=?", Date.now()),
+    1,
+  )
+  t.mock.timers.setTime(at(451))
+  const next = runDeliveries(db)
+  await Promise.resolve()
+  assert.equal(
+    db.count("SELECT count(*) n FROM delivery_runs WHERE status='building' AND updated=?", Date.now()),
+    1,
+  )
+  await next
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE status='ready'"), 2)
+})
+
+test('过期写入方不得覆盖新租约，15 分钟整可接管，失败后足五分钟才能重试', async (t) => {
+  const { db, add } = fixture(t)
+  add()
+  t.mock.timers.setTime(at(450))
+  await runDeliveries(db, Date.now(), 0)
+  const old = runDeliveries(db)
+  await Promise.resolve()
+  db.run("UPDATE delivery_runs SET lease='new' WHERE status='building'")
+  await old
+  assert.equal(db.count('SELECT count(*) n FROM delivery_packets'), 0)
+  t.mock.timers.setTime(at(465) - 1)
+  await runDeliveries(db)
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE lease='new' AND attempts=1"), 1)
+  t.mock.timers.tick(1)
+  const recovery = runDeliveries(db)
+  await Promise.resolve()
+  const { digest } = db.one<{ digest: string }>('SELECT digest FROM reports')
+  db.run("UPDATE reports SET digest='invalid'")
+  t.mock.timers.tick(15_000)
+  await recovery
+  const due = Date.now() + 5 * minute
+  assert.equal(
+    db.count(
+      "SELECT count(*) n FROM delivery_runs WHERE status='failed' AND attempts=2 AND updated=? AND due=?",
+      Date.now(),
+      due,
+    ),
+    1,
+  )
+  db.run('UPDATE reports SET digest=?', digest)
+  t.mock.timers.setTime(due - 1)
+  await runDeliveries(db)
+  assert.equal(db.count('SELECT count(*) n FROM delivery_packets'), 0)
+  t.mock.timers.tick(1)
+  await runDeliveries(db)
+  assert.equal(db.count("SELECT count(*) n FROM delivery_runs WHERE status='ready' AND attempts=3"), 1)
+  assert.equal(db.count('SELECT count(*) n FROM delivery_packets'), 1)
+})
+
+test('汇总分批让行，已停止时不建单，超时日期的游标留待下次补齐', async (t) => {
+  const { db, add } = fixture(t)
+  add()
+  add()
+  t.mock.timers.setTime(at(420))
+  await runDeliveries(db, { stopped: () => true })
+  assert.equal(db.count('SELECT count(*) n FROM delivery_runs'), 0)
+  let elapsed = 0
+  t.mock.method(performance, 'now', () => elapsed)
+  setImmediate(() => {
+    elapsed = 30_000
+  })
+  await runDeliveries(db)
+  assert.equal(db.count('SELECT count(*) n FROM delivery_runs'), 1)
+  assert.equal(
+    db.count(
+      "SELECT count(*) n FROM worker_health WHERE name='delivery-cursor' AND heartbeat=?",
+      cutoff - day,
+    ),
+    1,
+  )
+  assert.match(
+    db.one<{ note: string }>("SELECT note FROM worker_health WHERE name='delivery-warning'").note,
+    /分批/,
+  )
+  await runDeliveries(db)
+  assert.equal(db.count('SELECT count(*) n FROM delivery_runs'), 2)
+  assert.equal(
+    db.count("SELECT count(*) n FROM worker_health WHERE name='delivery-cursor' AND heartbeat=?", cutoff),
+    1,
+  )
+  assert.equal(
+    db.one<{ note: string }>("SELECT note FROM worker_health WHERE name='delivery-warning'").note,
+    '',
+  )
+})
+
+test('第三次生成中断后明确提示人工处理，运营可恢复，不重复扣减重试次数', async (t) => {
+  const { db, add } = fixture(t)
+  const { op, client } = add()
+  await runDeliveries(db, at(420), 0)
+  db.run("UPDATE delivery_runs SET status='building',attempts=3,lease='old',updated=?", at(450))
+  t.mock.timers.setTime(at(465))
+  await runDeliveries(db)
+  const [run] = scheduledReports(op)
+  assert.equal(run.status, 'failed')
+  assert.equal(run.attempts, 3)
+  assert.equal(run.updated, Date.now())
+  assert.match(run.note, /人工处理/)
+  assert.equal(scheduledReports(client).length, 0)
+  retryDelivery(op, { id: run.id })
+  await runDeliveries(db)
+  assert.equal(scheduledReports(client)[0]?.status, 'ready')
+  assert.equal(scheduledReports(op)[0]?.attempts, 1)
+})
+
+test('定时包文件缺失或封存校验失败时撤下下载，保留运营重建入口并拒绝跨企业操作', async (t) => {
+  const { db, add } = fixture(t)
+  const first = add(),
+    second = add()
+  t.mock.timers.setTime(at(450))
+  await runDeliveries(db)
+  const id = scheduledReports(first.client)[0].id
+  db.run('DELETE FROM delivery_packets WHERE id=?', id)
+  db.run("UPDATE reports SET digest='invalid' WHERE pid=?", second.pid)
+  assert.throws(() => readPackage(second.client, id), { status: 404 })
+  assert.equal(scheduledReports(first.op)[0].status, 'ready')
+  for (const p of [first, second]) {
+    const job = scheduledReports(p.client)[0]
+    assert.throws(() => readPackage(p.client, job.id), { status: 409 })
+    assert.equal(scheduledReports(p.client).length, 0)
+    const [bad] = scheduledReports(p.op)
+    assert.equal(bad.status, 'failed')
+    assert.equal(bad.summary, null)
+    assert.equal(bad.rebuild, true)
+    assert.match(bad.note, /重新生成/)
+  }
+  retryDelivery(first.op, { id })
+  await runDeliveries(db)
+  assert.ok(readPackage(first.client, id).length > 1000)
+  assert.equal(scheduledReports(second.client).length, 0)
 })

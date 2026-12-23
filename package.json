@@ -31,6 +31,7 @@
     "build:netlify": "tsx scripts/build-netlify.ts && npm run verify:netlify",
     "verify:netlify": "node scripts/check-netlify.mjs",
     "preview:netlify": "node scripts/serve-netlify.mjs",
+    "test:delivery-peak": "node --import tsx scripts/check-delivery-peak.ts",
     "test:netlify": "playwright test --config=playwright.netlify.ts",
     "demo:showcase": "tsx scripts/showcase-delivery.ts",
     "site:check": "node --use-env-proxy scripts/probe-site.mjs"
