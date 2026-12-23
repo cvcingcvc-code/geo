@@ -75,7 +75,9 @@ function validate(files) {
   for (const name of names) {
     assert(
       required.includes(name) ||
-        /^assets\/(?:index-[\w-]+\.(?:css|js)|(?:portable-start|lazy)-[\w-]+\.js)$/.test(name),
+        /^assets\/(?:index-[\w-]+\.(?:css|js)|(?:portable-start|lazy|page-writing|page-library)-[\w-]+\.js)$/.test(
+          name,
+        ),
       '禁止发布 ' + name,
     )
     const hash = digest(files[name])

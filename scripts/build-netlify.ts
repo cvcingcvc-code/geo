@@ -122,7 +122,14 @@ await viteBuild({
     outDir: output,
     emptyOutDir: true,
     sourcemap: false,
-    rolldownOptions: { output: { chunkFileNames: 'assets/portable-start-[hash].js' } },
+    rolldownOptions: {
+      output: {
+        chunkFileNames: ({ name }) =>
+          ['writing', 'library'].includes(name)
+            ? 'assets/page-[name]-[hash].js'
+            : 'assets/portable-start-[hash].js',
+      },
+    },
   },
 })
 renameSync(file('index.html'), file('workbench.html'))

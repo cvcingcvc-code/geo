@@ -293,3 +293,28 @@ test('公开演示拒绝正式登录及跨站写入，切换身份后刷新有�
   await expect(btn(page, '运营体验')).toBeVisible()
   await fits(page)
 })
+
+test('驾驶舱首屏不下载写稿模块，分区资源失败可以回到概览并重新打开', async ({ page }) => {
+  const bundle = /\/assets\/page-writing-[\w-]+\.js$/
+  let attempts = 0
+  await page.route(bundle, (r) => {
+    attempts++
+    return r.abort()
+  })
+  await page.goto('/demo/#page=cockpit')
+  await expect(btn(page, '当前覆盖')).toContainText('68')
+  expect(attempts).toBe(0)
+  await openPage(page, '批量生产')
+  await expect(page.getByRole('alert')).toContainText('这个页面没有加载成功')
+  expect(attempts).toBeGreaterThan(0)
+  await fits(page)
+  await btn(page, '回到检索概览').click()
+  await expect(page.locator('.donut b')).toHaveText('68')
+  await openPage(page, '批量生产')
+  await page.unroute(bundle)
+  await btn(page, '重新加载页面').click()
+  await expect(page.getByRole('alert').filter({ hasText: '这个页面没有加载成功' })).toHaveCount(0)
+  await expect(page.locator('nav .selected')).toHaveText('批量生产')
+  await expect(page.locator('main')).toContainText('批量生产')
+  await fits(page)
+})

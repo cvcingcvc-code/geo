@@ -1,24 +1,19 @@
 import { Showcase } from './components/Showcase'
 import { Cockpit } from './pages/Cockpit'
-import { Wordbank } from './pages/Wordbank'
-import { Production } from './pages/Production'
 import { ChartNoAxesCombined, ListPlus, Layers } from 'lucide-react'
 import { Examples } from './components/Examples'
-import { Jobs } from './pages/Jobs'
 import { Workflow } from 'lucide-react'
-import { Content } from './pages/Content'
-import { Analysis } from './pages/Analysis'
-import { Publication } from './pages/Publication'
 import { Lightbulb, FilePenLine, Send } from 'lucide-react'
 import { Reports } from './pages/Reports'
 import { Monitor, Permissions } from './pages/Monitor'
 import { ShieldCheck, FileBarChart2 } from 'lucide-react'
+import './pages/production.css'
+import './pages/wordbank.css'
+import './pages/competition.css'
 import './style.css'
 import { Overview } from './pages/Overview'
-import { Research } from './pages/Research'
-import { Questions } from './pages/Questions'
 import { BookOpen, Layers3 } from 'lucide-react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, type ComponentType, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -43,10 +38,52 @@ import type { Identity } from '../server/app'
 import type { Workspace } from '../server/commands'
 import type { Entry } from '../shared/coverage'
 import { initialDemo, finishSample, sampleView, demoRequest } from './instant'
-import { Context, request, errorText, newRequestId, type AppData, type Route } from './api'
+import { Context, useApp, request, errorText, newRequestId, type AppData, type Route } from './api'
 import { Brand, Alert, Button, Field, Form, Modal, Tag } from './components/UI'
 import { Company, Welcome, ProjectForm } from './pages/Company'
 const portable = import.meta.env.MODE === 'netlify'
+function PageUnavailable() {
+  const { go } = useApp()
+  return (
+    <section className="stack" role="alert">
+      <h2>这个页面没有加载成功</h2>
+      <p>网络中断或版本更新都可能导致加载失败。可重新加载，或先在概览核对检索结果。</p>
+      <div className="row">
+        <Button className="primary" onClick={() => location.reload()}>
+          重新加载页面
+        </Button>
+        <Button onClick={() => go('home')}>回到检索概览</Button>
+      </div>
+    </section>
+  )
+}
+// 入口、客户驾驶舱和概览随首屏加载。写稿与词库按工作流拆分，出错时保留导航。
+function deferred(load: () => Promise<ComponentType>) {
+  return lazy(async () => {
+    let timer: number | undefined
+    try {
+      const component = await Promise.race([
+        load(),
+        new Promise<ComponentType>((resolve) => {
+          timer = window.setTimeout(() => resolve(PageUnavailable), 12000)
+        }),
+      ])
+      return { default: component }
+    } catch {
+      return { default: PageUnavailable }
+    } finally {
+      window.clearTimeout(timer)
+    }
+  })
+}
+const Content = deferred(() => import('./pages/writing').then((m) => m.Content))
+const Analysis = deferred(() => import('./pages/writing').then((m) => m.Analysis))
+const Production = deferred(() => import('./pages/writing').then((m) => m.Production))
+const Publication = deferred(() => import('./pages/writing').then((m) => m.Publication))
+const Research = deferred(() => import('./pages/library').then((m) => m.Research))
+const Questions = deferred(() => import('./pages/library').then((m) => m.Questions))
+const Wordbank = deferred(() => import('./pages/library').then((m) => m.Wordbank))
+const Jobs = deferred(() => import('./pages/library').then((m) => m.Jobs))
 const links = [
   {
     label: '工作台',
@@ -491,7 +528,13 @@ function App() {
                 <button onClick={() => show('portable')}>使用说明</button>
               </div>
             )}
-            {state ? <Page key={route.pid + '-' + role + '-' + route.page} /> : <Welcome />}
+            {state ? (
+              <Suspense fallback={<p role="status">正在打开{active.label}…</p>}>
+                <Page key={route.pid + '-' + role + '-' + route.page} />
+              </Suspense>
+            ) : (
+              <Welcome />
+            )}
           </main>
         </div>
         {popup === 'create' && (
