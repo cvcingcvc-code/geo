@@ -36,8 +36,8 @@ import {
 import { roles, type Role } from '../shared/project'
 import type { Identity } from '../server/app'
 import type { Workspace } from '../server/commands'
-import { compare, summarize, type Entry } from '../shared/coverage'
-import { sample } from '../server/fixtures'
+import type { Entry } from '../shared/coverage'
+import { initialDemo, finishSample, sampleView, demoRequest } from './instant'
 import { Context, request, errorText, newRequestId, type AppData, type Route } from './api'
 import { Brand, Alert, Button, Field, Form, Modal, Tag } from './components/UI'
 import { Company, Welcome, ProjectForm } from './pages/Company'
@@ -130,15 +130,18 @@ function Login({ demo, onLogin }: { demo: boolean; onLogin: (role?: Role, v?: un
     </main>
   )
 }
+let initial = portable ? initialDemo() : undefined
 function App() {
-  const [session, identity] = useState<Identity>(),
-    [state, update] = useState<Workspace>(),
-    [route, navigate] = useState<Route>(),
+  const [session, identity] = useState<Identity | undefined>(initial?.session),
+    [state, update] = useState<Workspace | undefined>(initial?.state),
+    [route, navigate] = useState<Route | undefined>(initial?.route),
     [message, toast] = useState(''),
     [error, fail] = useState('')
   const [popup, show] = useState(''),
     [collapsed, collapse] = useState(false),
     [mobile, toggle] = useState(false)
+  const [storageNotice, storage] = useState('')
+  const [connection, setConnection] = useState<'starting' | 'slow' | 'ready' | 'failed'>('starting')
   const generation = useRef(0),
     timer = useRef<number>(0)
   function notify(s: string) {
@@ -189,23 +192,49 @@ function App() {
       ? await request<Workspace>('/projects/' + pid + '?' + new URLSearchParams(nextRoute))
       : undefined
     if (generation.current !== current) return
+    if (portable) {
+      finishSample()
+      setConnection('ready')
+    }
     fail('')
     identity(next)
     update(data)
     navigate(nextRoute)
   }
-  function load() {
-    read().catch((e) => fail(errorText(e)))
+  function load(first = false) {
+    const sample = portable ? sampleView() : undefined
+    if (sample && !first) {
+      identity(sample.session)
+      update(sample.state)
+      navigate(sample.route)
+    }
+    const pending = read(first)
+    const current = generation.current
+    pending.catch((e) => {
+      if (current !== generation.current) return
+      if (sample) setConnection('failed')
+      else fail(errorText(e))
+    })
   }
   useEffect(() => {
-    read(true).catch((e) => fail(errorText(e)))
+    initial = undefined
+    const onStorage = (event: Event) => storage((event as CustomEvent<string>).detail)
+    if (portable) window.addEventListener('geo:temporary', onStorage)
+    const slow = portable
+      ? window.setTimeout(() => setConnection((c) => (c === 'starting' ? 'slow' : c)), 3200)
+      : undefined
+    load(true)
     const changed = () => {
       close()
       load()
       window.scrollTo(0, 0)
     }
     window.addEventListener('hashchange', changed)
-    return () => window.removeEventListener('hashchange', changed)
+    return () => {
+      window.removeEventListener('hashchange', changed)
+      window.removeEventListener('geo:temporary', onStorage)
+      clearTimeout(slow)
+    }
   }, [])
   async function logIn(role?: Role, data?: unknown) {
     await request(role ? '/demo' : '/login', role ? { role } : data)
@@ -217,10 +246,9 @@ function App() {
         : '/' + (location.hash.includes('share-') ? location.hash : ''),
     )
     close()
-    update(undefined)
+    if (!portable) update(undefined)
     await read()
   }
-  if (portable && (!session || !route)) return <DemoStatus failed={!!error} />
   if (error)
     return (
       <main className="center stack">
@@ -422,7 +450,24 @@ function App() {
                 <a href="/" style={{ flexShrink: 0 }}>
                   返回概览
                 </a>
-                <span>进度仅存于此浏览器，请勿填入真实资料。</span>
+                <span role="status">
+                  {storageNotice ||
+                    (connection === 'failed'
+                      ? '可浏览演示项目和证据，编辑服务连接失败。'
+                      : connection === 'slow'
+                        ? '已打开演示项目，可切换页面、筛选问题及查看证据。'
+                        : '进度仅存于此浏览器，请勿填入真实资料。')}
+                </span>
+                {connection === 'failed' && (
+                  <button
+                    onClick={() => {
+                      setConnection('slow')
+                      load(true)
+                    }}
+                  >
+                    重试连接
+                  </button>
+                )}
                 <button onClick={() => show('portable')}>使用说明</button>
               </div>
             )}
@@ -530,54 +575,5 @@ function App() {
     </Context.Provider>
   )
 }
-function DemoStatus({ failed = false }: { failed?: boolean }) {
-  const base = sample(true)
-  const rows = sample(false).map((cells, i) => ({ cells, change: compare(cells, base[i]) }))
-  const totals = summarize(rows, rows.length)
-  return (
-    <main className="center">
-      <section data-geo-preview className="login-content stack">
-        <Brand />
-        <div>
-          <h2>青岚数字科技 · 检索概览</h2>
-          <span className="muted">模拟数据，非平台实测</span>
-        </div>
-        <div className="box stack">
-          <div>
-            已搜到 <strong className="accent">{totals.FOUND}</strong> 条
-          </div>
-          <div>
-            四平台均未搜到 <strong>{totals.NOT_FOUND}</strong> 条
-          </div>
-          <div>
-            待核实 <strong>{totals.PENDING}</strong> 条
-          </div>
-        </div>
-        {failed ? (
-          <Alert kind="bad">工作台暂时无法加载，仍可返回概览查看全部结果。</Alert>
-        ) : (
-          <p role="status">正在打开演示工作台…</p>
-        )}
-        <div className="actions">
-          <a className="btn primary" href="/">
-            返回概览
-          </a>
-          {failed && <Button onClick={() => location.reload()}>重新加载</Button>}
-        </div>
-      </section>
-    </main>
-  )
-}
-const root = createRoot(document.getElementById('root')!)
-if (portable) {
-  root.render(<DemoStatus />)
-  const timer = window.setTimeout(() => root.render(<DemoStatus failed />), 15000)
-  import('./portable-start')
-    .then(async (m) => {
-      await m.start()
-      Object.assign(window, { geoDemoRequest: m.request })
-      root.render(<App />)
-    })
-    .catch(() => root.render(<DemoStatus failed />))
-    .finally(() => clearTimeout(timer))
-} else root.render(<App />)
+if (portable) Object.assign(window, { geoDemoRequest: demoRequest })
+createRoot(document.getElementById('root')!).render(<App />)

@@ -1,9 +1,10 @@
 import { createContext, useContext, type MouseEvent } from 'react'
+import { demoRequest } from './instant'
 import type { Workspace } from '../server/commands'
 import type { Identity } from '../server/app'
 import type { Entry } from '../shared/coverage'
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  if (import.meta.env.MODE === 'netlify') return (await import('./portable-start')).request(path, init)
+  if (import.meta.env.MODE === 'netlify') return demoRequest(path, init)
   return fetch(path, init)
 }
 

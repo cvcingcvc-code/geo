@@ -35,6 +35,19 @@ async function makeSeed() {
       const { pid, id } = db.one<{ pid: string; id: string }>('SELECT pid,id FROM rounds WHERE no=2')
       const d = exportData(access(db, demoAccounts(db).customer, pid), id, {})
       writeFileSync(file('index.html'), publicReport(d, root))
+      const { instantDemo } = await import('./instant-demo')
+      const { boot, evidence } = instantDemo(db)
+      const payload = gzipSync(boot, { level: 9 }).toString('base64')
+      const workbench = readFileSync(file('workbench.html'), 'utf8')
+      assert.match(workbench, /<div id="root"><\/div>/)
+      writeFileSync(
+        file('workbench.html'),
+        workbench.replace(
+          '</body>',
+          `<script id="geo-sample" type="application/octet-stream">${payload}</script></body>`,
+        ),
+      )
+      writeFileSync(file('assets/evidence.bin'), gzipSync(evidence, { level: 9 }))
       const path = join(temp, 'sample.sqlite')
       db.run('VACUUM INTO ?', path)
       writeFileSync(file('assets/demo-cache.bin'), gzipSync(readFileSync(path), { level: 9 }))
@@ -90,13 +103,15 @@ const browserModules: Record<string, string> = {
   'csv-stringify/sync': 'node_modules/csv-stringify/dist/esm/sync.js',
 }
 const bundled = await build({
-  entryPoints: ['netlify-demo/worker.ts'],
-  outfile: file('assets/runtime-geo.js'),
+  entryPoints: { 'runtime-geo': 'netlify-demo/worker.ts' },
+  outdir: file('assets'),
+  splitting: true,
+  chunkNames: 'lazy-[hash]',
   bundle: true,
   minify: true,
   target: 'es2022',
   platform: 'browser',
-  format: 'iife',
+  format: 'esm',
   metafile: true,
   // PDFKit 仅在既无 document 也无 location 的 Node 分支调用 require('url')。
   external: ['url'],
@@ -105,8 +120,14 @@ const bundled = await build({
   define: {
     'process.env': '{}',
     global: 'globalThis',
-    GEO_ASSETS: JSON.stringify(assets),
-    GEO_VERSION: JSON.stringify(version),
+    GEO_ASSETS: JSON.stringify(
+      Object.fromEntries(
+        ['/assets/ReportSC.otf', '/assets/demo-cache.bin', '/assets/engine.wasm'].map((path) => [
+          path,
+          assets[path],
+        ]),
+      ),
+    ),
   },
   plugins: [
     {
@@ -151,6 +172,8 @@ const notices = Array.from(packages)
 writeFileSync(file('THIRD-PARTY.txt'), notices.join('\n\n----------------\n\n') + '\n')
 for (const name of ['_headers', '_redirects']) copyFileSync(resolve('netlify-demo', name), file(name))
 const files = { ...assets }
+for (const name of readdirSync(file('assets')).filter((x) => /^lazy-[\w-]+\.js$/.test(x)))
+  files['/assets/' + name] = digest(readFileSync(file('assets/' + name)))
 for (const name of ['assets/runtime-geo.js', 'THIRD-PARTY.txt', '_headers', '_redirects'])
   files['/' + name] = digest(readFileSync(file(name)))
 writeFileSync(

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Route } from '@playwright/test'
 import { browserRequest, btn, createOrg, fits, openPage, switchTo } from './browser'
 import { readFileSync } from 'node:fs'
 import { unzipSync } from 'fflate'
@@ -58,7 +58,31 @@ test('公开概览支持按逐题结论筛选、编号检索和进入工作台',
   await expect(page.locator('.donut b')).toHaveText('68')
 })
 
-test('工作台无法创建 Worker 时仍可查看模拟概览和重新加载', async ({ page }) => {
+const runtimeScript = /\/assets\/runtime-[\w-]+\.js(?:\?.*)?$/
+
+async function inspectDashboard(page: Page, path: string) {
+  await page.goto(path, { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.donut b')).toHaveText('68')
+  await expect(page.locator('.topbar')).toContainText('模拟数据')
+  await fits(page)
+  await openPage(page, '检测中心')
+  await expect(page.getByRole('heading', { name: '检测中心', exact: true })).toBeVisible()
+  await openPage(page, '检索概览')
+  await page.locator('.donut').click()
+  const summary = page.locator('.filter-summary')
+  await expect(summary).toContainText('当前筛选 68 条 / 本期 150 条')
+  await page.getByLabel('搜索问题', { exact: true }).fill('S001')
+  await expect(summary).toContainText('当前筛选 1 条 / 本期 150 条')
+  if (page.viewportSize()!.width <= 900) await page.locator('.mobile-item>button').first().click()
+  await btn(page, 'S001 豆包 搜到').click()
+  await expect(page.locator('dialog .answer')).toContainText('青岚数字科技')
+  await btn(page, '关闭').click()
+  await btn(page, '重置筛选').click()
+  await expect(summary).toHaveCount(0)
+  await fits(page)
+}
+
+test('工作台创建 Worker 失败仍可导航、筛选并查看 S001 证据', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'Worker', {
       value: class {
@@ -68,9 +92,44 @@ test('工作台无法创建 Worker 时仍可查看模拟概览和重新加载', 
       },
     })
   })
+  await inspectDashboard(page, '/demo')
+})
+
+test('工作线程脚本一直未返回时，带尾斜线的工作台入口仍可直接操作', async ({ page, context }) => {
+  // 将请求保持在网络层，直到查看证据完毕才释放，避免用固定延迟猜测加载进度。
+  const held: Route[] = []
+  await context.route(runtimeScript, (route) => {
+    held.push(route)
+  })
+  try {
+    await inspectDashboard(page, '/demo/')
+  } finally {
+    await Promise.all(held.map((route) => route.abort()))
+  }
+})
+
+test('演示库无法使用 IndexedDB 时提示仅本次有效，仍可新建和查看练习项目', async ({ page, context }) => {
+  let intercepted = false
+  await context.route(runtimeScript, async (route) => {
+    const response = await route.fetch()
+    const script = await response.text()
+    const deny =
+      "Object.defineProperty(self, 'indexedDB', {get(){throw new DOMException('Storage denied', 'SecurityError')}});"
+    intercepted = true
+    await route.fulfill({ response, body: deny + '\n' + script })
+  })
+  const name = '临时练习工作区'
+  await createOrg(page, name)
+  await expect(page.locator('.portable-tip')).toContainText('仅本次')
+  expect(intercepted).toBeTruthy()
+  await openPage(page, '企业管理')
+  await expect(page.locator('.switcher')).toContainText(name)
+  await fits(page)
   await page.goto('/demo')
-  await expect(btn(page, '重新加载')).toBeVisible()
-  await expectPreview(page)
+  await expect(page.locator('.portable-tip')).toContainText('仅本次')
+  await expect(page.locator('.donut b')).toHaveText('68')
+  await page.locator('.switcher').click()
+  await expect(page.locator('.dropdown')).not.toContainText(name)
 })
 
 test('在线工作台 · 刷新后保留进度、隔离浏览器并导出中文交付包', async ({ page, browser }, info) => {

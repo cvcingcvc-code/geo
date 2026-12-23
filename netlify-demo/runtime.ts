@@ -1,6 +1,6 @@
 import initSqlJs from 'sql.js'
 import { gunzipSync } from 'fflate'
-import { createStore, get, set, setMany, del } from 'idb-keyval'
+import { createStore, get, set, setMany, del, type UseStore } from 'idb-keyval'
 import { z } from 'zod'
 import { asset } from './resources'
 import { Problem, Store, ensure } from './database'
@@ -15,7 +15,53 @@ import { runNext, recover } from '../server/agents/queue'
 import type { Role } from '../shared/project'
 
 // 每个站点独立的浏览器存储。角色仅用于本机演练，不能当作正式会话。
-const shelf = createStore('jilian-geo-demo-v1', 'data')
+const storage = createStore('jilian-geo-demo-v1', 'data')
+type Actor = { role: Role; expires: number }
+let temporaryActor: Actor | undefined
+let temporary: boolean | undefined
+
+// 限制连接和事务等待时间。超时后即使连接才打开，也不再执行原写入。
+const shelf: UseStore = (mode, work) =>
+  new Promise((resolve, reject) => {
+    let expired = false
+    let transaction: IDBTransaction | undefined
+    const timer = setTimeout(() => {
+      expired = true
+      try {
+        transaction?.abort()
+      } catch {
+        /* 已完成的事务不再可撤销。 */
+      }
+      reject(new Problem('浏览器存储响应超时，请检查存储权限后重试', 503))
+    }, 2500)
+    Promise.resolve()
+      .then(() =>
+        storage(mode, (object) => {
+          if (expired) throw new Error('请求已超时')
+          transaction = object.transaction
+          return work(object)
+        }),
+      )
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer))
+  })
+
+// 仅在首次读取不可用时选择临时模式。此后绝不尝试把临时数据写回原库。
+async function chooseStorage(req?: Request) {
+  if (temporary !== undefined) return
+  const url = req && new URL(req.url)
+  if (url?.pathname === '/api/health' && url.searchParams.get('temporary') === '1') {
+    temporary = true
+    return
+  }
+  try {
+    await get('version', shelf)
+    temporary = false
+  } catch {
+    temporary = true
+  }
+}
+
 const roles = z.enum(['admin', 'operator', 'reviewer', 'customer'])
 let sql: Awaited<ReturnType<typeof initSqlJs>> | undefined
 let store: Store | undefined
@@ -23,11 +69,11 @@ let generation: string | undefined
 let maintenance = 0
 
 async function database() {
-  const current = await get<string>('version', shelf)
+  const current = temporary ? undefined : await get<string>('version', shelf)
   if (store && generation === current) return store
   store?.close()
   store = undefined
-  const saved = await get<Uint8Array>('db', shelf)
+  const saved = temporary ? undefined : await get<Uint8Array>('db', shelf)
   ensure(!current || saved, '没有找到已保存的演示库，请检查浏览器存储权限')
   const [engine, bytes] = await Promise.all([
     sql ?? asset('/engine.wasm').then((wasmBinary) => initSqlJs({ wasmBinary })),
@@ -40,7 +86,7 @@ async function database() {
 }
 
 async function persist(db: Store) {
-  if (!db.dirty) return
+  if (!db.dirty || temporary) return
   try {
     const id = crypto.randomUUID()
     await setMany(
@@ -112,18 +158,21 @@ async function api(db: NodeStore, req: Request) {
     ensure(bytes.byteLength <= 4 * 1024 * 1024, '提交数据过大', 413)
     body = JSON.parse(new TextDecoder().decode(bytes))
   }
-  if (path === '/health' && read) return json({ ok: true, demo: true })
+  if (path === '/health' && read) return json({ ok: true, demo: true, temporary })
   if (path === '/demo' && !read) {
     const { role } = z.object({ role: roles }).parse(body)
-    await set('actor', { role, expires: Date.now() + 43200000 }, shelf)
+    const actor = { role, expires: Date.now() + 43200000 }
+    if (temporary) temporaryActor = actor
+    else await set('actor', actor, shelf)
     return json({ ok: true })
   }
   if (path === '/logout' && !read) {
-    await del('actor', shelf)
+    if (temporary) temporaryActor = undefined
+    else await del('actor', shelf)
     return json({ ok: true })
   }
   if (path === '/login' || path === '/account/password') throw new Problem('独立演示未开放正式账号', 403)
-  const stored = await get<{ role: Role; expires: number }>('actor', shelf)
+  const stored = temporary ? temporaryActor : await get<Actor>('actor', shelf)
   const user = stored && stored.expires > Date.now() ? demoAccounts(db)[roles.parse(stored.role)] : null
   if (path === '/session' && read)
     return json({ user, demo: true, demoEnabled: true, projects: user ? projects(db, user) : [] })
@@ -189,9 +238,16 @@ async function api(db: NodeStore, req: Request) {
 // 所有数据库请求依次执行。切换标签页或应用版本时，先读最新的已保存版本。
 let queue: Promise<unknown> = Promise.resolve()
 export function respond(req?: Request): Promise<Response> {
+  if (req) {
+    const url = new URL(req.url)
+    if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) {
+      return Promise.resolve(json({ message: '请求路径无效' }, 403))
+    }
+  }
   async function run() {
     const data = await database()
     const db = data as unknown as NodeStore
+    if (req?.method === 'GET' && new URL(req.url).pathname === '/api/health') return api(db, req)
     if (Date.now() - maintenance > 60000) {
       recover(db)
       prune(db)
@@ -207,7 +263,17 @@ export function respond(req?: Request): Promise<Response> {
     }
   }
   const task = queue
-    .then(async () => (navigator.locks ? await navigator.locks.request('geo-demo', run) : await run()))
+    .then(async () => {
+      await chooseStorage(req)
+      if (temporary || !navigator.locks) return run()
+      const controller = new AbortController()
+      const timeout = setTimeout(() => controller.abort(), 8000)
+      try {
+        return await navigator.locks.request('geo-demo', { signal: controller.signal }, run)
+      } finally {
+        clearTimeout(timeout)
+      }
+    })
     .catch((err: unknown) => {
       if (err instanceof Problem) return json({ message: err.message }, err.status)
       if (err instanceof z.ZodError) return json({ message: err.issues[0].message }, 400)

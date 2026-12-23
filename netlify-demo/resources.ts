@@ -7,7 +7,7 @@ export async function asset(name: string): Promise<ArrayBuffer> {
   const path = '/assets' + name
   if (!Object.hasOwn(GEO_ASSETS, path)) throw new Problem('资源未列入演示清单', 404)
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 20000)
+  const timeout = setTimeout(() => controller.abort(), path.endsWith('.otf') ? 20000 : 12000)
   try {
     const result = await fetch(path, {
       cache: 'no-store',

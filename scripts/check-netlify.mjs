@@ -37,6 +37,7 @@ function validate(files) {
     'demo/index.html',
     'login/index.html',
     'overview.js',
+    'assets/evidence.bin',
     'workbench.html',
     '_headers',
     '_redirects',
@@ -49,11 +50,11 @@ function validate(files) {
     ...runtime,
   ]
   for (const name of required) assert(files[name]?.byteLength > 0, '缺少资源 ' + name)
-  const worker = asText(runtime[0])
+  const worker = [runtime[0], ...names.filter((n) => n.startsWith('assets/lazy-'))].map(asText).join('\n')
   for (const name of names) {
     assert(
       required.includes(name) ||
-        /^assets\/(?:index-[\w-]+\.(?:css|js)|portable-start-[\w-]+\.js)$/.test(name),
+        /^assets\/(?:index-[\w-]+\.(?:css|js)|(?:portable-start|lazy)-[\w-]+\.js)$/.test(name),
       '禁止发布 ' + name,
     )
     const hash = digest(files[name])
@@ -73,6 +74,19 @@ function validate(files) {
   assert.match(overview, /src=["']\/overview\.js["']/)
   assert.doesNotMatch(overview, /src=["']\/assets\/index-[\w-]+\.js["']/)
   const workbench = asText('workbench.html')
+  const boot = workbench.match(
+    /id="geo-sample" type="application\/octet-stream">([A-Za-z0-9+/=]+)<\/script>/,
+  )?.[1]
+  assert(boot, '工作台缺少首屏样例')
+  const snapshot = JSON.parse(gunzipSync(Buffer.from(boot, 'base64')).toString())
+  const evidence = JSON.parse(gunzipSync(files['assets/evidence.bin']).toString())
+  assert.equal(snapshot.session.demo, true)
+  assert.equal(snapshot.session.projects.length, 2)
+  const first = snapshot.workspaces[snapshot.session.projects[0].id]
+  assert.equal(first.summary.FOUND, 68)
+  assert.equal(first.rows.length, 150)
+  assert.equal(Object.keys(evidence).length, 1200)
+  assert.equal(evidence[first.rows[0].meta.doubao.id].cell.qid, 'S001')
   for (const ext of ['js', 'css']) {
     const entry = names.find((name) => name.startsWith('assets/index-') && name.endsWith('.' + ext))
     assert(entry && workbench.includes('/' + entry), '工作台未引用构建资源 ' + ext)

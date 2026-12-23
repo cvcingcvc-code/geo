@@ -1,6 +1,5 @@
 import { registerChinese } from './chinese-font'
 import { stringify } from 'csv-stringify/sync'
-import PDFDocument from 'pdfkit'
 import { zipSync, strToU8 } from 'fflate'
 import { z } from 'zod'
 import { activeFilter, emptyFilter, filterRows, type Filter } from '../../shared/filter'
@@ -160,6 +159,7 @@ export function csvFor(d: ExportData) {
   ])
 }
 export async function pdfFor(d: ExportData) {
+  const { default: PDFDocument } = await import('pdfkit')
   const doc = new PDFDocument({
     size: 'A4',
     margins: { top: 34, left: 34, right: 34, bottom: 18 },
