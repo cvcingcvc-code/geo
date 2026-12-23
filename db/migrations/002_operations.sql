@@ -1,0 +1,52 @@
+CREATE TABLE decisions (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, rid TEXT NOT NULL REFERENCES rounds,
+ qid TEXT NOT NULL, plan TEXT NOT NULL, uid TEXT NOT NULL REFERENCES users, created INTEGER NOT NULL,
+ FOREIGN KEY(pid,qid) REFERENCES questions(pid,qid)
+) STRICT;
+CREATE TABLE articles (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, channel TEXT NOT NULL, version INTEGER NOT NULL,
+ created INTEGER NOT NULL, updated INTEGER NOT NULL
+) STRICT;
+CREATE TABLE versions (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, article TEXT NOT NULL REFERENCES articles,
+ version INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, facts TEXT NOT NULL, origin TEXT NOT NULL,
+ author TEXT NOT NULL REFERENCES users, created INTEGER NOT NULL, customer TEXT REFERENCES users, confirmed INTEGER,
+ reviewer TEXT REFERENCES users, approved INTEGER, comment TEXT, UNIQUE(article,version)
+) STRICT;
+CREATE TABLE sections (
+ versionId TEXT NOT NULL REFERENCES versions, decision TEXT NOT NULL REFERENCES decisions, heading TEXT NOT NULL,
+ PRIMARY KEY(versionId,decision)
+) STRICT;
+CREATE TABLE releases (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, versionId TEXT NOT NULL REFERENCES versions,
+ url TEXT NOT NULL, channel TEXT NOT NULL, position TEXT NOT NULL, published INTEGER NOT NULL, created INTEGER NOT NULL,
+ author TEXT NOT NULL REFERENCES users, verified INTEGER, verifier TEXT REFERENCES users, verification TEXT,
+ UNIQUE(pid,versionId,url)
+) STRICT;
+CREATE TABLE reminders (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, release TEXT NOT NULL REFERENCES releases,
+ rid TEXT NOT NULL REFERENCES rounds, days INTEGER NOT NULL, due INTEGER NOT NULL, completedRound TEXT REFERENCES rounds,
+ note TEXT NOT NULL DEFAULT '', UNIQUE(release,rid,days)
+) STRICT;
+CREATE TABLE limits (
+ pid TEXT PRIMARY KEY REFERENCES projects, active INTEGER NOT NULL DEFAULT 0, maxCalls INTEGER NOT NULL,
+ maxCents INTEGER NOT NULL, concurrent INTEGER NOT NULL, perMinute INTEGER NOT NULL, accountCalls INTEGER NOT NULL,
+ accountCents INTEGER NOT NULL, updated INTEGER NOT NULL
+) STRICT;
+CREATE TABLE jobs (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, agent TEXT NOT NULL, kind TEXT NOT NULL, jobKey TEXT NOT NULL,
+ uid TEXT NOT NULL REFERENCES users, cell TEXT REFERENCES cells, payload TEXT NOT NULL, status TEXT NOT NULL,
+ due INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', started INTEGER,
+ created INTEGER NOT NULL, updated INTEGER NOT NULL, UNIQUE(pid,jobKey)
+) STRICT;
+CREATE INDEX ready_jobs ON jobs(status,due);
+CREATE TABLE costs (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, uid TEXT NOT NULL REFERENCES users,
+ job TEXT NOT NULL REFERENCES jobs, cents INTEGER NOT NULL, created INTEGER NOT NULL,
+ status TEXT NOT NULL, UNIQUE(job)
+) STRICT;
+CREATE INDEX costs_time ON costs(created);
+CREATE TABLE web_checks (
+ id TEXT PRIMARY KEY, pid TEXT NOT NULL REFERENCES projects, url TEXT NOT NULL, status TEXT NOT NULL,
+ detail TEXT NOT NULL, created INTEGER NOT NULL, uid TEXT NOT NULL REFERENCES users
+) STRICT;

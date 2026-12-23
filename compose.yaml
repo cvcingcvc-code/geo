@@ -1,0 +1,25 @@
+services:
+  geo:
+    build: .
+    init: true
+    environment:
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      ENABLE_DEMO: "true"
+      SECURE_COOKIE: "false"
+      ALLOW_DETECTION: "false"
+      ALLOW_GENERATION: "false"
+      ALLOW_RESEARCH: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - geo-local:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  geo-local:

@@ -1,0 +1,65 @@
+import { createContext, useContext } from 'react'
+import type { Workspace } from '../server/commands'
+import type { Identity } from '../server/app'
+import type { Entry } from '../shared/coverage'
+export async function request<T>(path: string, data?: unknown): Promise<T> {
+  const res = await fetch('/api' + path, {
+    method: data === undefined ? 'GET' : 'POST',
+    body: data === undefined ? undefined : JSON.stringify(data),
+    headers: data === undefined ? {} : { 'Content-Type': 'application/json', 'X-Geo-Request': '1' },
+    cache: 'no-store',
+  })
+  if (res.status === 401 && path !== '/login') window.location.replace('/login')
+  const result = await res.json().catch(() => null)
+  if (!res.ok || !result) throw new Error(result?.message || '服务暂不可用，请稍后再试')
+  return result
+}
+export type Route = { pid: string; page: string; entry: Entry; round: string; focus: string }
+export type AppData = {
+  session: Identity
+  route: Route
+  state: Workspace
+  ops: boolean
+  canReview: boolean
+  client: boolean
+  go: (page: string, focus?: string) => void
+  reload: () => Promise<void>
+  select: (changes: Partial<Route>) => void
+  act: (action: string, data?: unknown, message?: string) => Promise<string>
+  notify: (s: string) => void
+  handle: (e: unknown) => void
+}
+export const Context = createContext<AppData | null>(null)
+export function useApp() {
+  return useContext(Context)!
+}
+export const fmt = (ms?: number | null, time = false) =>
+  ms
+    ? new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        ...(time ? { hour: '2-digit', minute: '2-digit' } : {}),
+        hour12: false,
+        timeZone: 'Asia/Shanghai',
+      })
+        .format(ms)
+        .replaceAll('/', '-')
+    : '—'
+export function localInput(ms = Date.now()) {
+  return new Date(ms + 8 * 3600000).toISOString().slice(0, 16)
+}
+export function timeOf(s: string) {
+  return new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : s + '+08:00').getTime()
+}
+export const amount = (x: number) => new Intl.NumberFormat('zh-CN').format(x)
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : '操作失败，请重试')
+export function newRequestId() {
+  if (crypto.randomUUID) return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6] & 15) | 64
+  bytes[8] = (bytes[8] & 63) | 128
+  return [...bytes]
+    .map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0'))
+    .join('')
+}

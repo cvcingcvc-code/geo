@@ -1,0 +1,59 @@
+{
+  "name": "jilian-geo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15 <25"
+  },
+  "scripts": {
+    "dev": "node scripts/run.mjs --dev",
+    "db:migrate": "tsx server/migrate.ts",
+    "admin": "tsx scripts/admin.ts",
+    "demo": "tsx scripts/demo.ts",
+    "start": "node scripts/run.mjs",
+    "serve": "tsx server/main.ts",
+    "worker": "tsx server/worker.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "test": "tsx --test --test-concurrency=2 tests/*.test.ts",
+    "test:e2e": "playwright test",
+    "format": "prettier --write \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html",
+    "demo:export": "tsx scripts/sample-delivery.ts",
+    "csv:check": "tsx scripts/check-csv.ts",
+    "smoke": "node scripts/check-runtime.mjs",
+    "format:check": "prettier --check \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html",
+    "verify": "npm run format:check && npm run build && npm test && npm run test:e2e",
+    "delivery:check": "tsx scripts/check-delivery.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/rate-limit": "11.3.1",
+    "@fastify/static": "11.0.0",
+    "csv-parse": "7.0.3",
+    "csv-stringify": "6.9.0",
+    "fastify": "5.12.10",
+    "fflate": "0.8.4",
+    "ipaddr.js": "2.5.0",
+    "lucide-react": "1.96.0",
+    "parse5": "8.1.1",
+    "pdfkit": "0.21.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sharp": "0.35.6",
+    "tsx": "4.23.16",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/pdfkit": "0.17.7",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "vite": "8.4.5"
+  }
+}
