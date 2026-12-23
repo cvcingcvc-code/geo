@@ -96,13 +96,21 @@ test('工作台创建 Worker 失败仍可导航、筛选并查看 S001 证据', 
 })
 
 test('工作线程脚本一直未返回时，带尾斜线的工作台入口仍可直接操作', async ({ page, context }) => {
-  // 将请求保持在网络层，直到查看证据完毕才释放，避免用固定延迟猜测加载进度。
+  // 保持首个请求未完成，刷新时旧请求不能拖住新页面的编辑功能。
   const held: Route[] = []
+  const fetched: string[] = []
   await context.route(runtimeScript, (route) => {
+    const url = route.request().url()
+    fetched.push(url)
+    if (held.length && url !== held[0].request().url()) return route.continue()
     held.push(route)
   })
   try {
     await inspectDashboard(page, '/demo/')
+    expect(held.length).toBeGreaterThan(0)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await switchTo(page, '客户')
+    expect(new Set(fetched).size).toBeGreaterThan(1)
   } finally {
     await Promise.all(held.map((route) => route.abort()))
   }

@@ -91,6 +91,8 @@ async function launch() {
   }
   const url = new URL(import.meta.env.VITE_RUNTIME_URL, location.href)
   if (url.origin !== location.origin) throw new Error('工作区地址无效')
+  // 浏览器可能合并同一地址尚未完成的脚本请求。让刷新和重试能脱离旧请求。
+  url.searchParams.set('load', String(Date.now()))
   const probe = new URL('/api/health', location.origin)
   try {
     if (!window.indexedDB) probe.search = '?temporary=1'
@@ -108,6 +110,7 @@ async function launch() {
   }
   // 仅启动时可切换执行方式，任何写操作均不重放。
   if (!health) {
+    url.searchParams.set('mode', 'page')
     const runtime = await bounded(import(/* @vite-ignore */ url.href), 12000)
     local = runtime.respond
     health = await send(probe)
