@@ -33,6 +33,9 @@ function validate(files) {
   assert.equal(runtime.length, 1, '需要唯一的演示工作线程脚本')
   const required = [
     'index.html',
+    'preview/index.html',
+    'demo/index.html',
+    'login/index.html',
     'overview.js',
     'workbench.html',
     '_headers',
@@ -63,6 +66,9 @@ function validate(files) {
       )
   }
   const overview = asText('index.html')
+  assert.equal(asText('preview/index.html'), overview)
+  assert.equal(asText('demo/index.html'), asText('workbench.html'))
+  assert.equal(asText('login/index.html'), asText('workbench.html'))
   assert.match(overview, /data-geo-preview/)
   assert.match(overview, /src=["']\/overview\.js["']/)
   assert.doesNotMatch(overview, /src=["']\/assets\/index-[\w-]+\.js["']/)

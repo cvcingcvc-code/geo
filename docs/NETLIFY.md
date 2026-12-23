@@ -1,27 +1,20 @@
-# 基连互动 GEO · Netlify 演示站点
+# 基连互动 GEO · Netlify 在线演示
 
-## 发布与演示
+## 访客访问
 
-- 从 Netlify 的项目导入页面选择本仓库和 `main`，保留根目录的 `netlify.toml`。Node 24 执行 `npm run build:netlify`，只发布 `netlify-site`，无需配置业务密钥。
-- 也可将 [预构建站点](../delivery/GEO-Netlify.zip) 解压后，将含 `index.html`、`_headers`、`_redirects` 和 `geo-sw.js` 的整个目录上传到 [Netlify Drop](https://app.netlify.com/drop)。使用独立的 HTTPS 域名与根路径。不要把整个仓库或服务器版 `dist` 当作静态站点发布。
-- 在新站点打开 `/` 或 `/demo`，首次访问需联网。右上角选择客户查看报告，`/login` 可直接选身份。默认数据为合成样例，禁止输入真实资料。
-- 演示时先看已搜到 68 条、四平台均未搜到 62 条、待核实 20 条，再点开一条证据。切换到客户可抽查、反馈和导出，切换到「云溪咨询 · 练习项目」可从 Q011 开始试用。
+- 首页 `/` 与 `/preview/` 直接返回包含 150 条合成问答结果的 HTML。访客无需登录、安装程序或初始化离线缓存。页面可搜索、筛选、打印。即使浏览器关闭 JavaScript 也能阅读完整列表。
+- 网站右上角「进入工作台」打开 `/demo`。`/login` 可选择演示身份。工作台才会加载计算程序和模拟数据库，首次导出 PDF 时加载中文字体。角色、练习进度只保存在当前浏览器，无法跨设备同步。首页始终展示固定模拟样本，访客无法修改公共数据。
+- 首次访问旧版曾使用的设备时，`geo-sw.js` 只会注销旧版离线服务并清理对应程序缓存，保留 IndexedDB 中的练习记录。新版不注册 Service Worker。公开演示请勿录入真实资料。
 
-## 随站交付的运行缓存
+## 发布与核验
 
-`geo-sw.js` 校验并缓存页面、脚本、样式、中文版报告字体、模板、SQLite WebAssembly 和 `demo-cache.bin`。后者由空白内存库运行同一套迁移和演示初始化生成。两项目、两轮、1,200 计划格、1,160 条模拟采样。构建不拷贝本机数据库、密码、会话、附件或付费配置。`runtime-cache.json` 列出各项 SHA-256 摘要。只有完整下载并校验通过后才接管页面。
-
-首次成功打开后可在现代浏览器中断网使用。进度写入该域名的 IndexedDB。新版资源会替换旧版程序缓存，保留同域练习进度。不同浏览器或域名不互通，分享链接只在同一浏览器有效。隐私模式退出、清除网站数据或浏览器回收空间可能移除进度。重要结果请先导出。
-
-本地任务在页面打开时运行，下次访问会补做已到期任务。此站点不提供正式账号、跨设备协作、常驻后台、真实接口或自动发文。需要团队协作时请参阅 [服务端部署](../README.md)。中文 PDF 使用 Noto Sans CJK SC 的常用字子集，少见字可通过浏览器打印或 CSV 查看。
-
-## 复核
+Netlify 项目应关联 `cvcingcvc-code/geo` 的 `main`，根目录保留 `netlify.toml`。Node 24 执行 `npm run build:netlify`，发布 `netlify-site`。在 Netlify 项目的 Deploys 中核实生产部署的仓库、提交和 Published 状态。首页、预览页和工作台各自有 index.html 文件。使用独立 HTTPS 域名的根路径。
 
 ```sh
 npm ci --no-audit --no-fund
-npm run verify:netlify -- delivery/GEO-Netlify.zip
 npm run build:netlify
 npm run test:netlify
+npm run verify:netlify -- delivery/GEO-Netlify.zip
 ```
 
-`npm run preview:netlify` 可使用本机独立的静态服务检查发布目录。测试使用 Chromium、1440 与 360 像素宽度和全新浏览器上下文。`npm run verify:netlify -- --pack` 会在核验后更新交付 ZIP 及其摘要。重建会生成新的模拟时间线和记录 ID，因此不同构建的摘要可以不同。
+`npm run preview:netlify` 在本机提供独立静态测试服务。`npm run verify:netlify -- --pack` 生成已校验的[站点归档](../delivery/GEO-Netlify.zip)。构建从内存库生成合成样本并检查账号、附件、会话、费用和数据完整性。运行资源清单 `runtime-cache.json` 用于构建校验。不同构建时间和模拟记录 ID 会影响摘要。

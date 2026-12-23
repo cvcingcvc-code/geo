@@ -11,7 +11,7 @@ export async function browserRequest(
 ) {
   return page.evaluate(
     async ({ path, init, demo }) => {
-      const local = window as Window & {
+      const local = window as unknown as Window & {
         geoDemoRequest: (path: string, init?: RequestInit) => Promise<Response>
       }
       const response = await (demo ? local.geoDemoRequest(path, init) : fetch(path, init))

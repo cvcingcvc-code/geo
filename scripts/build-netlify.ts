@@ -1,5 +1,5 @@
 import { publicReport } from './public-report'
-import { renameSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { build as viteBuild } from 'vite'
 import { build } from 'esbuild'
 import { gzipSync } from 'node:zlib'
@@ -62,6 +62,11 @@ copyFileSync(resolve('netlify-demo/res/OFL.txt'), file('OFL.txt'))
 copyFileSync(resolve('netlify-demo/res/ReportSC.otf'), file('assets/ReportSC.otf'))
 copyFileSync(resolve('node_modules/sql.js/dist/sql-wasm-browser.wasm'), file('assets/engine.wasm'))
 await makeSeed()
+// 独立入口确保未启用重写的静态托管也能分别打开报表和工作台。
+for (const route of ['preview', 'demo', 'login']) {
+  mkdirSync(file(route), { recursive: true })
+  copyFileSync(file(route === 'preview' ? 'index.html' : 'workbench.html'), file(route + '/index.html'))
+}
 
 const assets: Record<string, string> = {}
 for (const item of readdirSync(output, { recursive: true, withFileTypes: true })) {
