@@ -1,0 +1,143 @@
+import { build as viteBuild } from 'vite'
+import { build } from 'esbuild'
+import { gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, relative, resolve } from 'node:path'
+import assert from 'node:assert/strict'
+
+const root = process.cwd()
+const output = resolve('netlify-site')
+const file = (name: string) => join(output, name)
+const digest = (input: Uint8Array | string) => createHash('sha256').update(input).digest('hex')
+
+// 使用独立的空目录和内存数据库生成固定演示。启动时不加载仓库 .env 或 .data。
+async function makeSeed() {
+  const temp = mkdtempSync(join(tmpdir(), 'geo-seed-'))
+  try {
+    process.chdir(temp)
+    const { Store } = await import('../server/db')
+    const { seedDemo } = await import('../server/demo')
+    const db = new Store('demo', ':memory:')
+    try {
+      seedDemo(db)
+      assert.equal(db.count('SELECT COUNT(*) AS n FROM projects'), 2)
+      assert.equal(db.count('SELECT COUNT(*) AS n FROM attempts'), 1160)
+      assert.equal(db.count('SELECT COUNT(*) AS n FROM users WHERE password IS NOT NULL'), 0)
+      for (const name of ['sessions', 'jobs', 'costs', 'attachments', 'shares']) {
+        assert.equal(db.count('SELECT COUNT(*) AS n FROM ' + name), 0)
+      }
+      const path = join(temp, 'sample.sqlite')
+      db.run('VACUUM INTO ?', path)
+      writeFileSync(file('demo-cache.bin'), gzipSync(readFileSync(path), { level: 9 }))
+    } finally {
+      db.close()
+    }
+  } finally {
+    process.chdir(root)
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+await viteBuild({
+  mode: 'netlify',
+  envDir: false,
+  publicDir: false,
+  build: { outDir: output, emptyOutDir: true, sourcemap: false },
+})
+for (const name of ['logo.svg', 'GEO_template.csv']) copyFileSync(resolve('public', name), file(name))
+for (const name of ['OFL.txt', 'ReportSC.otf']) copyFileSync(resolve('netlify-demo/res', name), file(name))
+copyFileSync(resolve('node_modules/sql.js/dist/sql-wasm-browser.wasm'), file('engine.wasm'))
+await makeSeed()
+
+const assets: Record<string, string> = {}
+for (const item of readdirSync(output, { recursive: true, withFileTypes: true })) {
+  if (!item.isFile()) continue
+  const full = join(item.parentPath, item.name)
+  const path = '/' + relative(output, full).replaceAll('\\', '/')
+  assets[path] = digest(readFileSync(full))
+}
+const version = digest(JSON.stringify(assets)).slice(0, 20)
+const replacements: Record<string, string> = {
+  'server/db': 'database',
+  'server/services/chinese-font': 'font',
+  'server/adapters': 'disabled',
+  'server/adapters/web': 'disabled',
+  'server/agents/assist': 'disabled',
+}
+const browserModules: Record<string, string> = {
+  'node:crypto': 'netlify-demo/crypto.ts',
+  pdfkit: 'node_modules/pdfkit/js/pdfkit.standalone.js',
+  'csv-parse/sync': 'node_modules/csv-parse/dist/esm/sync.js',
+  'csv-stringify/sync': 'node_modules/csv-stringify/dist/esm/sync.js',
+}
+const bundled = await build({
+  entryPoints: ['netlify-demo/worker.ts'],
+  outfile: file('geo-sw.js'),
+  bundle: true,
+  minify: true,
+  target: 'es2022',
+  platform: 'browser',
+  format: 'iife',
+  metafile: true,
+  // PDFKit 仅在既无 document 也无 location 的 Node 分支调用 require('url')。
+  external: ['url'],
+  legalComments: 'eof',
+  inject: [resolve('netlify-demo/buffer.ts')],
+  define: {
+    'process.env': '{}',
+    global: 'globalThis',
+    GEO_ASSETS: JSON.stringify(assets),
+    GEO_VERSION: JSON.stringify(version),
+  },
+  plugins: [
+    {
+      name: 'local-only',
+      setup(builder) {
+        builder.onResolve({ filter: /.*/ }, (args) => {
+          if (Object.hasOwn(browserModules, args.path)) return { path: resolve(browserModules[args.path]) }
+          if (args.path.startsWith('.') && args.importer.startsWith(resolve('server'))) {
+            const key = relative(root, resolve(args.resolveDir, args.path)).replaceAll('\\', '/')
+            if (Object.hasOwn(replacements, key))
+              return { path: resolve('netlify-demo', replacements[key] + '.ts') }
+          }
+        })
+      },
+    },
+  ],
+})
+const packages = new Set(['react', 'react-dom', 'scheduler', 'lucide-react'])
+for (const input of Object.keys(bundled.metafile.inputs)) {
+  if (input.startsWith('server/adapters/') && input !== 'server/adapters/page-text.ts')
+    throw new Error('构建包含在线适配器 ' + input)
+  assert(
+    ![
+      'server/db.ts',
+      'server/app.ts',
+      'server/agents/assist.ts',
+      'server/services/chinese-font.ts',
+    ].includes(input),
+    input,
+  )
+  const id = /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(input)?.[1]
+  if (id) packages.add(id)
+}
+const notices = Array.from(packages)
+  .sort()
+  .map((id) => {
+    const dir = resolve('node_modules', id)
+    const name = readdirSync(dir).find((x) => /^licen[sc]e(\.(md|txt))?$/i.test(x))
+    assert(name, '缺少许可声明 ' + id)
+    return id + '\n\n' + readFileSync(join(dir, name), 'utf8').trim()
+  })
+writeFileSync(file('THIRD-PARTY.txt'), notices.join('\n\n----------------\n\n') + '\n')
+for (const name of ['_headers', '_redirects']) copyFileSync(resolve('netlify-demo', name), file(name))
+const files = { ...assets }
+for (const name of ['geo-sw.js', 'THIRD-PARTY.txt', '_headers', '_redirects'])
+  files['/' + name] = digest(readFileSync(file(name)))
+writeFileSync(
+  file('runtime-cache.json'),
+  JSON.stringify({ version, realm: 'demo', algorithm: 'SHA-256', files }, null, 2) + '\n',
+)
+console.log('Netlify 离线演示版本', version)

@@ -6,6 +6,12 @@
 
 ![演示项目的检索概览，所有数据均为模拟](docs/images/overview.png)
 
+## Netlify 站点与运行缓存
+
+[Netlify 交付说明](docs/NETLIFY.md) · [已打包站点](delivery/GEO-Netlify.zip) · [SHA-256](delivery/GEO-Netlify.zip.sha256)
+
+Netlify 版包含两轮模拟数据，首次加载后可离线操作、保存练习进度并导出中文报告。只使用浏览器本地存储，不接收正式账号和真实资料。下文为可独立部署的服务端版本。
+
 ## 先跑演示
 
 使用 64 位 Node.js **24.15 或更新的 24.x LTS** 和配套 npm。首次安装需要访问 npm 软件包。进入项目根目录，在当前云实例中路径为 `/workspace/geo`。使用默认设置无需密钥、外部数据库或付费服务。

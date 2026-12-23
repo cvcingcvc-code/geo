@@ -40,6 +40,7 @@ import type { Entry } from '../shared/coverage'
 import { Context, request, errorText, newRequestId, type AppData, type Route } from './api'
 import { Brand, Alert, Button, Field, Form, Modal, Tag } from './components/UI'
 import { Company, Welcome, ProjectForm } from './pages/Company'
+const portable = import.meta.env.MODE === 'netlify'
 const links = [
   {
     label: '工作台',
@@ -79,30 +80,34 @@ function Login({ demo, onLogin }: { demo: boolean; onLogin: (role?: Role, v?: un
     <main className="login">
       <div className="login-content">
         <Brand />
-        <h1>登录工作台</h1>
-        <p className="muted">欢迎使用基连互动 GEO 智能检索优化平台</p>
-        <Form
-          label="登录"
-          submit={async (v) => {
-            await onLogin(undefined, v)
-          }}
-        >
-          <Field
-            label="账号"
-            name="username"
-            required
-            autoComplete="username"
-            placeholder="请输入登录账号"
-          />
-          <Field
-            label="密码"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-            placeholder="请输入密码"
-          />
-        </Form>
+        <h1>{portable ? '选择演示身份' : '登录工作台'}</h1>
+        <p className="muted">
+          {portable ? '练习进度保存在当前浏览器，支持离线使用。' : '欢迎使用基连互动 GEO 智能检索优化平台'}
+        </p>
+        {!portable && (
+          <Form
+            label="登录"
+            submit={async (v) => {
+              await onLogin(undefined, v)
+            }}
+          >
+            <Field
+              label="账号"
+              name="username"
+              required
+              autoComplete="username"
+              placeholder="请输入登录账号"
+            />
+            <Field
+              label="密码"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              placeholder="请输入密码"
+            />
+          </Form>
+        )}
         {demo && (
           <>
             <div className="or">体验独立演示空间</div>
@@ -374,7 +379,7 @@ function App() {
               {popup === 'account' && (
                 <div className="dropdown right">
                   <small>
-                    {session.user.username} · {roles[role]}
+                    {portable ? '本机独立演示' : session.user.username} · {roles[role]}
                   </small>
                   {session.demo &&
                     (Object.keys(roles) as Role[]).map((r) => (
@@ -397,7 +402,7 @@ function App() {
                     }}
                   >
                     <LogOut />
-                    {session.demo ? '退出演示 / 正式登录' : '退出登录'}
+                    {session.demo ? (portable ? '退出演示' : '退出演示 / 正式登录') : '退出登录'}
                   </button>
                 </div>
               )}
@@ -407,6 +412,12 @@ function App() {
             <button className="backdrop" aria-label="关闭选单" onClick={close} />
           )}
           <main className="workspace stack">
+            {portable && (
+              <div className="portable-tip">
+                <span>演示仅保存在本浏览器，请勿填入真实资料。</span>
+                <button onClick={() => show('portable')}>使用说明</button>
+              </div>
+            )}
             {state ? <Page key={route.pid + '-' + role + '-' + route.page} /> : <Welcome />}
           </main>
         </div>
@@ -455,6 +466,22 @@ function App() {
             </Form>
           </Modal>
         )}
+        {portable && popup === 'portable' && (
+          <Modal title="离线演示空间" close={close}>
+            <p>
+              这里预装了两轮模拟结果和一个练习项目。右上角可切换客户、运营、审核人和管理员。所有企业、价格、引用和问答仅供练习。
+            </p>
+            <p>
+              首次加载后，程序、中文报告字体与模拟样例可离线使用。操作记录保存在当前浏览器中。清除网站数据或关闭无痕窗口会丢失练习进度，重要的演示记录请先导出。
+            </p>
+            <p>
+              页面打开时执行本地任务，关闭后到期的任务下次打开再处理。本地分享链接只在同一浏览器中有效。正式登录、付费调用和对外发文均已关闭。
+            </p>
+            <Button className="primary" onClick={close}>
+              知道了
+            </Button>
+          </Modal>
+        )}
         {popup === 'help' && (
           <Modal title="从问题到交付" close={close}>
             <div className="guide">
@@ -495,4 +522,24 @@ function App() {
     </Context.Provider>
   )
 }
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+if (portable) {
+  root.render(
+    <main className="center stack">
+      <Brand />
+      <p role="status">正在准备离线演示和两轮检索样例…</p>
+    </main>,
+  )
+  import('./portable-start')
+    .then((m) => m.start())
+    .then(() => root.render(<App />))
+    .catch((e) => {
+      root.render(
+        <main className="center stack">
+          <Brand />
+          <Alert kind="bad">{errorText(e)}</Alert>
+          <Button onClick={() => location.reload()}>重新加载</Button>
+        </main>,
+      )
+    })
+} else root.render(<App />)

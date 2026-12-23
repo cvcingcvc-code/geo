@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { registerChinese } from './chinese-font'
 import { stringify } from 'csv-stringify/sync'
 import PDFDocument from 'pdfkit'
 import { zipSync, strToU8 } from 'fflate'
@@ -159,27 +159,6 @@ export function csvFor(d: ExportData) {
     ]),
   ])
 }
-function registerChinese(doc: PDFKit.PDFDocument) {
-  const fonts = [
-    process.env.PDF_FONT,
-    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
-    'C:/Windows/Fonts/msyh.ttc',
-    '/System/Library/Fonts/PingFang.ttc',
-  ]
-  const path = fonts.find((f): f is string => !!f && existsSync(f))
-  ensure(path, '未找到中文字体，请设置 PDF_FONT 或使用浏览器打印', 503)
-  if (path.endsWith('.ttc'))
-    doc.font(
-      path,
-      process.env.PDF_FONT_FACE ||
-        (path.includes('msyh')
-          ? 'MicrosoftYaHei'
-          : path.includes('PingFang')
-            ? 'PingFangSC-Regular'
-            : 'NotoSansCJKsc-Regular'),
-    )
-  else doc.font(path)
-}
 export async function pdfFor(d: ExportData) {
   const doc = new PDFDocument({
     size: 'A4',
@@ -193,7 +172,7 @@ export async function pdfFor(d: ExportData) {
     doc.on('error', reject)
     doc.on('end', () => resolve(Buffer.concat(bytes)))
   })
-  registerChinese(doc)
+  await registerChinese(doc)
   let page = 0
   const s = d.summary
   const text = (

@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { relative, resolve, join } from 'node:path'
+import initSqlJs from 'sql.js'
+import { unzipSync, zipSync } from 'fflate'
+
+const dir = resolve('netlify-site')
+const archive = resolve('delivery/GEO-Netlify.zip')
+const option = process.argv[2]
+const digest = (data) => createHash('sha256').update(data).digest('hex')
+function readDir() {
+  const contents = {}
+  for (const item of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (item.isDirectory()) continue
+    assert(item.isFile(), '发布包中不允许链接')
+    const path = join(item.parentPath, item.name)
+    contents[relative(dir, path).replaceAll('\\', '/')] = new Uint8Array(readFileSync(path))
+  }
+  return contents
+}
+function validate(files) {
+  const asText = (name) => new TextDecoder().decode(files[name])
+  const manifest = JSON.parse(asText('runtime-cache.json'))
+  assert.equal(manifest.realm, 'demo')
+  assert.equal(manifest.algorithm, 'SHA-256')
+  assert.match(manifest.version, /^[a-f0-9]{20}$/)
+  const required = [
+    'index.html',
+    '_headers',
+    '_redirects',
+    'ReportSC.otf',
+    'OFL.txt',
+    'THIRD-PARTY.txt',
+    'engine.wasm',
+    'geo-sw.js',
+    'logo.svg',
+    'GEO_template.csv',
+    'demo-cache.bin',
+  ]
+  for (const name of required) assert(files[name]?.byteLength > 0, '缺少资源 ' + name)
+  const names = Object.keys(files).filter((name) => name !== 'runtime-cache.json')
+  assert.deepEqual(names.map((n) => '/' + n).sort(), Object.keys(manifest.files).sort())
+  const worker = asText('geo-sw.js')
+  assert(worker.includes(manifest.version))
+  for (const name of names) {
+    assert(
+      required.includes(name) || /^assets\/(?:index|portable-start)-[\w-]+\.(?:css|js)$/.test(name),
+      '禁止发布 ' + name,
+    )
+    const hash = digest(files[name])
+    assert.equal(hash, manifest.files['/' + name], name + ' 摘要不一致')
+    if (!['_headers', '_redirects', 'geo-sw.js', 'THIRD-PARTY.txt'].includes(name))
+      assert(worker.includes(hash), name + ' 未纳入离线校验')
+    if (name.endsWith('.js') || name.endsWith('.html'))
+      assert.doesNotMatch(
+        asText(name),
+        /-----BEGIN [^-\n]*PRIVATE KEY-----|https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.netlify\.com)\//,
+      )
+  }
+  assert.match(asText('index.html'), /src="\/assets\/index-[\w-]+\.js"/)
+  assert.match(asText('_headers'), /connect-src 'self'/)
+  assert.match(asText('_headers'), /frame-ancestors 'none'/)
+  assert.match(asText('_redirects'), /\/demo \/index.html 200/)
+  assert.match(asText('_redirects'), /\/login \/index.html 200/)
+  assert(WebAssembly.validate(files['engine.wasm']))
+  return manifest.version
+}
+
+async function checkDatabase(files) {
+  const SQL = await initSqlJs({ wasmBinary: files['engine.wasm'] })
+  const db = new SQL.Database(gunzipSync(files['demo-cache.bin']))
+  const rows = (sql) => db.exec(sql)[0]?.values ?? []
+  const count = (table, condition = '1') =>
+    rows('SELECT count(*) FROM ' + table + ' WHERE ' + condition)[0][0]
+  try {
+    assert.deepEqual(rows('PRAGMA integrity_check'), [['ok']])
+    assert.deepEqual(rows('PRAGMA foreign_key_check'), [])
+    assert.deepEqual(rows('SELECT name FROM realm'), [['demo']])
+    assert.deepEqual(rows('SELECT name FROM projects ORDER BY name'), [
+      ['云溪咨询 · 练习项目'],
+      ['青岚数字科技'],
+    ])
+    assert.deepEqual(rows('SELECT username FROM users ORDER BY username').flat(), [
+      'demo.admin',
+      'demo.customer',
+      'demo.operator',
+      'demo.reviewer',
+    ])
+    assert.equal(count('users', 'password IS NOT NULL'), 0)
+    for (const table of [
+      'sessions',
+      'attachments',
+      'shares',
+      'jobs',
+      'costs',
+      'web_checks',
+      'suggestions',
+      'receipts',
+      'settlements',
+      'releases',
+    ])
+      assert.equal(count(table), 0, table)
+    assert.equal(count('rounds'), 2)
+    assert.equal(count('rounds', "entry='demo' AND sealed IS NOT NULL"), 2)
+    assert.equal(count('cells'), 1200)
+    assert.equal(count('attempts'), 1160)
+    assert.equal(count('attempts', "channel='模拟数据'"), 1160)
+    for (const [proof, hash] of rows('SELECT proof,digest FROM attempts')) assert.equal(digest(proof), hash)
+    assert.deepEqual(
+      rows(
+        `SELECT verdict,count(*) FROM cells WHERE rid=(SELECT id FROM rounds WHERE no=2) GROUP BY verdict ORDER BY verdict`,
+      ),
+      [
+        ['HIT', 100],
+        ['MISS', 480],
+        ['UNKNOWN', 20],
+      ],
+    )
+    assert.deepEqual(
+      rows(`SELECT category,count(*) FROM (SELECT qid, CASE WHEN SUM(verdict='HIT')>0 THEN 'HIT' WHEN SUM(verdict='MISS')=4 THEN 'MISS' ELSE 'UNKNOWN' END AS category
+  FROM cells WHERE rid=(SELECT id FROM rounds WHERE no=2) GROUP BY qid) GROUP BY category ORDER BY category`),
+      [
+        ['HIT', 68],
+        ['MISS', 62],
+        ['UNKNOWN', 20],
+      ],
+    )
+  } finally {
+    db.close()
+  }
+}
+const files = option && option !== '--pack' ? unzipSync(readFileSync(option)) : readDir()
+const version = validate(files)
+await checkDatabase(files)
+if (option === '--pack') {
+  mkdirSync('delivery', { recursive: true })
+  const zip = zipSync(files, { level: 9 })
+  validate(unzipSync(zip))
+  writeFileSync(archive, zip)
+  writeFileSync(archive + '.sha256', digest(zip) + '  GEO-Netlify.zip\n')
+  console.log('已打包 delivery/GEO-Netlify.zip', zip.byteLength, 'bytes', digest(zip))
+}
+console.log(
+  '已核对版本',
+  version,
+  '资源',
+  Object.keys(files).length,
+  '项。仅含演示数据，2 个项目、2 轮、1,160 次模拟采样，无密码、会话、上传附件及付费任务。',
+)

@@ -16,5 +16,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["server", "web", "shared", "tests", "scripts", "*.ts"]
+  "include": ["server", "web", "shared", "tests", "scripts", "*.ts", "netlify-demo"]
 }

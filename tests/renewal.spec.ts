@@ -9,14 +9,20 @@ test('浏览器逐题变更、客户签认和撤销分享均保留原封存报�
   const pid = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('pid')!
   const path = '/api/projects/' + pid
   const call = async (action: string, data: unknown) => {
-    const res = await p.request.post(path + '/actions', {
-      headers: { 'x-geo-request': '1' },
-      data: { action, request: randomUUID(), data },
-    })
-    expect(res.ok(), await res.text()).toBeTruthy()
-    return ((await res.json()) as { id: string }).id
+    return p.evaluate(
+      async ({ path, body }) => {
+        const res = await fetch(path + '/actions', {
+          method: 'POST',
+          headers: { 'x-geo-request': '1', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        if (!res.ok) throw new Error(await res.text())
+        return ((await res.json()) as { id: string }).id
+      },
+      { path, body: { action, request: randomUUID(), data } },
+    )
   }
-  const view = async () => (await (await p.request.get(path)).json()) as Workspace
+  const view = async () => p.evaluate(async (url) => (await fetch(url)).json(), path) as Promise<Workspace>
   await switchTo(p, '运营')
   for (const q of [q11, { qid: 'N012', text: '如何核实交付记录的授权？', topic: '交付' }]) {
     await call('添加候选', q)

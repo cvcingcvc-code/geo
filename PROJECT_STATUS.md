@@ -4,17 +4,17 @@
 
 ## 从这里继续
 
-1. 阅读 [任务表](TASKS.md)、[使用与启动](README.md) 和 [测试报告](TEST_REPORT.md)，执行 `git status --short --branch`。初始远程为空，工作目录在 `work`，无提交。本次源码保存在当前工作区和交付 ZIP，未推送。保留现有修改、未跟踪文件、`.env` 与 `.data`。
+1. 阅读 [任务表](TASKS.md)、[使用与启动](README.md) 和 [测试报告](TEST_REPORT.md)，执行 `git status --short --branch`。初始版本已推送到 GitHub 仓库 `cvcingcvc-code/geo` 的 `main`，当前本地分支为 `work`。Netlify 构建入口和安全运行缓存见[交付说明](docs/NETLIFY.md)。保留现有修改、未跟踪文件、`.env` 与 `.data`。
 2. 当前云机器工作目录是 `/workspace/geo`。先执行 `node scripts/check-node.mjs`，确认有兼容的 Node 24 和中文字体。若 3000 端口已有服务，先用 `PORT=3000 npm run smoke` 核对。启动配置和本机文件可以保留，进程在新环境需要重新启动。
 3. 在新的空目录恢复源码后，可从解压得到的 `geo` 目录执行 `sh start.sh`。已有安装在锁文件变化时用 `npm ci --no-audit --no-fund --cache /tmp/geo-npm` 安装，再执行 `npm run db:migrate`、`npm run build`、`npm start`。使用原数据目录，勿同时运行两套日常工作进程。没有明确授权，保留关闭外发和付费的设置。
 4. 回归命令为 `npm run verify`。需要 Chromium，浏览器测试在本机 39791 端口使用临时库。`npm run demo:export` 生成独立示例，`npm run delivery:check -- /path/report.zip` 校验文件和逐题判定。ISO 日期、UTF-8 字节长度、采样证明和多表记录对应关系均有检查。
-5. 下一步按实际收到的外部条件推进。取得原件时先只读比对 [模板](public/GEO_template.csv)、[统计测试](tests/coverage.test.ts) 和 [原表预检](scripts/check-csv.ts)。取得明确授权、条款和限额后，再按[接口配置](docs/API_CONFIGURATION.md)逐平台核对单题协议。未获许可前不要调用真实接口、外传企业资料、代发、推送或上线。
+5. 下一步按实际收到的外部条件推进。取得原件时先只读比对 [模板](public/GEO_template.csv)、[统计测试](tests/coverage.test.ts) 和 [原表预检](scripts/check-csv.ts)。取得明确授权、条款和限额后，再按[接口配置](docs/API_CONFIGURATION.md)逐平台核对单题协议。用户已授权 GitHub 推送与 Netlify 演示部署。未获许可前不要调用真实接口、外传企业资料、代发文章或启用付费服务。
 
 ## 本次交付范围
 
 - **运行与数据**　TypeScript、React、Vite、Fastify 与 Node SQLite，采用原生事务和追加迁移。理由与 PostgreSQL 演进见[架构](ARCHITECTURE.md)。现场演示走 `/demo`，正式登录走 `/login`。演示角色可切换，正式账号需分别授权。两套数据库文件独立。
 - **客户视角**　青岚数字科技的 S001 至 S150 仅作合成验收。共 600 格、580 次有效、独立搜到 68、未搜到 62、待核实 20，可比 130、净增 8。云溪咨询练习项目从 Q011 待验证开始。流程和核对方法见[中文手册](docs/USER_GUIDE.md)。
-- **云环境**　仅保存并回读验证了 `install_script` 和 `start_skill` 配置草稿。仓库、网络规则与密钥设置未改。脚本在当前机器测试。还需用户在环境设置中复核、保存并发布环境快照，随后才可验证跨任务恢复。未发布应用。
+- **云环境**　已保存并回读安装与启动草稿，脚本在当前机器测试。已追加 Netlify 所需域名和个人凭据配置项，未写入秘密值。环境草稿的应用与快照发布由环境所有者完成。
 - **外部条件**　缺 `GEO_150.csv` 和原版 `coverage.test.ts`。网络代理对 18 个资料网址中的 15 个返回 403，核查范围见[调研记录](COMPETITOR_RESEARCH.md)。四个平台只有请求构造和离线解析验证，真实响应和费用待联调。没有 Windows 实机验证、生产流量、上线或独立生产审计。
 
 ## 本轮排查与日志
@@ -47,3 +47,5 @@
 09:26 · 7 本地实现完成，8 进行中。合同换题双人签认、密码变更、分享撤销、预算补记与暂停、联网证据校验已实现，新增迁移 006、007。桌面与 360px 浏览器上一轮 10/10，追加与调整用例 4/4（/tmp/geo-e2e-all1.log、/tmp/geo-more-e2e.log），采样、权限、任务回归 13/13（/tmp/geo-proof3.log）。10 种宽度页面检查及 API 配置说明已完成。合成 CSV 校验与 npm run demo:export 已通过。接下来核对 PDF、发布反查定位、补操作文档，重装后全量回归，更新云配置草稿。原始 CSV、测试脚本与四平台授权仍缺，不推送、不上线。
 
 09:38 · Phase 8 回归。修复跨轮次反查平台定位，复测日期、原问及配置一致性校验，报告筛选与合同缺口独立。发现两台浏览器共用 IP 触发 429（/tmp/geo-rate-mobile-before.log），改为认证账号隔离后双端 2/2（/tmp/geo-rate-after2.log）。固定响应限定内存测试库，不参与真实联调状态判定。八种正文与逐节事实校验、有效缺口建议、A 至 H 调度及模型采纳等 9/9（/tmp/geo-transport-after.log）。新建 npm run smoke 校验正式入口与演示客户。锁文件重装、两库迁移 001–007 和构建完成（/tmp/geo-clean-build.log）。重复演示初始化结果一致。正执行全量单测、桌面/手机、镜像和归档自检，随后完成操作、安全、架构和测试文档。
+
+10:34 UTC · 用户追加授权 GitHub 推送、Netlify 演示及运行缓存交付。已验证本地静态构建、断网导出、浏览器隔离和两种宽度 12 项流程，缓存包位于 delivery/GEO-Netlify.zip。当前云环境访问 api.netlify.com 在 CONNECT 阶段返回 403，官方 CLI 连接失败，等待应用已保存的域名设置。

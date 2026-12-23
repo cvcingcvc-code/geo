@@ -1213,3 +1213,27 @@ details[open] > summary {
     padding-bottom: 4px;
   }
 }
+
+.portable-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 100%;
+  padding: 7px 12px;
+  margin: 0 0 16px;
+  border-radius: 8px;
+  background: var(--pale);
+  font-size: 12px;
+  color: #285d5c;
+}
+.portable-tip button {
+  flex-shrink: 0;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: transparent;
+  border: 0;
+  padding: 4px 0;
+}

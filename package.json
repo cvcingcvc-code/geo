@@ -18,13 +18,17 @@
     "build": "npm run typecheck && vite build",
     "test": "tsx --test --test-concurrency=2 tests/*.test.ts",
     "test:e2e": "playwright test",
-    "format": "prettier --write \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html",
+    "format": "prettier --write \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html \"netlify-demo/**/*.ts\" playwright.netlify.ts",
     "demo:export": "tsx scripts/sample-delivery.ts",
     "csv:check": "tsx scripts/check-csv.ts",
     "smoke": "node scripts/check-runtime.mjs",
-    "format:check": "prettier --check \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html",
+    "format:check": "prettier --check \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html \"netlify-demo/**/*.ts\" playwright.netlify.ts",
     "verify": "npm run format:check && npm run build && npm test && npm run test:e2e",
-    "delivery:check": "tsx scripts/check-delivery.ts"
+    "delivery:check": "tsx scripts/check-delivery.ts",
+    "build:netlify": "tsx scripts/build-netlify.ts && npm run verify:netlify",
+    "verify:netlify": "node scripts/check-netlify.mjs",
+    "preview:netlify": "node scripts/serve-netlify.mjs",
+    "test:netlify": "playwright test --config=playwright.netlify.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.1.6",
@@ -46,13 +50,19 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@noble/hashes": "2.5.1",
     "@playwright/test": "1.66.1",
     "@types/node": "24.19.5",
     "@types/pdfkit": "0.17.7",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@types/sql.js": "1.16.1",
     "@vitejs/plugin-react": "6.4.0",
+    "buffer": "6.0.3",
+    "esbuild": "0.28.2",
+    "idb-keyval": "6.3.0",
     "prettier": "3.10.3",
+    "sql.js": "1.17.0",
     "typescript": "5.9.3",
     "vite": "8.4.5"
   }

@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build:netlify"
+  publish = "netlify-site"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[build.processing]
+  skip_processing = true

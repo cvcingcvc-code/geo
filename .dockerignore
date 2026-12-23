@@ -12,3 +12,6 @@
 !public/
 !scripts/
 !tests/
+!netlify-demo/
+netlify-demo/res/
+!playwright.netlify.ts

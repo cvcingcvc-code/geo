@@ -261,7 +261,9 @@ export function Reports() {
           }
         >
           <p className="muted">
-            链接仅供已登录的本企业成员使用。撤销仅关闭此链接，项目成员仍可查看原报告。
+            {import.meta.env.MODE === 'netlify'
+              ? '演示链接仅在当前浏览器内可用。跨设备演示请使用导出报告。'
+              : '链接仅供已登录的本企业成员使用。撤销仅关闭此链接，项目成员仍可查看原报告。'}
           </p>
           {shares
             .filter((x) => x.report === report.id)

@@ -8,8 +8,7 @@ import { type Material } from '../services/research'
 import { assertPublishable, diagnose, revise } from '../services/content'
 import { addQuestion } from '../services/questions'
 import { readSmall, obj, choice } from '../adapters/common'
-import { pageText } from '../adapters/web'
-import { material } from '../services/research'
+export { offlinePage } from '../services/offline-page'
 export const assistSchema = z.object({ agent: z.enum(['C', 'E', 'F']), ref: required(), rid: field() })
 type Input = { agent: keyof typeof prompts; ref: string; source: Record<string, unknown> }
 type ModelTransport = (url: string, options: RequestInit) => Promise<Response>
@@ -124,22 +123,4 @@ export function applySuggestion(ctx: Ctx, body: unknown) {
       : revise(ctx, { id: s.ref, title: data.title, body: data.body }, true)
   db.run('UPDATE suggestions SET applied=? WHERE id=? AND pid=?', result, id, pid)
   return result
-}
-export function offlinePage(ctx: Ctx, raw: unknown) {
-  operations(ctx)
-  const { html, locator, permission } = z
-    .object({ html: required(500000), locator: required(900), permission: required(500) })
-    .parse(raw)
-  const parsed = pageText(html)
-  ensure(parsed.content, '没有找到公开正文')
-  return material(ctx, {
-    kind: 'supply',
-    category: '行业资料',
-    locator,
-    content: parsed.content,
-    unit: '离线授权网页',
-    dedup: '按脱敏正文归并',
-    permission,
-    occurred: Date.now(),
-  })
 }

@@ -13,3 +13,6 @@ playwright-report/
 .cache/
 *.tsbuildinfo
 demo-output/
+.netlify/
+netlify-site/
+netlify-results/
