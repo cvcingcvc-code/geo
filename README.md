@@ -6,6 +6,14 @@
 
 ![演示项目的检索概览，所有数据均为模拟](docs/images/overview.png)
 
+## 商业交付操作入口
+
+[管理员使用说明](docs/ADMIN_GUIDE.md) · [客户使用说明](docs/CLIENT_GUIDE.md) · [独立部署](docs/DEPLOYMENT.md) · [备份和恢复](docs/BACKUP.md) · [阶段交付清单](DELIVERY_REPORT.md)
+
+新建企业后从市场调研、批量词库和智能词库开始。客户确认原问后冻结基线。检测中心可以按轮次下载采样模板，任务调度单独管理官方 API。批量生产按事实与审核状态建稿，登记发布后在复测日历跟进。客户驾驶舱对照初始与上轮变化，交付中心提供一键交付、Excel、PDF 和按日归档。
+
+执行 `npm run demo:career -- demo-output/career` 可用独立内存库生成博百家职场问题、去重分析、重点清单、选题、排期和探索采样计划。按模拟业务规划，不使用正式账号或真实客户资料。
+
 ## Netlify 站点与运行缓存
 
 [Netlify 交付说明](docs/NETLIFY.md) · [已打包站点](delivery/GEO-Netlify.zip) · [SHA-256](delivery/GEO-Netlify.zip.sha256)

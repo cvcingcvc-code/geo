@@ -1,3 +1,5 @@
+import { EvidenceImport } from '../components/EvidenceImport'
+import { SamplingProgress } from '../components/SamplingProgress'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Lock, Play, Plus } from 'lucide-react'
 import { entries, platformNames, platforms, type Platform } from '../../shared/coverage'
@@ -275,6 +277,9 @@ export function Monitor() {
   return (
     <>
       <Title title="检测中心" sub={<RoundChooser />}>
+        {ops && r && !r.sealed && r.entry !== 'api' && (
+          <Button onClick={() => set('intake')}>批量回填采样</Button>
+        )}
         {r && !r.sealed && canReview && (
           <Button onClick={() => set('seal')}>
             <Lock />
@@ -307,6 +312,7 @@ export function Monitor() {
         </Card>
       ) : (
         <>
+          <SamplingProgress watch={!mode && !selected} />
           <Card
             title={r.label}
             extra={
@@ -413,6 +419,7 @@ export function Monitor() {
         </Card>
       )}
       {mode === 'plan' && <StartRound close={close} reminder={repeat || undefined} />}
+      {r && mode === 'intake' && <EvidenceImport close={close} />}
       {mode === 'seal' && <Seal close={close} />}
       {selected && <Evidence key={qid + ':' + p} row={selected} platform={p} close={() => open('')} />}
     </>

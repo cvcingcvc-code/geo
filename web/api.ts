@@ -45,6 +45,7 @@ export async function request<T>(path: string, data?: unknown): Promise<T> {
 }
 export type Route = { pid: string; page: string; entry: Entry; round: string; focus: string }
 export type AppData = {
+  ready: boolean
   session: Identity
   route: Route
   state: Workspace

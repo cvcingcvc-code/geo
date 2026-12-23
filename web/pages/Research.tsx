@@ -1,3 +1,4 @@
+import { Competition } from './Competition'
 import { ResearchPage } from './Jobs'
 import { useState } from 'react'
 import { Plus, FileSearch, BookCheck, Newspaper } from 'lucide-react'
@@ -142,6 +143,7 @@ export function Research() {
           </button>
         ))}
       </section>
+      <Competition />
       <Card
         title={
           <>

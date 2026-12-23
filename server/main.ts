@@ -7,9 +7,10 @@ if (demo) seedDemo(demo)
 const app = await buildApp(live, demo)
 const port = Number(process.env.PORT || 3000),
   host = process.env.HOST || '127.0.0.1'
-await app.listen({ port, host })
-process.send?.({ ready: true })
-console.log('基连互动 GEO 已启动，端口', port, demo ? '（含隔离演示）' : '（仅正式库）')
+const address = await app.listen({ port, host })
+const bound = Number(new URL(address).port || 80)
+process.send?.({ ready: true, port: bound })
+console.log('基连互动 GEO 已启动，端口', bound, demo ? '（含隔离演示）' : '（仅正式库）')
 for (const event of ['SIGINT', 'SIGTERM'] as const)
   process.once(event, async () => {
     await app.close()

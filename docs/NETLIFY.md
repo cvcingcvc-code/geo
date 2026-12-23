@@ -21,3 +21,9 @@ npm run verify:netlify -- delivery/GEO-Netlify.zip
 ```
 
 `npm run preview:netlify` 在本机提供独立静态测试服务。`npm run verify:netlify -- --pack` 生成已校验的[站点归档](../delivery/GEO-Netlify.zip)。构建从内存库生成合成样本并检查账号、附件、会话、费用和数据完整性。运行资源清单 `runtime-cache.json` 用于构建校验。不同构建时间和模拟记录 ID 会影响摘要。
+
+## 新版入口与验收
+
+原站应用本次发布后，应能从首页进入 [客户驾驶舱](https://amazing-fox-a03706.netlify.app/demo/#page=cockpit)、[博百家职场](https://amazing-fox-a03706.netlify.app/demo/#page=wordbank&focus=career) 和 [批量生产](https://amazing-fox-a03706.netlify.app/demo/#page=production)。专项入口会在当前浏览器的管理员演示空间按需建立独立项目。默认两轮合成样例保持不变。网页响应应包括 /GEO-report.xlsx 和 /GEO-delivery.zip 两个下载路径，均使用同一合成样本生成。旧浏览器内的演示库按迁移文件校验后原地升级，升级前不会清空练习数据。
+
+静态站只在页面打开时处理受限的演示操作，不会向外部模型发请求。持续执行的任务、跨设备客户权限、账单核对和自动归档请部署 [服务端版本](DEPLOYMENT.md)。公开首页和演示库不是同步系统。若已修改练习数据，请在对应工作台内重新导出。

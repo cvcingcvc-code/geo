@@ -1,3 +1,6 @@
+import { competition } from '../server/services/competition'
+import { cockpit } from '../server/services/cockpit'
+import { deliveryPackage, deliveryTables, excelMime, workbook } from '../server/services/delivery-book'
 import initSqlJs from 'sql.js'
 import { gunzipSync } from 'fflate'
 import { createStore, get, set, setMany, del, type UseStore } from 'idb-keyval'
@@ -205,6 +208,10 @@ async function api(db: NodeStore, req: Request) {
   }
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
+    case 'competition':
+      return json(competition(ctx, id))
+    case 'cockpit':
+      return json(cockpit(ctx, id))
     case 'cells':
       return json(detail(ctx, id))
     case 'advice':
@@ -226,6 +233,9 @@ async function api(db: NodeStore, req: Request) {
     }
     case 'export': {
       const d = db.transaction(() => exportData(ctx, id, query), true)
+      if (sub === 'delivery')
+        return file(await deliveryPackage(ctx, d), 'application/zip', 'GEO-delivery.zip')
+      if (sub === 'xlsx') return file(await workbook(deliveryTables(ctx, d)), excelMime, 'GEO.xlsx')
       if (sub === 'csv') return file(csvFor(d), 'text/csv; charset=utf-8', 'GEO.csv')
       if (sub === 'pdf') return file(await pdfFor(d), 'application/pdf', 'GEO.pdf')
       if (sub === 'zip') return file(await archiveFor(ctx, d), 'application/zip', 'GEO.zip')

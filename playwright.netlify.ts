@@ -5,6 +5,10 @@ export default defineConfig({
   testDir: 'tests',
   testMatch: [
     'netlify.e2e.ts',
+    'cockpit.spec.ts',
+    'wordbank.spec.ts',
+    'production.spec.ts',
+    'delivery.spec.ts',
     'workflow.spec.ts',
     'client.spec.ts',
     'operations.spec.ts',

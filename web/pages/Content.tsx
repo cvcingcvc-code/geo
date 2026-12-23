@@ -119,7 +119,7 @@ function Generate({
 }
 function Editor({ article: a, close }: { article: Article; close: () => void }) {
   const {
-    state: { project, facts, releases, decisions },
+    state: { project, facts, releases, decisions, articles },
     handle,
     session,
     act,
@@ -135,6 +135,13 @@ function Editor({ article: a, close }: { article: Article; close: () => void }) 
     [opened, setOpened] = useState(Date.now)
   const v = a.versions[index] || a.versions[0]
   const used = facts.filter((x) => v.facts.includes(x.id))
+  const variants = articles.filter(
+    (x) =>
+      x.id !== a.id &&
+      x.channel === a.channel &&
+      x.versions[0].sections.length === v.sections.length &&
+      x.versions[0].sections.every((s) => v.sections.some((t) => t.decision === s.decision)),
+  )
   const registered = releases.filter((l) => l.versionId === v.id)
   return (
     <Modal drawer title={a.channel + ' · 文稿详情'} close={close}>
@@ -154,6 +161,11 @@ function Editor({ article: a, close }: { article: Article; close: () => void }) 
           }}
         />
       </div>
+      {!!variants.length && (
+        <Alert>
+          同一渠道还有 {variants.length} 篇同组选题的备选稿。只可批准其中一篇，后续更新请修订批准稿。
+        </Alert>
+      )}
       {index > 0 && <Alert>此版本已归档，仅供回看。</Alert>}
       {!v.valid && <Alert kind="bad">事实已过期或新增版本。需依据有效事实重新决策和起草。</Alert>}
       {edit ? (
@@ -218,7 +230,7 @@ function Editor({ article: a, close }: { article: Article; close: () => void }) 
         </div>
       ))}
       <Alert kind="info">
-        规则检查覆盖编号、有效期、部分价格与承诺。对企业事实、引用准确性和适用边界仍需人工审核。
+        规则检查覆盖事实原句、编号、有效期、重复正文、敏感信息及部分价格与宣传风险。对企业事实、引用准确性和适用边界仍需人工审核。
       </Alert>
       <KV
         data={{
@@ -324,6 +336,7 @@ export function Content() {
   return (
     <>
       <Title title="内容生产" sub="选题、事实、文稿与审核记录逐版留存">
+        {ops && <Button onClick={() => go('production', 'new')}>新建生产批次</Button>}
         {ops && (
           <Button className="primary" onClick={() => choose('')}>
             <FilePenLine />

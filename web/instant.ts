@@ -7,6 +7,7 @@ import type { Route } from './api'
 type Snapshot = {
   session: Identity
   workspaces: Record<string, Workspace>
+  dashboards: Record<string, unknown>
   prior: Record<string, Partial<Workspace>>
 }
 type Cells = Record<string, Omit<Detail, 'r' | 'rule'>>
@@ -81,6 +82,17 @@ async function getEvidence(): Promise<Cells> {
 
 // 在编辑引擎就绪前，只读取公开的合成样本，工作区载入后交回正常的权限和留存检查。
 export async function demoRequest(path: string, init?: RequestInit): Promise<Response> {
+  const report = /^\/api\/projects\/([\w-]+)\/cockpit\/([\w-]+)$/.exec(path)
+  if (
+    sample &&
+    report &&
+    (!init?.method || init.method === 'GET') &&
+    Object.hasOwn(sample.workspaces, report[1]) &&
+    sample.workspaces[report[1]].rounds.some((r) => r.id === report[2]) &&
+    Object.hasOwn(sample.dashboards, report[2])
+  ) {
+    return Response.json(sample.dashboards[report[2]])
+  }
   const match = /^\/api\/projects\/([\w-]+)\/cells\/([\w-]+)$/.exec(path)
   if (
     sample &&

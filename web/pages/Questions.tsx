@@ -1,3 +1,4 @@
+import { WordbankReview } from './WordbankReview'
 import { ideasFor } from '../../shared/editorial'
 import { Renewals } from '../components/Renewals'
 import { RoundChooser } from '../components/Measurement'
@@ -336,6 +337,7 @@ function Candidate({ close, done }: { close: () => void; done: (s: string) => vo
 export function Questions() {
   const {
     state: { questions, counts: c, project: p, trial, renewals },
+    go,
     client,
     ops,
     route,
@@ -343,11 +345,13 @@ export function Questions() {
   } = useApp()
   const [mode, set] = useState(route.focus),
     [search, find] = useState(''),
+    [limit, show] = useState(100),
     [status, choose] = useState('all'),
     [topic, group] = useState('all')
   useEffect(() => {
     set(route.focus)
   }, [route.focus])
+  useEffect(() => show(100), [search, status, topic])
   const close = () => set('')
   const pending = renewals.filter((r) => r.status === 'pending').length
   const q = questions.find((x) => x.qid === mode)
@@ -370,6 +374,11 @@ export function Questions() {
             下期变更{pending ? ' · ' + pending + ' 待处理' : ''}
           </Button>
         )}
+        {client && c.ready > 0 && (
+          <Button className="primary" onClick={() => set('@confirm')}>
+            批量签认
+          </Button>
+        )}
         {!!trial.length && (
           <Button onClick={() => set('@trial')}>
             <ListChecks />
@@ -378,6 +387,7 @@ export function Questions() {
         )}
         {ops && (
           <>
+            <Button onClick={() => go('wordbank')}>批量词库</Button>
             <Button onClick={() => set('@import')}>
               <FileUp />
               导入候选
@@ -432,7 +442,7 @@ export function Questions() {
       >
         {shown.length ? (
           <div className="records">
-            {shown.map((item) => (
+            {shown.slice(0, limit).map((item) => (
               <button className="record question" key={item.qid} onClick={() => set(item.qid)}>
                 <div className="grow">
                   <small>
@@ -444,6 +454,9 @@ export function Questions() {
                 <ArrowRight size={16} />
               </button>
             ))}
+            {shown.length > limit && (
+              <Button onClick={() => show(limit + 100)}>加载更多（剩余 {shown.length - limit} 条）</Button>
+            )}
           </div>
         ) : (
           <Empty
@@ -456,6 +469,7 @@ export function Questions() {
           </Empty>
         )}
       </Card>
+      {mode === '@confirm' && client && <WordbankReview close={close} done={close} />}
       {mode === '@import' && (
         <Modal title="导入候选词单" close={close}>
           <Alert kind="info">按项目和问题 ID 去重。原表建议查验的材料只作为待办，不代表已有依据。</Alert>

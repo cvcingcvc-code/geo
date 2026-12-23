@@ -11,12 +11,13 @@ import {setTimeout as delay} from 'node:timers/promises'
 const base='http://127.0.0.1:3000'
 const demo=process.env.ENABLE_DEMO==='true'
 assert.notEqual(process.getuid(),0)
-for(let i=0;i<100;i++){
- if(await fetch(base+'/api/health').then(r=>r.ok,()=>false))break
+for(let i=0;i<200;i++){
+ if(await fetch(base+'/api/ready').then(r=>r.ok,()=>false))break
  await delay(300)
 }
 const get=(path,cookie='')=>fetch(base+path,{headers:{cookie}})
 assert.equal((await (await get('/api/health')).json()).ok,true)
+assert.equal((await (await get('/api/ready')).json()).ok,true)
 assert.match(await (await get('/login')).text(),/基连互动/)
 assert.equal((await (await get('/api/session')).json()).demoEnabled,demo)
 const resp=await fetch(base+'/api/demo',{method:'POST',headers:{'Content-Type':'application/json','x-geo-request':'1'},body:JSON.stringify({role:'customer'})})

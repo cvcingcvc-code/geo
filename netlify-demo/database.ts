@@ -21,6 +21,8 @@ export function ensure(b: unknown, message: string, status = 400): asserts b {
   if (!b) throw new Problem(message, status)
 }
 
+declare const GEO_MIGRATIONS: { name: string; checksum: string; sql: string }[]
+
 // 使用与服务器相同的迁移、参数化查询和业务服务。只允许由构建脚本创建的演示库。
 export class Store {
   readonly realm = 'demo' as const
@@ -36,6 +38,22 @@ export class Store {
     this.activate()
     ensure(this.get<{ name: string }>('SELECT name FROM realm')?.name === 'demo', '演示数据格式错误')
     ensure(!this.get('SELECT id FROM users WHERE password IS NOT NULL'), '公开演示禁止使用密码账号')
+    if (typeof GEO_MIGRATIONS !== 'undefined') this.migrate(GEO_MIGRATIONS)
+  }
+  // 只升级旧浏览器中已经保存的合成练习库，失败回滚，绝不用新样本覆盖。
+  migrate(scripts: { name: string; checksum: string; sql: string }[]) {
+    this.transaction(() => {
+      for (const { name, checksum, sql } of scripts) {
+        const applied = this.get<{ checksum: string }>('SELECT checksum FROM migrations WHERE name=?', name)
+        if (applied) {
+          ensure(applied.checksum === checksum, '演示库迁移版本不一致，请保留当前记录')
+          continue
+        }
+        ensure(sha(sql) === checksum, '演示库升级校验失败')
+        this.conn.exec(sql)
+        this.run('INSERT INTO migrations VALUES(?,?,?)', name, checksum, Date.now())
+      }
+    })
   }
   private activate() {
     this.conn.exec('PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON')

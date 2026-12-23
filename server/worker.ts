@@ -1,3 +1,5 @@
+import { runDeliveries } from './daily'
+import { runDueRetests } from './services/production-retests'
 import { Store, demoEnabled } from './db'
 import { runNext, recover } from './agents/queue'
 import { prune } from './services/evidence'
@@ -7,10 +9,41 @@ if (demoEnabled()) stores.push(new Store('demo'))
 let busy = 0,
   stopping = false,
   cursor = 0
+const maintaining = new Set<Store>()
+function finish() {
+  if (stopping && busy === 0 && maintaining.size === 0) stores.forEach((s) => s.close())
+}
 function cleanup() {
+  if (stopping) return
   for (const db of stores) {
-    recover(db)
-    prune(db)
+    if (maintaining.has(db)) continue
+    maintaining.add(db)
+    const issues: string[] = []
+    for (const [name, task] of [
+      ['任务恢复', recover],
+      ['证据留存', prune],
+      ['到期复测', runDueRetests],
+    ] as const) {
+      try {
+        task(db)
+      } catch {
+        issues.push(name)
+      }
+    }
+    void runDeliveries(db)
+      .catch(() => {
+        issues.push('定时交付')
+      })
+      .finally(() => {
+        try {
+          db.run("INSERT OR REPLACE INTO worker_health VALUES('worker',?,?)", Date.now(), issues.join('、'))
+          if (issues.length) console.error('后台检查待处理', issues.join('、'))
+        } catch {
+          console.error('无法记录工作进程状态')
+        }
+        maintaining.delete(db)
+        finish()
+      })
   }
 }
 function next() {
@@ -21,7 +54,7 @@ function next() {
     .catch(() => console.error('调度失败，待恢复'))
     .finally(() => {
       busy--
-      if (stopping && busy === 0) stores.forEach((s) => s.close())
+      finish()
     })
 }
 cleanup()
@@ -33,5 +66,5 @@ for (const event of ['SIGINT', 'SIGTERM'] as const)
     stopping = true
     clearInterval(tasks)
     clearInterval(timer)
-    if (!busy) stores.forEach((s) => s.close())
+    finish()
   })

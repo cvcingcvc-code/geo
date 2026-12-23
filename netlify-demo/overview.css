@@ -1377,3 +1377,45 @@ dialog::backdrop {
 [hidden] {
   display: none !important;
 }
+
+.demo-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  margin: -6px 0 16px;
+}
+.demo-links a {
+  color: #116e70;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  min-height: 34px;
+}
+.demo-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.demo-links a:nth-child(4) {
+  margin-left: auto;
+}
+.demo-links svg {
+  width: 15px;
+  height: 15px;
+}
+@media (max-width: 755px) {
+  .demo-links a:nth-child(4) {
+    margin-left: 0;
+  }
+  .demo-links {
+    gap: 0 16px;
+    font-size: 13px;
+  }
+}
+@media print {
+  .demo-links {
+    display: none;
+  }
+}

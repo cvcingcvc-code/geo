@@ -1,3 +1,4 @@
+import { channelNotes } from './production'
 export const actions = [
   '补调研',
   '补测',
@@ -16,8 +17,22 @@ export const formats = [
   '企业案例',
   '服务价格说明',
   '采购选择指南',
+  '行业知识',
+  '企业介绍',
+  '产品介绍',
+  '采购指南',
+  '常见问题',
+  '服务流程',
+  '真实案例',
+  '解决方案',
+  '技术分析',
+  '地区服务介绍',
+  '价格说明',
+  '客户选择指南',
+  '职场知识',
+  '经验分享',
 ] as const
-export const defaultChannels = ['官网', '公众号', '小红书', '行业媒体']
+export const defaultChannels = Object.keys(channelNotes)
 export const canWrite = (action: string) => ['更新旧稿', '撰写新稿', '纠正信息'].includes(action)
 export const issueStates = ['访问受限', '缺少正文', '与批准版本不一致', '通过'] as const
 export const guidance = {

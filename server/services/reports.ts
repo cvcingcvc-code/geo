@@ -1,3 +1,4 @@
+import { briefFor, periodSchema, periods } from './brief'
 import { registerChinese } from './chinese-font'
 import { stringify } from 'csv-stringify/sync'
 import { zipSync, strToU8 } from 'fflate'
@@ -28,7 +29,12 @@ export function safeCSV(rows: unknown[][]) {
   )
   return stringify(safe, { bom: true, record_delimiter: 'windows' })
 }
-export function exportData(ctx: Ctx, rid: string, query: Partial<Filter> & { period?: string }) {
+export function exportData(
+  ctx: Ctx,
+  rid: string,
+  query: Partial<Filter> & { period?: string },
+  cutoff?: number,
+) {
   const { db, pid } = ctx
   const r = round(ctx, rid),
     all = roundList(ctx)
@@ -70,16 +76,22 @@ export function exportData(ctx: Ctx, rid: string, query: Partial<Filter> & { per
   const { entity, entry, config } = r
   const simulated = entry === 'demo' ? '模拟数据，非平台实测' : ''
   const limited = actual.some((x) => platforms.some((p) => x.meta[p].limited))
-  const period = z.enum(['round', 'week', 'month']).catch('round').parse(query.period)
+  const period = periodSchema.parse(query.period)
   const time = r.sealed || Date.now()
-  const since = time - day * (period === 'month' ? 30 : 7)
+  const brief = briefFor(ctx, r, all, rows, period, cutoff ?? time + 1, filtered)
+  const since = brief.start
   const trend =
     period === 'round'
       ? []
       : all
           .filter(
             (x) =>
-              x.scope === r.scope && x.entry === entry && x.sealed && x.sealed <= time && x.sealed >= since,
+              x.scope === r.scope &&
+              x.entry === entry &&
+              x.sealed &&
+              x.no <= r.no &&
+              x.sealed <= time &&
+              x.sealed >= since,
           )
           .map((x) => {
             const list = matrix(ctx, x, 'export', all)
@@ -92,7 +104,7 @@ export function exportData(ctx: Ctx, rid: string, query: Partial<Filter> & { per
     entity.name,
     entries[entry],
     r.scope === 'explore' ? '探索批次（不作验收）' : '检索覆盖',
-    { round: '本轮报告', week: '周报（7 天）', month: '月报（30 天）' }[period],
+    periods[period],
   ].join(' · ')
   const stamp = [
     simulated,
@@ -104,6 +116,7 @@ export function exportData(ctx: Ctx, rid: string, query: Partial<Filter> & { per
     .join('  |  ')
   return {
     title,
+    brief,
     stamp,
     limited,
     filtered,
@@ -250,15 +263,19 @@ export async function pdfFor(d: ExportData) {
     )
     y += 19
   }
-  if (d.rows.some((x) => x.baseline)) {
-    text(
-      `本次范围中，服务前已搜到 ${d.rows.filter((x) => x.baseline === 'FOUND').length} 条。此数不作本期新增。`,
-      34,
-      y,
-      527,
-      9,
-    )
-    y += 19
+  const brief = d.brief
+  const notes = [
+    ['交付期间', brief.scope],
+    ['本期工作', brief.work],
+    ['前后对比', brief.summary],
+    ['接下来', brief.next],
+  ]
+  for (const [label, content] of notes) {
+    text(label, 35, y, 64, 9, '#007569')
+    doc.fontSize(9)
+    const height = doc.heightOfString(content, { width: 458, lineGap: 1 })
+    text(content, 102, y, 458, 9)
+    y += Math.max(20, height + 7)
   }
   text(
     `判定：${d.round.config.rule}。同题跨平台只计一次。缺测不计未搜到，变化不代表发文带来的效果。`,

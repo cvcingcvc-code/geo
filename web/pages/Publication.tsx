@@ -1,11 +1,131 @@
 import { useState } from 'react'
 import { ArrowRight, CalendarClock, ExternalLink, Link2, Search } from 'lucide-react'
+import { channelNotes, publicationIntervals, retestLabels } from '../../shared/production'
 import { issueStates, defaultChannels } from '../../shared/content'
 import { entries, platformNames, type Platform } from '../../shared/coverage'
 import type { Workspace } from '../../server/commands'
 import { useApp, fmt } from '../api'
-import { Alert, Button, Card, CheckBox, Empty, Field, Form, KV, Modal, Tag, Title } from '../components/UI'
+import {
+  Action,
+  Alert,
+  Button,
+  Card,
+  CheckBox,
+  Empty,
+  Field,
+  Form,
+  KV,
+  Modal,
+  Tag,
+  Title,
+} from '../components/UI'
 type Release = Workspace['releases'][number]
+function RetestSettings({ record: l }: { record: Release }) {
+  const {
+    state: { production, role, reminders, rounds },
+    session,
+    ops,
+    act,
+  } = useApp()
+  const remaining = reminders.filter((m) => m.release === l.id && !m.completedRound)
+  const jobs = production.retests.filter((d) => remaining.some((m) => m.id === d.reminder))
+  const admin = role === 'admin'
+  const [api, enable] = useState(false)
+  if (!ops || !remaining.length) return null
+  const pending = remaining.filter(
+    (m) => !jobs.some((d) => d.reminder === m.id && d.rid && d.state === 'started'),
+  )
+  const eligible =
+    admin &&
+    !session.demo &&
+    pending.length > 0 &&
+    pending.every((m) => rounds.find((r) => r.id === m.rid)?.entry === 'api')
+  const active = jobs.filter((d) => !d.rid && d.state === 'scheduled')
+  return (
+    <div className="box stack">
+      <h3>复测调度</h3>
+      <small>
+        待复测 {remaining.length} 项 · 已排队 {active.length} 项 · 已建轮{' '}
+        {jobs.filter((d) => !!d.rid).length} 项
+      </small>
+      {session.demo ? (
+        <Alert kind="info">
+          仅演练建轮、人工录入和审核。不会访问真实平台。
+          {import.meta.env.MODE === 'netlify' ? '浏览器演示请到期后手动执行。' : ''}
+        </Alert>
+      ) : (
+        <p>
+          启用后按原入口和配置创建正式轮，默认由运营采样，审核封存后关联复测。相同时间和配置可共用一轮。
+        </p>
+      )}
+      {active.some((d) => !!d.api) && (
+        <Alert>
+          已授权官方 API。每轮上限 {active.find((d) => d.api)?.maxCalls} 次，
+          {(active.find((d) => d.api)?.maxCents || 0) / 100} 元。暂停仅影响未建轮的计划。
+        </Alert>
+      )}
+      {l.checks[0]?.result === '通过' && pending.length > 0 && (!jobs.some((d) => !!d.api) || admin) && (
+        <Form
+          label={api ? '授权并启用自动复测' : session.demo ? '启用演练计划' : '启用到期建轮'}
+          submit={async (v) => {
+            await act(
+              '自动复测设置',
+              {
+                release: l.id,
+                enabled: true,
+                api,
+                approved: !!v.approved,
+                maxCalls: Number(v.maxCalls || 0),
+                maxCents: Number(v.maxCents || 0),
+              },
+              '已更新到期计划',
+            )
+            enable(false)
+          }}
+        >
+          {eligible && (
+            <CheckBox
+              key={String(api)}
+              name="api"
+              checked={api}
+              onChange={enable}
+              label="同时授权未建轮计划自动提交官方 API（可能产生费用）"
+            />
+          )}
+          {api && (
+            <>
+              <div className="grid2">
+                <Field name="maxCalls" type="number" label="每轮调用次数上限" min={1} max={8000} required />
+                <Field
+                  name="maxCents"
+                  label="每轮费用上限（分）"
+                  type="number"
+                  min={0}
+                  max={10000000}
+                  required
+                />
+              </div>
+              <CheckBox
+                name="approved"
+                required
+                label={
+                  '我已核对 ' +
+                  pending.length +
+                  ' 个到期计划的授权、预算、地区和单价，授权按以上逐轮上限提交官方 API。'
+                }
+              />
+            </>
+          )}
+        </Form>
+      )}
+      {!!active.length && (admin || active.every((d) => !d.api)) && (
+        <Action run={() => act('自动复测设置', { release: l.id, enabled: false }, '已暂停未建轮计划')}>
+          暂停未建轮计划
+        </Action>
+      )}
+    </div>
+  )
+}
 function Inspect({ record: l, close }: { record: Release; close: () => void }) {
   const {
     canReview,
@@ -16,6 +136,7 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
     state: { articles, rounds },
   } = useApp()
   const [result, set] = useState('通过')
+  const [days, preset] = useState('7,30')
   const article = articles.find((a) => a.versions.some((v) => v.id === l.versionId))!
   const v = article.versions.find((x) => x.id === l.versionId)!
   function evidence(rid: string, qid: string, platform?: Platform) {
@@ -25,7 +146,9 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
   return (
     <Modal title="发布核验与引用反查" close={close} drawer>
       <div className="row">
-        <Tag tone={l.verified ? 'good' : 'warn'}>{l.verified ? '已核验' : '待核验'}</Tag>
+        <Tag tone={l.checks[0]?.result === '通过' ? 'good' : 'warn'}>
+          {l.checks[0]?.result === '通过' ? '已核验' : l.checks[0]?.result || '待核验'}
+        </Tag>
         {l.late && <Tag tone="warn">事后补录</Tag>}
         <strong>
           {l.channel} · V{v.version}
@@ -93,6 +216,26 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
           每轮每题一条，点击查看该轮最近一次命中。跨轮记录不能相加为覆盖数，也不能据此归因于该篇内容。
         </small>
       </div>
+      <div className="box stack tight">
+        <h3>检索与推荐</h3>
+        <p>
+          同题搜索列表出现文章 {l.searched.length} 格，明确推荐企业 {l.recommendations.length} 格。
+        </p>
+        {l.searched.map((x) => (
+          <Button key={x.attempt} className="link wrap" onClick={() => evidence(x.rid, x.qid, x.platform)}>
+            检索列表 · {platformNames[x.platform]} · {x.qid} · {fmt(x.observed, true)}
+          </Button>
+        ))}
+        {l.recommendations.map((x) => (
+          <Button key={x.attempt} className="link wrap" onClick={() => evidence(x.rid, x.qid, x.platform)}>
+            明确推荐 · {platformNames[x.platform]} · {x.qid} · {fmt(x.observed, true)}
+          </Button>
+        ))}
+        <small>
+          仅统计发布后同问、同入口、同配置且证据可分析的记录。搜索列表、直接引用、正文提及和明确推荐分别统计。零条表示暂无符合条件的证据。
+        </small>
+      </div>
+      <RetestSettings record={l} />
       <h3>页面核验记录</h3>
       {l.checks.map((c) => (
         <div className="box" key={c.id}>
@@ -133,7 +276,19 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
           {result === '通过' && (
             <>
               {!l.verified && (
-                <Field name="days" label="复测日（以发布时间为起点）" required defaultValue="7,30" />
+                <>
+                  <Field
+                    key={days}
+                    name="days"
+                    label="复测日（以发布时间为起点）"
+                    required
+                    defaultValue={days}
+                    hint="可自定义 1 至 365 天，最多 8 个时间点，以逗号分隔。"
+                  />
+                  <Button className="small" onClick={() => preset(publicationIntervals.join(','))}>
+                    使用第 1、3、7、14、30 天
+                  </Button>
+                </>
               )}
               <CheckBox name="public" required label="已检查页面可公开访问且正文可读" />
               <CheckBox name="matched" required label="逐段核对过正文、版本与问题对应关系" />
@@ -147,7 +302,7 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
 export function Publication() {
   const {
     route,
-    state: { releases, reminders, rounds, channels, articles },
+    state: { releases, reminders, rounds, channels, articles, production },
     act,
     ops,
     select,
@@ -164,6 +319,7 @@ export function Publication() {
   return (
     <>
       <Title title="发布与复测" sub="核对实际发布页面，跟进同一原问、入口与配置的复测">
+        {ops && <Button onClick={() => go('production')}>渠道排期与回填</Button>}
         <Button onClick={() => set('channel')}>
           <Link2 />
           渠道管理
@@ -203,7 +359,8 @@ export function Publication() {
                   <p>{x.url}</p>
                   <small>
                     {x.channel} · V{v.version} · {fmt(x.published, true)} · 关联 {x.sections.length}{' '}
-                    题，实际引用 {x.citations.length} 格，复测提及 {x.hits.length} 条
+                    题，实际引用 {x.citations.length} 格，复测提及 {x.hits.length} 条，搜索出现{' '}
+                    {x.searched.length} 格，明确推荐 {x.recommendations.length} 格
                   </small>
                 </div>
                 <Button className="small" onClick={() => set(x.id)}>
@@ -236,6 +393,7 @@ export function Publication() {
           reminders.map((m) => {
             const l = releases.find((x) => x.id === m.release)!
             const r = rounds.find((x) => x.id === m.rid)!
+            const task = production.retests.find((d) => d.reminder === m.id)
             const after = rounds.filter(
               (x) => x.sealed && x.starts >= m.due && x.signature === r.signature && x.no > r.no,
             )
@@ -265,6 +423,38 @@ export function Publication() {
                       {s.heading}
                     </Button>
                   ))}
+                {task && !m.completedRound && (
+                  <div className="stack tight">
+                    <div className="row">
+                      <Tag tone={task.state === 'blocked' ? 'warn' : 'info'}>
+                        {retestLabels[task.state]}
+                      </Tag>
+                      <small>{task.note}</small>
+                    </div>
+                    <div className="actions">
+                      {task.rid && (
+                        <Button
+                          className="small"
+                          onClick={() => select({ page: 'monitor', entry: r.entry, round: task.rid! })}
+                        >
+                          进入复测轮
+                        </Button>
+                      )}
+                      {ops &&
+                        !task.api &&
+                        m.due <= now &&
+                        (task.state === 'scheduled' ||
+                          (task.state === 'started' && after.some((x) => x.id === task.rid))) && (
+                          <Action
+                            className="small"
+                            run={() => act('执行到期复测', { id: m.id }, '已执行到期任务')}
+                          >
+                            {task.rid ? '关联封存轮次' : '执行到期建轮'}
+                          </Action>
+                        )}
+                    </div>
+                  </div>
+                )}
                 {m.completedRound ? (
                   <Button
                     className="link wrap"
@@ -275,8 +465,12 @@ export function Publication() {
                 ) : (
                   ops && (
                     <div className="actions">
+                      <Button className="small" onClick={() => set(l.id)}>
+                        管理复测计划
+                      </Button>
                       <Button
                         className="small"
+                        disabled={task?.state === 'scheduled' || task?.state === 'started'}
                         onClick={() =>
                           select({ page: 'monitor', entry: r.entry, round: r.id, focus: '@repeat:' + m.id })
                         }
@@ -321,7 +515,13 @@ export function Publication() {
       {l && <Inspect record={l} close={close} />}
       {mode === 'channel' && (
         <Modal title="发布渠道" close={close}>
-          <p>内置渠道 · {defaultChannels.join('、')}</p>
+          <p>可在批量生产中选择目标渠道、调整排期并导出适配稿件。发布操作由获授权人员手动完成。</p>
+          {defaultChannels.map((channel) => (
+            <div key={channel}>
+              <b>{channel}</b>
+              <p>{channelNotes[channel]}</p>
+            </div>
+          ))}
           {channels.map((c) => (
             <div key={c.id}>
               <b>

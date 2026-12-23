@@ -164,7 +164,12 @@ export function ExportPanel({
     try {
       await downloadFile(
         `/api/projects/${route.pid}/export/${r!.id}/${format}?${query}`,
-        'GEO-第' + r!.no + '轮-' + (filtered ? '筛选' : '全量') + '.' + format,
+        'GEO-第' +
+          r!.no +
+          '轮-' +
+          (filtered ? '筛选' : '全量') +
+          '.' +
+          (format === 'delivery' ? 'zip' : format),
       )
     } catch (e) {
       fail(e instanceof Error ? e.message : '下载失败')
@@ -192,12 +197,22 @@ export function ExportPanel({
         label="交付周期"
         value={period}
         change={set}
-        options={{ round: '本轮报告', week: '周报 · 近 7 天', month: '月报 · 近 30 天' }}
+        options={{
+          round: '本轮报告',
+          day: '日报 · 本轮截止日',
+          service: '服务周期总结',
+          week: '周报 · 近 7 天',
+          month: '月报 · 近 30 天',
+        }}
       />
-      <small>周报与月报会在 PDF 中分别列出截止本轮的各次封存结果。本轮明细遵循当前筛选。</small>
+      <small>
+        各周期截至本轮封存时间，进行中的轮次截至当前。明细遵循当前筛选，自动日报另按北京时间汇总昨日工作。
+      </small>
       <div className="download-list">
         {(
           [
+            ['delivery', '一键交付', '中文 PDF、Excel、增减明细、证据索引与下一阶段计划', FileArchive],
+            ['xlsx', 'Excel 工作簿', '11 个工作表，含逐题明细、文章和发布清单', FileSpreadsheet],
             ['pdf', '中文 PDF', '本轮结论、采样和问题明细', FileText],
             ['csv', 'CSV 表格', '按问题逐行导出四个平台结果', FileSpreadsheet],
             ['zip', '完整交付包', 'PDF、CSV、证据目录、选题与发布记录', FileArchive],

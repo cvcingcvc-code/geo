@@ -2,7 +2,7 @@
 const one = (selector) => document.querySelector(selector)
 const all = (selector) => Array.from(document.querySelectorAll(selector))
 const rows = all('tbody tr')
-const nav = one('nav')
+const nav = one('.result-filters')
 const search = one('input[type="search"]')
 const filters = all('[data-filter]')
 const quick = all('[data-quick], [data-change-filter], [data-platform]')

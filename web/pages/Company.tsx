@@ -78,6 +78,21 @@ export function ProjectForm({
         <Field name="business" label="主营业务" defaultValue={initial?.business} rows={2} />
         <Field name="products" label="产品与服务" defaultValue={initial?.products} rows={2} />
         <div className="grid2">
+          <Field
+            name="advantages"
+            label="产品优势"
+            defaultValue={initial?.advantages}
+            rows={2}
+            maxLength={800}
+          />
+          <Field name="pains" label="客户痛点" defaultValue={initial?.pains} rows={2} maxLength={800} />
+          <Field
+            name="competitors"
+            label="竞争对手"
+            defaultValue={initial?.competitors}
+            maxLength={800}
+            placeholder="用中文逗号分隔"
+          />
           <Field name="qualification" label="企业资质" defaultValue={initial?.qualification} rows={2} />
           <Field name="cases" label="真实案例" defaultValue={initial?.cases} rows={2} />
           <Field name="start" type="date" label="服务开始" defaultValue={initial?.start} />
@@ -168,6 +183,9 @@ export function Company() {
               所属行业: p.industry,
               主营业务: p.business,
               产品与服务: p.products,
+              产品优势: p.advantages,
+              客户痛点: p.pains,
+              竞争对手: p.competitors,
               所在地区: p.region,
               服务区域: p.areas,
               目标客群: p.audience,

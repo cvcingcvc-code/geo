@@ -50,7 +50,10 @@ function Diagnose({ qid, close }: { qid: string; close: () => void }) {
               已验证观察: info.observation,
               待验证推测: info.assumption,
               未知原因: info.unknown,
-              建议补充: info.brief?.needs,
+              建议页面: info.task?.page,
+              排期优先分: info.task?.score + ' / 100',
+              建议补充: info.task?.needed.join(' ') || info.brief?.needs,
+              页面核对: info.task?.assumption,
               缺失记录: info.missing.join('；') || '无缺测',
               提问人: info.audience || '未记录',
               需求证据: info.demand
@@ -212,6 +215,7 @@ export function Analysis() {
     route,
     go,
     canReview,
+    ops,
     act,
   } = useApp()
   const [id, set] = useState(route.focus),
@@ -234,6 +238,7 @@ export function Analysis() {
   return (
     <>
       <Title title="优化分析" sub={<RoundChooser />}>
+        {ops && <Button onClick={() => go('production', 'new')}>批量安排选题</Button>}
         <Button onClick={() => go('content')}>
           查看选题与文稿
           <ArrowRight />

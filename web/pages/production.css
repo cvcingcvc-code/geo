@@ -1,0 +1,108 @@
+.production-quick,
+.production-tools,
+.production-stats,
+.production-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+.production-quick {
+  background: linear-gradient(100deg, #effaf7, #fff);
+  border-color: #c5e7de;
+}
+.production-quick p {
+  font-size: 13px;
+}
+.production-tools {
+  justify-content: flex-start;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.production-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  padding: 16px 0;
+  background: #f5f8fb;
+  border-radius: 12px;
+}
+.production-stats > div {
+  display: grid;
+  padding: 0 14px;
+  color: var(--sub);
+  font-size: 13px;
+}
+.production-stats > div + div {
+  border-left: 1px solid var(--line);
+}
+.production-stats strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.production-stats > div:last-child strong {
+  color: var(--accent);
+}
+.production-task {
+  display: grid;
+  grid-template-columns: 150px 1fr auto auto;
+  gap: 18px;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.production-task > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.production-chooser,
+.production-tools select {
+  min-width: 0;
+  max-width: 100%;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+}
+.production-tools .search {
+  max-width: 100%;
+}
+@media (max-width: 1100px) {
+  .production-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .production-task {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .production-task > div:first-child {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .production-task .tag {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+@media (max-width: 560px) {
+  .production-chooser {
+    width: 100%;
+  }
+  .production-stats > div {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+  .production-task > div:nth-child(2) {
+    grid-column: span 2;
+  }
+  .production-task .btn {
+    grid-column: span 2;
+    justify-self: start;
+  }
+}

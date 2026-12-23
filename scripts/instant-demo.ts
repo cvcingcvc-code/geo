@@ -7,6 +7,8 @@ import type { Detail } from '../server/services/evidence'
 const assert: typeof import('node:assert/strict') = (await import('node:assert/strict')).default
 const { access, demoAccounts, projects } = await import('../server/auth')
 const { workspace } = await import('../server/commands')
+const { samplingProgress } = await import('../server/services/progress')
+const { cockpit } = await import('../server/services/cockpit')
 const { dashboard } = await import('../server/services/rounds')
 const { detail } = await import('../server/services/evidence')
 
@@ -55,6 +57,7 @@ export function instantDemo(db: Store): { boot: string; evidence: string } {
     ['青岚数字科技', '云溪咨询 · 练习项目'],
   )
   const workspaces: Record<string, Workspace> = Object.create(null)
+  const dashboards: Record<string, ReturnType<typeof cockpit>> = Object.create(null)
   const prior: Record<string, Partial<Workspace>> = Object.create(null)
   const cells: Record<string, Omit<Detail, 'r' | 'rule'>> = Object.create(null)
   for (const { id: pid } of session.projects) {
@@ -63,7 +66,11 @@ export function instantDemo(db: Store): { boot: string; evidence: string } {
     workspaces[pid] = state
     for (const round of state.rounds) {
       assert.equal(round.entry, 'demo')
-      if (round.id !== state.round?.id) prior[round.id] = dashboard(ctx, 'demo', round.id)
+      dashboards[round.id] = cockpit(ctx, round.id)
+      if (round.id !== state.round?.id) {
+        const past = dashboard(ctx, 'demo', round.id)
+        prior[round.id] = { ...past, progress: samplingProgress(ctx, past) }
+      }
     }
     for (const { id } of db.all<{ id: string }>('SELECT id FROM cells WHERE pid=?', pid)) {
       const { cell, attempts, revisions, rule, r } = detail(ctx, id)
@@ -75,5 +82,5 @@ export function instantDemo(db: Store): { boot: string; evidence: string } {
   }
   assert.equal(Object.keys(cells).length, 1200)
   assert.equal(Object.keys(prior).length, 1)
-  return { boot: encode({ session, workspaces, prior }), evidence: encode(cells) }
+  return { boot: encode({ session, workspaces, prior, dashboards }), evidence: encode(cells) }
 }

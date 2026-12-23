@@ -1,4 +1,5 @@
 // 本地离线复算本系统导出的 ZIP，不读取业务库，也不将内容解压到磁盘。
+import { packetEntries, reviewDelivery } from '../server/services/validate-delivery'
 import { readFileSync, statSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { unzipSync } from 'fflate'
@@ -40,7 +41,7 @@ const descriptor = z.object({
 const zip = process.argv[2]
 check(zip && zip.endsWith('.zip'), '请传入本系统生成的完整 ZIP 路径')
 check(statSync(zip).size <= 64 * 1024 * 1024, '压缩包超过本机预检上限 64 MB')
-const expected = new Set([
+const legacy = new Set([
   'manifest.json',
   'matrix.csv',
   'evidence.csv',
@@ -48,6 +49,7 @@ const expected = new Set([
   'decisions.csv',
   'report.pdf',
 ])
+const expected = new Set([...legacy, ...packetEntries])
 let volume = 0
 const parts = unzipSync(readFileSync(zip), {
   filter: (file) => {
@@ -57,7 +59,26 @@ const parts = unzipSync(readFileSync(zip), {
     return true
   },
 })
-check(!expected.size, '缺少文件')
+if (parts['coverage.csv']) {
+  const m = reviewDelivery(parts)
+  console.info(
+    '交付包内部一致性通过。问题',
+    m.summary.total,
+    '计划格',
+    m.summary.planned,
+    '有效',
+    m.summary.valid,
+    '新增',
+    m.summary.gained,
+    '丢失',
+    m.summary.lost,
+  )
+  process.exit(0)
+}
+check(
+  Object.keys(parts).length === legacy.size && [...legacy].every((n) => Object.hasOwn(parts, n)),
+  '缺少文件',
+)
 const decode = (name: string) => new TextDecoder('utf-8', { fatal: true }).decode(parts[name])
 const m = descriptor.parse(JSON.parse(decode('manifest.json')))
 check(new Set(m.files.map((f) => f.name)).size === 5, '清单包含重复文件')

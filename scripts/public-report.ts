@@ -114,6 +114,7 @@ export function publicReport(report: ExportData, root: string, evidence: string)
 <div class="period">第 ${round.no} 轮复测 <span></span> ${icon('calendar')} ${day(round.starts)} – ${day(round.ends)}</div></div>
 <div class="actions"><button hidden class="btn print">${icon('print')}打印</button><a class="btn download" href="/GEO-report.pdf" download="${company}-第${round.no}轮检索概览.pdf">${icon('download')}下载 PDF</a></div>
 </section>
+<nav class="demo-links" aria-label="演示与交付"><a href="/demo/#page=cockpit">客户驾驶舱 ${icon('right')}</a><a href="/demo/#page=wordbank&amp;focus=career">博百家职场专项 ${icon('right')}</a><a href="/demo/#page=production">批量生产 ${icon('right')}</a><a href="/GEO-report.xlsx" download>${icon('download')} Excel 明细</a><a href="/GEO-delivery.zip" download>${icon('download')} 完整交付包</a></nav>
 <section class="metrics" aria-label="覆盖情况">
 <article class="cover">
   <div><h2>已搜到的问题</h2><div class="figure"><b>${s.FOUND}</b> / ${s.total} 条</div>
@@ -134,7 +135,7 @@ export function publicReport(report: ExportData, root: string, evidence: string)
 <section class="panel" id="questions">
 <div class="total"><h2>${icon('list')}逐题检索结果</h2><span id="count" aria-live="polite">${s.total} 条</span>
 <small class="hint" hidden>点击问题，查看四个平台的模拟回答</small></div>
-<nav hidden aria-label="按结论筛选"><div class="filters"><button data-filter="" aria-pressed="true">全部 <span>${s.total}</span></button>${resultButtons}</div>
+<nav class="result-filters" hidden aria-label="按结论筛选"><div class="filters"><button data-filter="" aria-pressed="true">全部 <span>${s.total}</span></button>${resultButtons}</div>
 <label class="search">${icon('search')}<input type="search" aria-label="搜索问题或编号" placeholder="搜索问题或编号"></label></nav>
 <div hidden class="selection"><span></span><button type="button">重置筛选 ${icon('close')}</button></div>
 <div class="scroll"><table><thead><tr><th>问题编号 / 自然问句</th>${platforms.map((p) => `<th>${platformNames[p]}</th>`).join('')}<th>独立结论</th><th>较基线</th><th aria-label="查看证据"></th></tr></thead><tbody>${table}</tbody></table>

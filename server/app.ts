@@ -1,3 +1,8 @@
+import { workerReady } from './health'
+import { competition } from './services/competition'
+import { cockpit } from './services/cockpit'
+import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
+import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
 import { diagnose, assertPublishable } from './services/content'
 import { exportData, csvFor, archiveFor, pdfFor, readShare } from './services/reports'
@@ -114,6 +119,10 @@ export async function buildApp(live: Store, demo?: Store) {
     const { db, user } = auth(req)
     return access(db, user, (req.params as { pid: string }).pid)
   }
+  app.get('/api/ready', async (_, res) => {
+    const ok = workerReady(live) && (!demo || workerReady(demo))
+    return res.status(ok ? 200 : 503).send({ ok })
+  })
   app.get('/api/health', async () => ({ ok: live.count('SELECT 1 n') === 1 }))
   app.get('/api/session', async (req): Promise<Identity> => {
     const { db, user } = identify(req)
@@ -184,6 +193,21 @@ export async function buildApp(live: Store, demo?: Store) {
     await checkUpload(context(req), req.body)
     return dispatch(context(req), req.body)
   })
+  app.get(base + '/competition/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => competition(ctx, (req.params as { id: string }).id), true)
+  })
+  app.get(base + '/cockpit/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => cockpit(ctx, (req.params as { id: string }).id), true)
+  })
+  app.get(base + '/daily/:id', async (req, res) => {
+    const bytes = readPackage(context(req), (req.params as { id: string }).id)
+    return res
+      .header('Content-Disposition', 'attachment; filename="GEO-delivery.zip"')
+      .type('application/zip')
+      .send(bytes)
+  })
   app.get(base + '/advice/:rid/:qid', async (req) => diagnose(context(req), req.params))
   app.get(base + '/article/:id', async (req, res) => {
     const ctx = context(req)
@@ -208,7 +232,7 @@ export async function buildApp(live: Store, demo?: Store) {
     async (req, res) => {
       const ctx = context(req)
       const { rid, format } = req.params as { rid: string; format: string }
-      ensure(['pdf', 'csv', 'zip'].includes(format), '格式不支持')
+      ensure(['pdf', 'csv', 'zip', 'xlsx', 'delivery'].includes(format), '格式不支持')
       const d = ctx.db.transaction(() => exportData(ctx, rid, req.query as Record<string, string>), true)
       audit(ctx.db, ctx.pid, ctx.user.id, '导出 ' + format, rid)
       res.header(
@@ -217,9 +241,11 @@ export async function buildApp(live: Store, demo?: Store) {
           d.round.no +
           (d.filtered ? '-filtered' : '-all') +
           '.' +
-          format +
+          (format === 'delivery' ? 'zip' : format) +
           '"',
       )
+      if (format === 'delivery') return res.type('application/zip').send(await deliveryPackage(ctx, d))
+      if (format === 'xlsx') return res.type(excelMime).send(await workbook(deliveryTables(ctx, d)))
       if (format === 'csv') return res.type('text/csv; charset=utf-8').send(csvFor(d))
       if (format === 'pdf') return res.type('application/pdf').send(await pdfFor(d))
       return res.type('application/zip').send(await archiveFor(ctx, d))

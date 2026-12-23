@@ -19,6 +19,9 @@
     "test": "tsx --test --test-concurrency=2 tests/*.test.ts",
     "test:e2e": "playwright test",
     "format": "prettier --write \"server/**/*.ts\" \"web/**/*.{ts,tsx,css}\" \"shared/**/*.ts\" \"tests/**/*.ts\" \"scripts/*.{mjs,ts}\" package.json tsconfig.json vite.config.ts playwright.config.ts index.html \"netlify-demo/**/*.ts\" playwright.netlify.ts",
+    "demo:career": "tsx scripts/wordbank.ts",
+    "backup": "tsx scripts/backup.ts backup",
+    "restore": "tsx scripts/backup.ts restore",
     "demo:export": "tsx scripts/sample-delivery.ts",
     "csv:check": "tsx scripts/check-csv.ts",
     "smoke": "node scripts/check-runtime.mjs",
@@ -45,8 +48,10 @@
     "pdfkit": "0.21.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "read-excel-file": "9.3.32",
     "sharp": "0.35.6",
     "tsx": "4.23.16",
+    "write-excel-file": "4.1.23",
     "zod": "4.6.7"
   },
   "devDependencies": {

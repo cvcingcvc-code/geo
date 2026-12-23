@@ -63,10 +63,13 @@ async function makeSeed() {
       for (const name of ['sessions', 'jobs', 'costs', 'attachments', 'shares']) {
         assert.equal(db.count('SELECT COUNT(*) AS n FROM ' + name), 0)
       }
-      const { exportData, pdfFor } = await import('../server/services/reports')
+      const { deliveryPackage } = await import('../server/services/delivery-book')
+      const { unzipSync } = await import('fflate')
+      const { exportData } = await import('../server/services/reports')
       const { demoAccounts, access } = await import('../server/auth')
       const { pid, id } = db.one<{ pid: string; id: string }>('SELECT pid,id FROM rounds WHERE no=2')
-      const d = exportData(access(db, demoAccounts(db).customer, pid), id, {})
+      const ctx = access(db, demoAccounts(db).customer, pid)
+      const d = exportData(ctx, id, { period: 'service' })
       const { instantDemo } = await import('./instant-demo')
       const { boot, evidence } = instantDemo(db)
       writeFileSync(file('index.html'), publicReport(d, root, evidence))
@@ -75,7 +78,11 @@ async function makeSeed() {
       const previousFont = process.env.PDF_FONT
       try {
         process.env.PDF_FONT = file('assets/ReportSC.otf')
-        writeFileSync(file('GEO-report.pdf'), await pdfFor(d))
+        const bundle = await deliveryPackage(ctx, d)
+        const reports = unzipSync(bundle)
+        writeFileSync(file('GEO-report.pdf'), reports['report.pdf'])
+        writeFileSync(file('GEO-report.xlsx'), reports['report.xlsx'])
+        writeFileSync(file('GEO-delivery.zip'), bundle)
       } finally {
         if (previousFont === undefined) delete process.env.PDF_FONT
         else process.env.PDF_FONT = previousFont
@@ -110,7 +117,12 @@ await viteBuild({
   define: { 'import.meta.env.VITE_RUNTIME_URL': JSON.stringify('/assets/runtime-geo.js') },
   envDir: false,
   publicDir: false,
-  build: { outDir: output, emptyOutDir: true, sourcemap: false },
+  build: {
+    outDir: output,
+    emptyOutDir: true,
+    sourcemap: false,
+    rolldownOptions: { output: { chunkFileNames: 'assets/portable-start-[hash].js' } },
+  },
 })
 renameSync(file('index.html'), file('workbench.html'))
 copyFileSync(resolve('netlify-demo/overview.js'), file('overview.js'))
@@ -165,6 +177,15 @@ const bundled = await build({
   define: {
     'process.env': '{}',
     global: 'globalThis',
+    GEO_MIGRATIONS: JSON.stringify(
+      readdirSync(resolve('db/migrations'))
+        .filter((name) => name.endsWith('.sql') && parseInt(name, 10) >= 8)
+        .sort()
+        .map((name) => {
+          const sql = readFileSync(resolve('db/migrations', name), 'utf8')
+          return { name, sql, checksum: digest(Buffer.from(sql)) }
+        }),
+    ),
     GEO_ASSETS: JSON.stringify(
       Object.fromEntries(
         ['/assets/ReportSC.otf', '/assets/demo-cache.bin', '/assets/engine.wasm'].map((path) => [
@@ -190,7 +211,16 @@ const bundled = await build({
     },
   ],
 })
-const packages = new Set(['react', 'react-dom', 'scheduler', 'lucide-react'])
+const packages = new Set([
+  'react',
+  'react-dom',
+  'scheduler',
+  'lucide-react',
+  'read-excel-file',
+  'write-excel-file',
+  'saxen',
+  'fflate',
+])
 for (const input of Object.keys(bundled.metafile.inputs)) {
   if (input.startsWith('server/adapters/') && input !== 'server/adapters/page-text.ts')
     throw new Error('构建包含在线适配器 ' + input)

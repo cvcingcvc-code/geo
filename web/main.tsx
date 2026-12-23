@@ -1,3 +1,7 @@
+import { Cockpit } from './pages/Cockpit'
+import { Wordbank } from './pages/Wordbank'
+import { Production } from './pages/Production'
+import { ChartNoAxesCombined, ListPlus, Layers } from 'lucide-react'
 import { Examples } from './components/Examples'
 import { Jobs } from './pages/Jobs'
 import { Workflow } from 'lucide-react'
@@ -47,6 +51,7 @@ const links = [
     label: '工作台',
     items: [
       { page: 'home', label: '检索概览', icon: Activity, view: Overview },
+      { page: 'cockpit', label: '客户驾驶舱', icon: ChartNoAxesCombined, view: Cockpit },
       { page: 'monitor', label: '检测中心', icon: ScanSearch, view: Monitor },
       { page: 'reports', label: '客户交付', icon: FileBarChart2, view: Reports },
     ],
@@ -56,6 +61,7 @@ const links = [
     items: [
       { page: 'research', label: '市场调研', icon: BookOpen, view: Research },
       { page: 'questions', label: '智能词库', icon: Layers3, view: Questions },
+      { page: 'wordbank', label: '批量词库', icon: ListPlus, view: Wordbank, staff: true },
     ],
   },
   {
@@ -63,6 +69,7 @@ const links = [
     items: [
       { page: 'analysis', label: '优化分析', icon: Lightbulb, view: Analysis },
       { page: 'content', label: '内容生产', icon: FilePenLine, view: Content },
+      { page: 'production', label: '批量生产', icon: Layers, view: Production, team: true },
       { page: 'publication', label: '发布与复测', icon: Send, view: Publication },
     ],
   },
@@ -287,6 +294,7 @@ function App() {
   const role = state?.role || (session.user.admin ? 'admin' : 'customer')
   const ops = role === 'operator' || role === 'admin'
   const value: AppData = {
+    ready: !portable || connection === 'ready',
     session,
     route,
     state: state!,
@@ -304,7 +312,9 @@ function App() {
     ...group,
     items: group.items.filter(
       (item) =>
-        !('staff' in item && item.staff && !ops) && !('admin' in item && item.admin && role !== 'admin'),
+        !('team' in item && item.team && role === 'customer') &&
+        !('staff' in item && item.staff && !ops) &&
+        !('admin' in item && item.admin && role !== 'admin'),
     ),
   }))
   const nav = sections.flatMap((g) => g.items)

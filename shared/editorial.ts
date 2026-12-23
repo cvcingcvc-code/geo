@@ -171,6 +171,26 @@ export function composeSection(
       : '以上说明仅限列明的条件。其他地区、产品版本或使用场景需另行核实。'
   const statements = facts.map((f) => f.content + '【事实 ' + f.id + '】').join('\n')
   const reading = {
+    行业知识: ['从问题涉及的概念说起', statements, '怎样查证资料', check, '可用范围', limit],
+    企业介绍: ['与原问相关的企业信息', statements, '核对企业主体、业务范围和信息生效日期。', limit],
+    产品介绍: ['与需求对应的产品说明', statements, '选型时请对照版本、规格和实际使用场景。', limit],
+    采购指南: ['采购条件', statements, '比选时将相同范围和交付口径放在一起核对。', check, limit],
+    常见问题: ['答：' + statements, '还有哪些情况需要核实？', limit, '可以怎么核对？', check],
+    服务流程: ['办理前核实', statements, '建议依次核对所需材料、交接记录和验收要求。', limit],
+    真实案例: ['已获授权的案例记录', statements, '核实背景和实施条件后再作参考。', limit],
+    解决方案: ['先明确问题和适用条件', statements, '实施前的检查', check, '适用限制', limit],
+    技术分析: ['分析依据', statements, '复核时请记录环境、版本、输入条件与结果。', '适用边界', limit],
+    地区服务介绍: ['服务地区及条件', statements, '请就所在地点的服务范围和交付方式另行确认。', limit],
+    价格说明: ['报价涉及的条件', statements, '费用核对', check, '适用范围', limit],
+    客户选择指南: ['筛选依据', statements, '比较前先明确自己的需求、预算和交付口径。', check, limit],
+    职场知识: [
+      '工作场景中的问题',
+      statements,
+      '实际应用时，请对照岗位说明和现行制度。',
+      '需要再确认的情况',
+      limit,
+    ],
+    经验分享: ['可核验的实践记录', statements, '借鉴时先对照目标、条件与实际限制。', limit],
     官网文章: [statements, '适用边界', limit, '如何核对', check],
     公众号文章: [
       statements,

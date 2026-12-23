@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { ArrowRight, ClipboardList, Download, FileCheck, Link2, Printer, Shuffle } from 'lucide-react'
 import { entries, platformNames, platforms, changes, results, verdicts } from '../../shared/coverage'
 import type { ExportData } from '../../server/services/reports'
-import { useApp, fmt, request } from '../api'
+import { useApp, fmt, request, downloadFile } from '../api'
 import {
   Action,
   Alert,
@@ -85,7 +85,19 @@ function Shared({ id }: { id: string }) {
 }
 export function Reports() {
   const {
-    state: { round: r, rounds, reports, shares, draws, summary: s, feedback, rows, consents, project: p },
+    state: {
+      scheduled,
+      round: r,
+      rounds,
+      reports,
+      shares,
+      draws,
+      summary: s,
+      feedback,
+      rows,
+      consents,
+      project: p,
+    },
     route,
     ops,
     canReview,
@@ -245,6 +257,65 @@ export function Reports() {
         ) : (
           <Empty title="此区间没有已封存的正式报告" />
         )}
+      </Card>
+      <Card
+        title="定时交付"
+        extra={
+          <Button className="small" onClick={() => go('cockpit')}>
+            查看客户驾驶舱
+          </Button>
+        }
+      >
+        <p className="muted">
+          {import.meta.env.MODE === 'netlify' || route.entry === 'demo'
+            ? '这里是演示项目。可导出本轮报告，定时生成需要在正式服务器运行。'
+            : '按北京时间 07:00 汇总截至昨日的已封存数据，07:30 生成并校验交付包。每周一附周报，每月 1 日附月报。仅供下载，不会自动外发。'}
+        </p>
+        <div className="scroll-box">
+          {scheduled
+            .filter((s) => s.entry === route.entry)
+            .map((job) => (
+              <div className="list-row" key={job.id}>
+                <div>
+                  <b>
+                    {fmt(job.cutoff - 1)} ·{' '}
+                    {
+                      { round: '本轮', day: '日报', week: '周报', month: '月报', service: '服务总结' }[
+                        job.period
+                      ]
+                    }{' '}
+                    · {entries[job.entry]}
+                  </b>
+                  <small>
+                    {
+                      { summarized: '等待生成', building: '正在生成', ready: '已校验', failed: '生成失败' }[
+                        job.status
+                      ]
+                    }{' '}
+                    · {job.note}
+                  </small>
+                </div>
+                {job.status === 'ready' && (
+                  <Action
+                    className="small"
+                    run={() =>
+                      downloadFile(
+                        `/api/projects/${route.pid}/daily/${job.id}`,
+                        `基连互动-${job.period}-${job.cutoff}.zip`,
+                      )
+                    }
+                  >
+                    下载交付包
+                  </Action>
+                )}
+                {job.status === 'failed' && ops && (
+                  <Action className="small" run={() => act('重试交付', { id: job.id })}>
+                    重新生成
+                  </Action>
+                )}
+              </div>
+            ))}
+        </div>
       </Card>
       {ops && report && (
         <Card

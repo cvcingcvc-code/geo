@@ -83,7 +83,7 @@ test('Q011 仅在有效结果实际引用合并示例且旧页有缺口时提出
   db.close()
 })
 
-test('八种草稿分别改写，合稿逐节绑定事实，修改来源后禁用已批准版本', () => {
+test('各体裁可分别选稿，同组选题只批准一篇，合稿逐节绑定事实，修改来源后禁用已批准版本', () => {
   const { db, c, rows, rid, reviewer, client, approved, supply, policy } = create()
   for (const row of rows) for (const p of platforms) record(c, { cell: row.meta[p].id, ...sample })
   seal(reviewer, { rid })
@@ -125,6 +125,7 @@ test('八种草稿分别改写，合稿逐节绑定事实，修改来源后禁�
   }
   assert.equal(bodies.size, formats.length)
   const v = articles(c)[0].versions[0]
+  const alternative = articles(c)[1].versions[0]
   const changed =
     v.body.replace('同义改写按同一独立问题计价。【事实 ' + price + '】', '') +
     '\n同义改写按同一独立问题计价。【事实 ' +
@@ -134,6 +135,8 @@ test('八种草稿分别改写，合稿逐节绑定事实，修改来源后禁�
   confirmArticle(client, { id: v.id })
   approveArticle(reviewer, { id: v.id })
   assert.equal(assertPublishable(c, v.id).approved != null, true)
+  confirmArticle(client, { id: alternative.id })
+  assert.throws(() => approveArticle(reviewer, { id: alternative.id }), /已有批准稿/)
   saveFact(c, {
     label: '计价规则',
     material: policy,

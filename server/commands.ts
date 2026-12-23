@@ -1,3 +1,8 @@
+import { importEvidence } from './services/intake'
+import { samplingProgress } from './services/progress'
+import { wordbankCommands, wordbank } from './services/wordbank'
+import { productionCommands, productionState } from './services/production'
+import { retryDelivery, scheduledReports } from './services/schedule'
 import { proposeRenewal, resolveRenewal, renewals } from './services/renewal'
 import {
   queueState,
@@ -51,6 +56,9 @@ import { project, saveProject } from './services/enterprise'
 import { z } from 'zod'
 
 const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
+  ...wordbankCommands,
+  ...productionCommands,
+  重试交付: retryDelivery,
   换题申请: proposeRenewal,
   处理换题: resolveRenewal,
   录入资料: material,
@@ -87,6 +95,7 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   冻结并检测: startRound,
   封存报告: seal,
   提交检测: record,
+  批量采样回填: importEvidence,
   复核证据: reviewAttempt,
   随机抽查: draw,
   反馈异议: feedback,
@@ -139,6 +148,7 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
     ctx.pid,
   )
   const entry = ctx.db.realm === 'demo' ? 'demo' : entrySchema.parse(query.entry || 'app')
+  const snapshot = dashboard(ctx, entry, query.round)
   const consents = ctx.db
     .all<{ qid: string }>('SELECT qid FROM active_consents WHERE pid=? AND entry=?', ctx.pid, entry)
     .map((c) => c.qid)
@@ -152,9 +162,13 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
     Date.now(),
   )
   return {
+    wordbank: wordbank(ctx, all),
+    production: productionState(ctx),
+    scheduled: scheduledReports(ctx),
     renewals: renewals(ctx),
     queue: queueState(ctx),
-    ...dashboard(ctx, entry, query.round),
+    ...snapshot,
+    progress: samplingProgress(ctx, snapshot),
     ...delivery(ctx),
     decisions: decisions(ctx),
     articles: articles(ctx),

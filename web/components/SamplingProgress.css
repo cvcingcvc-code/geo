@@ -1,0 +1,66 @@
+.sp-metrics,
+.sp-platforms {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+.sp-metrics {
+  background: #f3f7fb;
+  padding: 14px 18px;
+  border-radius: 12px;
+}
+.sp-metrics b {
+  font-size: clamp(18px, 1.8vw, 24px);
+  line-height: 1.45;
+  display: block;
+  color: #153750;
+}
+.sp-platforms {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: 18px;
+  gap: 22px;
+}
+.sp-platforms > div > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+}
+.sp-platforms span {
+  color: #42617a;
+  font-size: 13px;
+}
+.sp-platforms progress {
+  display: block;
+  width: 100%;
+  border: 0;
+  height: 7px;
+  overflow: hidden;
+  accent-color: #008279;
+  border-radius: 4px;
+  background: #e8eef4;
+  margin: 8px 0;
+}
+.sp-platforms progress::-webkit-progress-bar {
+  background: #e8eef4;
+}
+.sp-platforms progress::-webkit-progress-value {
+  background: #008279;
+}
+@media (max-width: 1120px) {
+  .sp-platforms {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .sp-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sp-metrics div:first-child {
+    grid-column: span 2;
+  }
+  .sp-platforms {
+    gap: 12px;
+  }
+}

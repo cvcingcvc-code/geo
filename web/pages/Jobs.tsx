@@ -1,3 +1,4 @@
+import { SamplingProgress } from '../components/SamplingProgress'
 import { useEffect, useState } from 'react'
 import { CircleDollarSign, Clock, Pause, Play, Plus, RefreshCcw, Settings2, Sparkles } from 'lucide-react'
 import { agents, statuses, jobTypes, type Agent } from '../../shared/jobs'
@@ -451,6 +452,7 @@ export function Jobs() {
           </Button>
         )}
       </Title>
+      <SamplingProgress />
       {session.demo && (
         <Alert kind="info">
           演示库只运行本地任务。真实检测、网页读取和在线生成均已隔离，不会产生外部费用。
@@ -521,6 +523,7 @@ export function Jobs() {
           ))}
         </div>
         <p className="muted">未联调的连接不表示平台已经开通。元宝 API 默认禁用留存和导出。</p>
+        <small>预留接入 · 百度文心、Kimi、腾讯混元、智谱清言、百度 AI 搜索。暂不参与四平台验收。</small>
       </Card>
       {batch && r && (
         <Card

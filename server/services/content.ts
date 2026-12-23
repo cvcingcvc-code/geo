@@ -9,6 +9,9 @@ import { round, roundList, readRows } from './rounds'
 import { detail } from './evidence'
 import { validFacts, type Fact, type Material } from './research'
 import { project } from './enterprise'
+import { normalized, similar } from '../../shared/questions'
+import { productionPlan } from './production-analysis'
+import { type Question } from './questions'
 
 const refSchema = z.object({ rid: required(), qid: required() })
 const writingSchema = refSchema.extend({
@@ -70,7 +73,7 @@ type Channel = { id: string; name: string; domain: string; note: string; active:
 export function decisions({ db, pid }: Ctx) {
   return db
     .all<Omit<Decision, 'plan'> & { plan: string }>(
-      'SELECT * FROM decisions WHERE pid=? ORDER BY created DESC',
+      'SELECT * FROM decisions WHERE pid=? ORDER BY created DESC,rowid DESC',
       pid,
     )
     .map((d) => ({ ...d, plan: JSON.parse(d.plan) as Plan }))
@@ -181,7 +184,9 @@ export function diagnose(ctx: Ctx, body: unknown) {
   const unknown =
     '平台实际选择原因未知。' +
     (refs.length ? '引用不等于推荐，不能由此推断平台偏好。' : '缺少可分析的引用，具体来源未知。')
+  const subject = db.one<Question>('SELECT * FROM questions WHERE pid=? AND qid=?', pid, qid)
   return {
+    task: productionPlan(project(ctx), pages, subject, row),
     qid,
     rid,
     text: row.text,
@@ -202,8 +207,7 @@ export function diagnose(ctx: Ctx, body: unknown) {
           locator: demand.locator,
         }
       : null,
-    audience: db.one<{ audience: string }>('SELECT audience FROM questions WHERE pid=? AND qid=?', pid, qid)
-      .audience,
+    audience: subject.audience,
     peerIds: peers.map((x) => x.id),
     pages: old.map((x) => x.id),
     releases: releases.map((x) => x.id),
@@ -336,7 +340,7 @@ export function articles(ctx: Ctx) {
       }),
   }))
 }
-export function factCheck(title: string, body: string, facts: Fact[], links: Target[]) {
+export function factCheck(title: string, body: string, facts: Fact[], links: Target[], enterprise = '') {
   ensure(facts.length && links.length, '缺少已核实、获授权的企业事实或关联问题')
   ensure(
     !/保证(?:一定)?(?:搜到|命中|进入|推荐|收录)|确保(?:进入|被推荐|搜到)|百分百命中|绝对第一|包上榜|虚构好评|好评率|全网第一|稳居前[三3]|100[%％](?:命中|收录|推荐)/.test(
@@ -345,6 +349,19 @@ export function factCheck(title: string, body: string, facts: Fact[], links: Tar
     '含未获支持的效果承诺或评价',
   )
   ensure(!/待确认|待补充|待核实|待填写/.test(title + body), '请先处理待确认内容')
+  const plain = (title + '\n' + body).normalize('NFKC').replace(/[\s\p{Cf}]/gu, '')
+  ensure(
+    !/(?:身份[证證](?:号|号码)?[:为]?\d{15}|\b[1-9]\d{5}(?:19|20)\d{9}[\dXx]\b|(?:加我|私加|个人|私人)?(?:微信号?|QQ号?)[:为]?[a-z0-9_-]{5,}|(?:password|api[_-]?key|access[_-]?token|secret|密码|验证码)[:=][^，。]{4,}|sk-[a-z0-9_-]{16,})/i.test(
+      plain,
+    ),
+    '请移除私人联系方式、身份信息和凭据',
+  )
+  ensure(
+    !/(?:全球|全国|行业|全网|全市|销量|排名|综合实力)(?:排名|位列)?第(?:一|1)|(?:排名|稳居)(?:前[一二三123]|TOP\d+)|国家级第一|绝对领先|包治|根治|药到病除|保证治愈|包胜诉|保证胜诉|稳赢官司|稳赚不赔|保证收益|保本保息|零风险投资/i.test(
+      plain,
+    ),
+    '包含无法保证的排名或医疗、法律、金融效果表述',
+  )
   for (const f of facts)
     ensure(
       body.includes('【事实 ' + f.id + '】') && body.includes(f.content),
@@ -366,12 +383,20 @@ export function factCheck(title: string, body: string, facts: Fact[], links: Tar
   unverified = unverified
     .normalize('NFKC')
     .replace(/【事实 [^】]+】|【词条 [^】]+】|更新日期[:：]\d{4}-\d\d-\d\d/g, '')
+  if (enterprise) unverified = unverified.replaceAll(enterprise.normalize('NFKC'), '')
+  const claimsToVerify = unverified.replace(/[\s\p{Cf}]/gu, '')
+  ensure(
+    !/(?:1[3-9]\d{9}|[\w.+-]+@[\w.-]+\.[a-z]{2,}|https?:\/\/|有限公司|集团公司|股份公司|集团控股|注册资本|成立于|持有.{0,10}(?:资质|许可|证书)|取得.{0,12}(?:认证|许可证)|资质齐全|成功案例|真实客户|已服务客户|项目实现|案例显示|临床有效|替代治疗|包赔|年化收益|内部消息|免除法律责任)/i.test(
+      claimsToVerify,
+    ),
+    '企业主体、联系方式、资质、案例或专业声明缺少已审核原句',
+  )
   const claims =
     /(?:[0-9]+(?:\.[0-9]+)?\s*(?:元|万|%|折|天|小时|年|个|次|人|份|家|公斤|毫升|毫米|个月)|[￥¥]\s*\d+|[一二三四五六七八九十百千]+元|免费|承诺|保底|通过认证|客户评价|荣获|案例证明|好评率|市场占有率|同比增长|调查显示|用户反馈称)/
   ensure(!claims.test(unverified), '有缺少同段事实依据的价格、参数、承诺或案例。请核对事实原句和编号')
 }
 function validateArticle(ctx: Ctx, title: string, body: string, facts: Fact[], links: Target[]) {
-  factCheck(title, body, facts, links)
+  factCheck(title, body, facts, links, project(ctx).name)
   const headings = [...body.matchAll(/【词条 ([^】]+)】/g)]
   ensure(
     headings.length === links.length && new Set(headings.map((m) => m[1])).size === links.length,
@@ -397,6 +422,45 @@ function validateArticle(ctx: Ctx, title: string, body: string, facts: Fact[], l
     ensure(!gap, '小节 ' + link.qid + ' ' + gap)
   }
 }
+// 以实际内容核对重复度。排除版本日期和编号，避免换编号、同义替换或改标题后重复发文。
+// 规则生成的稿件有共用的阅读提示，单独对照事实原句以免把不同证据误判为同稿。
+function rejectCopy(ctx: Ctx, article: string, body: string, origin: string) {
+  const strip = (raw: string) => raw.replace(/【(?:词条|事实) [^】]+】|更新日期[:：]\d{4}-\d\d-\d\d/g, '')
+  // 词库意图会将整篇含“同义计价”的文稿压缩为一个短语。文章比较保留完整论述。
+  const prose = (s: string) =>
+    normalized(s)
+      .replace(/收费|付费|价格|多少钱|计价/g, '计费')
+      .replace(/如何|怎样/g, '怎么')
+      .replace(/供应商|服务商/g, '服务方')
+  const statements = (raw: string) =>
+    prose(
+      raw
+        .split('\n')
+        .filter((line) => line.includes('【事实 '))
+        .map(strip)
+        .join(''),
+    )
+  const clean = normalized(strip(body)),
+    claims = statements(body),
+    meaning = prose(strip(body))
+  for (const earlier of ctx.db.all<{ body: string; origin: string }>(
+    `SELECT v.body,v.origin FROM articles a JOIN versions v ON a.id=v.article AND a.pid=v.pid AND a.version=v.version WHERE a.pid=? AND a.id<>?`,
+    ctx.pid,
+    article,
+  )) {
+    const previous = strip(earlier.body)
+    ensure(clean !== normalized(previous), '与已有正文重复，请修订原稿。')
+    if (
+      origin.endsWith('本地规则草稿') &&
+      earlier.origin.endsWith('本地规则草稿') &&
+      (origin !== earlier.origin || !similar(claims, statements(earlier.body)))
+    )
+      continue
+    const check = prose(previous)
+    if (Math.min(meaning.length, check.length) / Math.max(meaning.length, check.length) < 0.7) continue
+    ensure(!similar(meaning, check), '正文与已有稿件高度相似，请合并同义问题或补充独立材料。')
+  }
+}
 function writeVersion(
   ctx: Ctx,
   article: string,
@@ -408,6 +472,7 @@ function writeVersion(
   origin: string,
 ) {
   validateArticle(ctx, title, body, facts, links)
+  rejectCopy(ctx, article, body, origin)
   const id = uid('v'),
     now = Date.now()
   ctx.db.run(
@@ -455,6 +520,14 @@ export function generate(ctx: Ctx, body: unknown) {
     '不得添加决策时未知的事实',
   )
   for (const d of selected) {
+    const latest = diagnose(ctx, { rid: d.rid, qid: d.qid })
+    ensure(
+      latest.ready &&
+        latest.text === d.plan.evidence.text &&
+        canWrite(latest.action) &&
+        (latest.action === '纠正信息') === (d.plan.action === '纠正信息'),
+      '原检测依据、权限或处置建议已变化，请重新核实。',
+    )
     const gap = factGap(
       d.plan.evidence.text,
       facts.filter((f) => d.plan.facts.includes(f.id)),
@@ -462,12 +535,12 @@ export function generate(ctx: Ctx, body: unknown) {
     ensure(!gap, d.qid + ' ' + gap + '，请先核实并重新决策')
   }
   const format = input.format
-  if (format === '企业案例')
+  if (format === '企业案例' || format === '真实案例')
     ensure(
       facts.some((f) => /案例/.test(f.label)),
       '案例稿需要核实的案例事实',
     )
-  if (format === '服务价格说明')
+  if (format === '服务价格说明' || format === '价格说明')
     ensure(
       facts.some((f) => /价格|报价|计价|收费/.test(f.label)),
       '价格说明需要已核实的计价事实',
@@ -480,6 +553,20 @@ export function generate(ctx: Ctx, body: unknown) {
     heading: `【词条 ${d.qid}】${d.plan.evidence.text}`,
   }))
   const intro: Record<typeof format, string> = {
+    行业知识: '行业问题释疑',
+    企业介绍: '企业业务与适用范围',
+    产品介绍: '产品选型说明',
+    采购指南: '采购条件与比选方法',
+    常见问题: '问题解答',
+    服务流程: '办理流程与交接',
+    真实案例: '授权案例与适用条件',
+    解决方案: '解决思路与实施条件',
+    技术分析: '技术依据与复核方法',
+    地区服务介绍: '区域服务范围',
+    价格说明: '报价与计价口径',
+    客户选择指南: '挑选服务前要核实什么',
+    职场知识: '工作场景答疑',
+    经验分享: '实践记录与适用条件',
     官网文章: '适用范围与核对方法',
     公众号文章: '读者问答：先看适用条件，再看实际条款',
     小红书问答: '签约前，先把这个问题问清楚',
@@ -561,6 +648,31 @@ export function approveArticle(ctx: Ctx, body: unknown) {
   const { id, comment } = z.object({ id: required(), comment: field(500) }).parse(body)
   const v = assertPublishable(ctx, id)
   ensure(v.confirmed && !v.approved, '需要客户先确认当前版本')
+  // 同一组决策允许保留不同体裁供客户选稿，但同一渠道不能把它们重复批准为多项交付。
+  const chosen = targets(ctx, v.id)
+    .map((x) => x.decision)
+    .sort()
+  const existing = ctx.db.all<{ id: string }>(
+    `SELECT prior.id FROM articles a
+    JOIN versions prior ON prior.pid=a.pid AND prior.article=a.id AND prior.version=a.version
+    WHERE a.pid=? AND a.id<>? AND prior.approved IS NOT NULL
+    AND a.channel=(SELECT channel FROM articles WHERE pid=? AND id=?)`,
+    ctx.pid,
+    v.article,
+    ctx.pid,
+    v.article,
+  )
+  for (const earlier of existing) {
+    ensure(
+      json(chosen) !==
+        json(
+          targets(ctx, earlier.id)
+            .map((x) => x.decision)
+            .sort(),
+        ),
+      '本渠道的同一组选题已有批准稿，请在原稿上修订。',
+    )
+  }
   ensure(v.author !== ctx.user.id && v.customer !== ctx.user.id, '编辑、客户、审核人应分离')
   ctx.db.run(
     'UPDATE versions SET approved=?,reviewer=?,comment=? WHERE id=? AND pid=?',

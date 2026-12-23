@@ -65,6 +65,8 @@ function validate(files) {
     'logo.svg',
     'GEO_template.csv',
     'GEO-report.pdf',
+    'GEO-report.xlsx',
+    'GEO-delivery.zip',
     ...resources,
     ...runtime,
   ]
@@ -86,6 +88,11 @@ function validate(files) {
       )
   }
   validateReport(files['GEO-report.pdf'])
+  const reportFiles = unzipSync(files['GEO-delivery.zip'])
+  for (const ext of ['pdf', 'xlsx'])
+    assert.equal(digest(reportFiles['report.' + ext]), digest(files['GEO-report.' + ext]))
+  assert(unzipSync(files['GEO-report.xlsx'])['xl/workbook.xml'])
+  assert.equal(new TextDecoder().decode(reportFiles['coverage.csv']).trim().split('\n').length, 151)
   const overview = asText('index.html')
   assert.equal(asText('preview/index.html'), overview)
   assert.equal(asText('demo/index.html'), asText('workbench.html'))

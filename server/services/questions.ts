@@ -1,3 +1,4 @@
+import { consultationQuestions, intentKey } from '../../shared/wordbank'
 import { entrySchema } from '../../shared/monitor'
 import { entryAllowed } from './rules'
 import { z } from 'zod'
@@ -20,6 +21,8 @@ const schema = z.object({
   priority: z.number().int().min(1).max(10000).nullable().default(null),
   original: z.record(z.string(), z.string().max(2000)).default({}),
 })
+export type Candidate = z.input<typeof schema>
+export const parseCandidate = (candidate: Candidate) => schema.parse(candidate)
 export type Question = Omit<z.output<typeof schema>, 'qid'> & {
   qid: string
   signature: string
@@ -87,12 +90,13 @@ export function addQuestion(ctx: Ctx, body: unknown) {
     ensure(prior.text === q.text, '编号 ' + qid + ' 已被其他问题使用，原问未覆盖', 409)
     return qid
   }
-  const sig = signature(q.text)
+  const sig = intentKey(q.text)
   ensure(sig, '问题不能为空')
   const match = db.get<{ qid: string }>(
-    "SELECT qid FROM questions WHERE pid=? AND signature=? AND retiredAt IS NULL AND status NOT IN ('variant','excluded') ORDER BY created LIMIT 1",
+    "SELECT qid FROM questions WHERE pid=? AND signature IN (?,?) AND retiredAt IS NULL AND status NOT IN ('variant','excluded') ORDER BY created LIMIT 1",
     pid,
     sig,
+    signature(q.text),
   )
   const banned = leading(q.text, p)
   const status = banned ? 'excluded' : match ? 'variant' : 'candidate'
@@ -122,18 +126,18 @@ export function addQuestion(ctx: Ctx, body: unknown) {
   history(ctx, qid, '录入', reason)
   return qid
 }
-export function importCSV(ctx: Ctx, body: unknown) {
-  operations(ctx)
+export function csvCandidates(body: unknown, bulk = false): Candidate[] {
   // 保留最后一列原值中的空格，服务端与文件选择器按相同的 UTF-8 字节数计量。
   const { csv } = z.object({ csv: z.string().min(1) }).parse(body)
-  ensure(Buffer.byteLength(csv, 'utf8') <= 1_000_000, '请选择不超过 1 MB 的 UTF-8 CSV 文件')
+  const max = bulk ? 2 : 1
+  ensure(Buffer.byteLength(csv, 'utf8') <= max * 1_000_000, '请选择不超过 ' + max + ' MB 的 UTF-8 CSV 文件')
   let rows: string[][]
   try {
     rows = parse(csv, { bom: true, skip_empty_lines: true, max_record_size: 24000 })
   } catch {
     throw new Problem('无法读取 CSV，请检查 UTF-8 编码、引号和列数')
   }
-  ensure(rows.length > 1 && rows.length <= 2001, '单次导入 1 到 2000 行')
+  ensure(rows.length > 1 && rows.length <= 3001, '单次导入 1 到 3000 行')
   const headers = rows.shift()!
   ensure(
     headers.length <= 32 &&
@@ -150,8 +154,7 @@ export function importCSV(ctx: Ctx, body: unknown) {
   )
   if (textIndex < 0) textIndex = find(/问句|自然问题|实际提问|模拟提问|建议提问/)
   ensure(idIndex !== -1 && textIndex !== -1, '缺少问题ID或标准问句，请参考模板')
-  let last = ''
-  for (const row of rows) {
+  return rows.map((row) => {
     ensure(
       row.every((x) => !/^[\p{Z}\s\p{Cf}]*[=+@＝＋－＠-]/u.test(x) && !x.includes('\u0000')),
       '单元格包含不安全的公式前缀或控制字符',
@@ -165,7 +168,7 @@ export function importCSV(ctx: Ctx, body: unknown) {
       .filter(Boolean)
       .join(' ')
     const kind = value(/问题类型|问句类型|问题类别|选购.*知识|意图类型|题型|需求类型|问题性质/)
-    last = addQuestion(ctx, {
+    return {
       qid: row[idIndex].trim(),
       text: row[textIndex].trim(),
       topic,
@@ -177,8 +180,13 @@ export function importCSV(ctx: Ctx, body: unknown) {
       keyword: value(/核心关键词|核心词|短词/),
       priority,
       original: Object.fromEntries(headers.map((k, i) => [k, row[i]])),
-    })
-  }
+    }
+  })
+}
+export function importCSV(ctx: Ctx, body: unknown) {
+  operations(ctx)
+  let last = ''
+  for (const row of csvCandidates(body)) last = addQuestion(ctx, row)
   return last
 }
 export function transition(ctx: Ctx, body: unknown) {
@@ -300,10 +308,7 @@ export function extract(ctx: Ctx, body: unknown) {
     ctx.pid,
     id,
   )
-  const parts = m.content
-    .split(/[。！\n]|(?<=[?？])/)
-    .map((t) => t.trim())
-    .filter((s) => s.length >= 4 && s.length <= 400 && /吗|怎么|如何|怎样|哪|能否|是否|[?？]/.test(s))
+  const parts = consultationQuestions(m.content)
   ensure(parts.length, '没有识别到完整自然问句，请在词库手工整理')
   let last = ''
   for (const text of parts.slice(0, 20)) {
@@ -316,7 +321,11 @@ export function extract(ctx: Ctx, body: unknown) {
       audience: p.audience,
       topic: /付费|报价|价格|收费/.test(text) ? '报价与计费' : p.industry || '咨询摘录',
       intent: buying ? '选择供应商' : '了解服务',
-      original: { 资料编号: id, 来源: m.locator },
+      original: {
+        资料编号: id,
+        来源: m.locator,
+        关键词类型: m.category === '脱敏询盘' ? '客户真实咨询问题' : '需求摘录',
+      },
     })
     if (ctx.db.get("SELECT 1 FROM questions WHERE pid=? AND qid=? AND status='candidate'", ctx.pid, last))
       transition(ctx, { action: 'link', qid: last, demand: id })

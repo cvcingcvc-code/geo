@@ -1,0 +1,46 @@
+.competition-line,
+.competition-source,
+.competition-counts {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.competition-line {
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.competition-line > div:first-child {
+  display: grid;
+  min-width: 0;
+  flex: 1 1 120px;
+}
+.competition-counts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex: 2 1 300px;
+}
+.competition-counts > div {
+  display: grid;
+}
+.competition-counts b {
+  font-size: 18px;
+}
+.competition-source small {
+  min-width: 0;
+  flex: 1;
+}
+@media (max-width: 600px) {
+  .competition-counts {
+    order: 3;
+    flex-basis: 100%;
+    gap: 8px;
+  }
+  .competition-counts small {
+    font-size: 12px;
+  }
+  .competition-source small {
+    flex-basis: 100%;
+  }
+}
