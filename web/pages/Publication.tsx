@@ -299,6 +299,14 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
     </Modal>
   )
 }
+const effects = [
+  ['已登记', (_: Release) => true],
+  ['页面通过', (x: Release) => x.checks[0]?.result === '通过'],
+  ['进入搜索', (x: Release) => x.searched.length > 0],
+  ['回答引用', (x: Release) => x.citations.length > 0],
+  ['提及品牌', (x: Release) => x.hits.length > 0],
+  ['推荐品牌', (x: Release) => x.recommendations.length > 0],
+] as const
 export function Publication() {
   const {
     route,
@@ -312,9 +320,27 @@ export function Publication() {
     [search, find] = useState('')
   const close = () => set('')
   const l = releases.find((x) => x.id === mode)
-  const links = releases.filter((l) =>
+  const [effect, showEffect] = useState(0)
+  const [scope, selectScope] = useState<string>('all')
+  const inScope = new Set(rounds.filter((x) => x.entry === scope).map((x) => x.id))
+  const seen = ({ rid }: { rid: string }) => inScope.has(rid)
+  const scoped =
+    scope === 'all'
+      ? releases
+      : releases
+          .filter((l) => l.sections.some(seen))
+          .map((l) => ({
+            ...l,
+            sections: l.sections.filter(seen),
+            searched: l.searched.filter(seen),
+            citations: l.citations.filter(seen),
+            hits: l.hits.filter(seen),
+            recommendations: l.recommendations.filter(seen),
+          }))
+  const matches = scoped.filter((l) =>
     (l.url + l.channel + l.sections.map((x) => x.qid).join()).toLowerCase().includes(search.toLowerCase()),
   )
+  const links = matches.filter(effects[effect][1])
   const now = Date.now()
   return (
     <>
@@ -343,6 +369,44 @@ export function Publication() {
           </label>
         }
       >
+        {!!releases.length && (
+          <div className="stack tight">
+            <div className="row">
+              <label>
+                关注入口　
+                <select
+                  aria-label="发布效果检测入口"
+                  value={scope}
+                  onChange={(e) => selectScope(e.target.value)}
+                >
+                  <option value="all">全部入口</option>
+                  {[...new Set(rounds.map((r) => r.entry))].map((key) => (
+                    <option key={key} value={key}>
+                      {entries[key]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <small>按当前检索条件统计，每条发布记录在同一指标内只计一次。</small>
+            </div>
+            <div role="group" aria-label="发布效果筛选" className="release-effects">
+              {effects.map(([label, match], i) => (
+                <Button
+                  key={label}
+                  aria-pressed={i === effect}
+                  className={i === effect ? 'primary' : ''}
+                  onClick={() => showEffect(i)}
+                >
+                  <span>{label}</span>
+                  <strong>{matches.filter(match).length}</strong>
+                </Button>
+              ))}
+            </div>
+            <small>
+              页面通过指最近一次人工核验通过。搜索和引用按复测结果中的网址统计，品牌提及和推荐按关联原问统计，均不证明发布带来了变化。
+            </small>
+          </div>
+        )}
         {links.length ? (
           links.map((x) => {
             const article = articles.find((a) => a.versions.some((v) => v.id === x.versionId))!
@@ -371,8 +435,12 @@ export function Publication() {
           })
         ) : (
           <Empty
-            title={search ? '没有匹配链接' : '尚未发布文章'}
-            info="请在已审文稿中回填人工发布记录。没有文章也能做基线和常规监测。"
+            title={releases.length ? '没有符合条件的发布记录' : '尚未发布文章'}
+            info={
+              releases.length
+                ? '可切换到「已登记」、选择全部入口或清空搜索。'
+                : '请在已审文稿中回填人工发布记录。没有文章也能做基线和常规监测。'
+            }
           />
         )}
       </Card>

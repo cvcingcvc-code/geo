@@ -179,6 +179,14 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     '原问题已更改或仍有缺测，不能销项',
   )
   db.run('UPDATE reminders SET completedRound=?,note=? WHERE pid=? AND id=?', rid, note, pid, id)
+  // 手动补测也应同步关闭原有的暂停或受阻计划，保留旧轮次和采样记录。
+  db.run(
+    "UPDATE retest_dispatches SET state='completed',rid=?,note='已关联封存结果',updated=? WHERE pid=? AND reminder=?",
+    rid,
+    Date.now(),
+    pid,
+    id,
+  )
   return id
 }
 type Check = { id: string; release: string; result: string; note: string; created: number }

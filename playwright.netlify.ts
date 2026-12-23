@@ -6,6 +6,7 @@ export default defineConfig({
   testMatch: [
     'netlify.e2e.ts',
     'cockpit.spec.ts',
+    'commercial.spec.ts',
     'showcase.spec.ts',
     'wordbank.spec.ts',
     'production.spec.ts',

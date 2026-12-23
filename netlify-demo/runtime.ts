@@ -1,4 +1,5 @@
 import { portfolio } from '../server/services/portfolio'
+import { expenses } from '../server/services/expenses'
 import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from '../server/services/delivery-book'
@@ -209,6 +210,8 @@ async function api(db: NodeStore, req: Request) {
   }
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
+    case 'expenses':
+      return json(expenses(ctx, id, Object.fromEntries(url.searchParams)))
     case 'portfolio':
       return json(portfolio(ctx, id))
     case 'competition':

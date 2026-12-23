@@ -142,7 +142,8 @@ function Work({ row, data }: { row: Row; data: CockpitData }) {
           )
           return (
             <div key={l.id}>
-              {fmt(l.published)} · {l.verified ? '已核验' : '待核验'}
+              {fmt(l.published)} ·{' '}
+              {l.checks[0]?.result === '通过' ? '最近核验通过' : l.checks[0]?.result || '待核验'}
               <Links values={[l.url]} />
               <small>
                 {l.verified && citations.length

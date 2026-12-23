@@ -9,6 +9,7 @@ import {
   results,
   resultOf,
   validCount,
+  compare,
   summarize,
   type Platform,
   type Cell,
@@ -99,9 +100,62 @@ export function reviewDelivery(files: Record<string, Uint8Array>) {
         4 - validCount(cells) === Number(row['待核实格数']),
       '判定或待核数量不一致',
     )
-    return { cells, change }
+    const cumulativeChange = (Object.keys(changes) as (keyof typeof changes)[]).find(
+      (k) => changes[k] === row['较基线'],
+    )
+    ensure(cumulativeChange, '缺少基线比较状态')
+    // 条件不可比时即使两边齐全，也不能离线改判为增长。筛选包可能不带历史格。
+    for (const [key, delta] of [
+      ['上轮状态', change],
+      ['基线状态', cumulativeChange],
+    ] as const) {
+      if (delta === 'incomparable') continue
+      ensure(validCount(cells) === 4, '缺测问题不能计入可比变化')
+      const prior: Partial<Record<Platform, Cell>> = {}
+      for (const [idx, p] of platforms.entries()) {
+        const status = evidence[i * 4 + idx][key]
+        if (status === '—') continue
+        const cell = (Object.keys(verdicts) as Cell[]).find((v) => verdicts[v] === status)
+        ensure(cell, '历史状态无效')
+        prior[p] = cell
+      }
+      if (Object.keys(prior).length) ensure(compare(cells, prior) === delta, '历史证据与逐题变化不符')
+    }
+    return { cells, change, cumulativeChange }
   })
   const summary = summarize(samples, m.summary.target)
+  const cumulative = summarize(
+    samples.map((s) => ({ ...s, change: s.cumulativeChange })),
+    m.cumulative.target,
+  )
+  for (const key of Object.keys(cumulative) as (keyof typeof cumulative)[])
+    ensure(cumulative[key] === m.cumulative[key], '累计口径与逐题复算不符 ' + key)
+  const table = parse(strFromU8(files['summary.csv']), { bom: true }) as [string, string][]
+  const data = new Map(table)
+  const signed = (n: number | null) =>
+    n === null ? '无可比项' : n > 0 ? "'+" + n : n < 0 ? "'" + n : String(n)
+  const expectedSummary: Record<string, string | number> = {
+    服务前已覆盖: m.baseline ?? '无明确基线',
+    本轮独立问题: summary.total,
+    当前覆盖: summary.FOUND,
+    上轮可比问题: summary.comparable,
+    本轮新增: summary.gained,
+    本轮丢失: summary.lost,
+    本轮净新增: signed(summary.net),
+    累计净新增: signed(cumulative.net),
+    持续覆盖: summary.kept,
+    持续未覆盖: summary.missed,
+    未覆盖: summary.NOT_FOUND,
+    待核实: summary.PENDING,
+    计划格数: summary.planned,
+    有效采样: summary.valid,
+    平台提及次数: summary.hits,
+    覆盖率: summary.total ? ((summary.FOUND * 100) / summary.total).toFixed(1) + '%' : '无可用问题',
+    有效采样率: summary.planned ? ((summary.valid / summary.planned) * 100).toFixed(1) + '%' : '无样本',
+  }
+  ensure(data.size === table.length, '客户摘要字段重复')
+  for (const [k, v] of Object.entries(expectedSummary))
+    ensure(data.get(k) === String(v), '客户摘要与逐题复算不符 ' + k)
   for (const k of Object.keys(summary) as (keyof typeof summary)[]) {
     if (k !== 'gap') ensure(summary[k] === m.summary[k], '汇总与逐题复算不符 ' + k)
   }

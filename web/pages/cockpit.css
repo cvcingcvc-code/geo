@@ -563,3 +563,15 @@
     gap: 6px;
   }
 }
+
+.cp-page-name {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .cp-page-name {
+    font-size: 0.83em;
+    color: #31536e;
+    font-weight: 600;
+  }
+}

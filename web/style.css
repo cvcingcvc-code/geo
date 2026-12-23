@@ -1237,3 +1237,25 @@ details[open] > summary {
   border: 0;
   padding: 4px 0;
 }
+
+.release-effects {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.release-effects .btn {
+  display: flex;
+  flex-direction: column;
+  padding: 11px 4px;
+  min-width: 0;
+  font-weight: 500;
+}
+.release-effects strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1050px) {
+  .release-effects {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

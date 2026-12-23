@@ -1,5 +1,24 @@
 # 基连互动 GEO · 本地验收报告
 
+## 2026-12-24 · 当前第一阶段
+
+本地环境为 Node 24、SQLite、SQL.js 与 Chromium。工作进程、鉴权、文件、备份和桌面与手机操作使用真实程序执行。业务数据、平台回答、费用、发文、故障和日历边界使用合成样本或受控时钟。未访问真实客户系统，未连接付费平台，未发送报告。
+
+| 重点验收 | 可复现入口 | 证据 |
+| --- | --- | --- |
+| 150 题判定与前后变化 | `tests/coverage.test.ts`、`tests/dispatch.test.ts`、客户驾驶舱 | 服务前覆盖 60、当前 68，新增 10、丢失 2、净增 8，未覆盖 62、待核实 20，可比 130，580 个有效采样 / 600 个计划格 |
+| 四平台队列 | `npm test` 中 600 格测试及 `tests/queue-controls.test.ts` | 150 个签认原问分发到四个模拟适配器，暂停、恢复、重复提交、次日预算、限流、账单不确定和中断均按授权处理 |
+| 候选与签认 | `tests/wordbank.test.ts`、`tests/industry-templates.test.ts` | 千条导入、语义近似归并、原问留存、独立签认、模板与通用补充分列 |
+| 内容与发布 | `tests/production.test.ts`、`tests/calendar.test.ts`、`tests/showcase.test.ts` | 缺少事实阻止发稿，审批、回填、页面复核、复测和异常状态可查，禁止重复使用同一观测时点 |
+| 分享与交付 | `tests/report-consent.test.ts`、`tests/capture-permissions.test.ts`、`tests/package-review.test.ts` | 收紧权限后历史包停止下载，重建后隐藏受限引用。按原始许可约束附件与证据。改写摘要、历史判定或累计值时拒绝通过 |
+| 时间与核账 | `tests/dispatch.test.ts`、`tests/expenses.test.ts` | 07:00 与 07:30 分别触发，周一、月初、服务期末及跨日补交，1,057 条合成账目跨日汇总与脱敏导出 |
+| 公共演示 | `npm run test:netlify`、`npm run site:check -- --local` | 首页直出合成结果。用受控浏览器模拟下载失败、Worker 不返回、浏览器存储不可用、禁用脚本，检查恢复和刷新 |
+| 源码与部署 | `npm run verify`、`npm run build:netlify`、`npm run verify:netlify -- --pack` | 检查格式、类型、两套打包和发布内容，原站代理 CONNECT 403 无法据此判定生产站访问结果 |
+
+本轮复测定位了两处测试问题。整包和单份报告曾共享「中文 PDF」名称，已区分。企业总览每页最多 8 家，浏览器用例现按页核对所有项目 ID 与名称。不同轮次的测试数量不能相加作为通过项。
+
+## 历史基线与早先验收
+
 2026 年 12 月 23 日 · Linux x86-64 · Node.js 24.22.3 · npm 11.19.1 · SQLite 3.54.1 · Chromium 156
 
 **验收范围**　从空目录恢复应用、隔离演示、人工录入、四个问答适配器的固定响应、编辑和分析、任务执行、复测与交付。全部项目均使用合成资料。正式库未导入客户、示例或检测结果。详见[自动化测试输出摘录](docs/verification.txt)和[安全复核](docs/SECURITY.md)。

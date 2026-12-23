@@ -1,0 +1,79 @@
+.expense-totals,
+.expense-channels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+}
+.expense-totals {
+  margin-top: 2px;
+  padding: 16px;
+  background: #f4f8fb;
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.expense-totals b {
+  display: block;
+  color: var(--ink);
+  font-size: clamp(18px, 1.7vw, 24px);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.expense-totals div:first-child b {
+  color: var(--accent);
+}
+.expense-totals div:nth-child(2) b {
+  color: #995812;
+}
+.expense-channels button {
+  display: grid;
+  text-align: left;
+  padding: 14px;
+  gap: 5px;
+  background: #fff;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.expense-channels button:hover,
+.expense-channels button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: #effbf9;
+}
+.expense-table td {
+  font-variant-numeric: tabular-nums;
+}
+.expense-table td:last-child small {
+  display: block;
+}
+@media (max-width: 700px) {
+  .expense-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+  }
+  .expense-table tr {
+    display: grid;
+    gap: 6px;
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+  }
+  .expense-table td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    border: 0;
+    padding: 0;
+  }
+  .expense-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--sub);
+  }
+}

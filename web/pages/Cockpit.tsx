@@ -160,7 +160,9 @@ function Summary({ data, open }: Props) {
         <button onClick={() => go('publication')}>
           <Send />
           已发布 <b>{state.published} 条</b>
-          <small>项目已核验记录</small>
+          <small>
+            最近核验通过 {state.releases.filter((item) => item.checks[0]?.result === '通过').length} 条
+          </small>
         </button>
         <button
           className="cp-fastgain"
@@ -407,7 +409,15 @@ export function Cockpit() {
   const latest = state.rounds.find((rr) => rr.scope === 'formal' && rr.entry === route.entry)
   return (
     <div className="cockpit stack">
-      <Title title={p.name + ' · 客户驾驶舱'} sub={<RoundChooser />}>
+      <Title
+        title={
+          <>
+            {p.name}
+            <span className="cp-page-name"> · 客户驾驶舱</span>
+          </>
+        }
+        sub={<RoundChooser />}
+      >
         <Button onClick={() => go('reports')}>
           客户交付
           <ArrowUpRight />

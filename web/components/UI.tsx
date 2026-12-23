@@ -54,7 +54,15 @@ export function Empty({
     </div>
   )
 }
-export function Title({ title, sub, children }: { title: string; sub?: ReactNode; children?: ReactNode }) {
+export function Title({
+  title,
+  sub,
+  children,
+}: {
+  title: ReactNode
+  sub?: ReactNode
+  children?: ReactNode
+}) {
   return (
     <div className="page-title">
       <div>

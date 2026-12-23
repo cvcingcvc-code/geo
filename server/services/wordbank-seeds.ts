@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { field, list, type Project } from '../../shared/project'
 import { careerThemes, expansionKinds } from '../../shared/wordbank'
+import { templateKeys, templateNames, templateQuestions } from '../../shared/industry-templates'
 import { ensure } from '../db'
 import type { Candidate } from './questions'
 
@@ -263,6 +264,7 @@ function classify(prompt: string) {
 export const expansionInput = z.object({
   count: z.number().int().min(1).max(3000),
   mode: z.enum(['general', 'career']).default('general'),
+  template: z.enum(templateKeys).default('general'),
   product: field(55),
   industry: field(45),
   role: field(30),
@@ -380,7 +382,33 @@ export function expand(p: Project, o: Settings) {
   const pain = o.pain || short(p.pains || '', 48)
   const advantage = o.advantage || short(p.advantages || '', 48)
   const competitor = o.competitor || short(p.competitors || '', 48)
-  return Array.from({ length: o.count }, (_, i): Candidate => {
+  const selected = o.template === 'general' ? [] : templateQuestions[o.template]
+  const name = templateNames[o.template]
+  // 选定行业后先放入专门问题。后续仍由同一套原问、归并和价值规则处理，不给模板加分。
+  return Array.from({ length: o.count }, (_, position): Candidate => {
+    const row = selected[position]
+    if (row) {
+      const [phase, intent, kind, prompt, demand, material] = row
+      return {
+        text: product + '在' + phase + '阶段，' + prompt + '？',
+        topic: name,
+        keyword: product,
+        kind: '选购题',
+        audience: who,
+        intent: phase + ' · ' + intent,
+        original: {
+          ...parts,
+          关键词类型: kind,
+          阶段: phase,
+          产品: product,
+          采购场景模板: name,
+          建议查验的需求资料: demand,
+          发文前需准备的材料: material,
+          来源: '行业模板候选，资料方向待核实，未关联需求或企业事实',
+        },
+      }
+    }
+    const i = position - selected.length
     const ci = i % expansionKinds.length
     const cycle = Math.floor(i / expansionKinds.length)
     const phase = phases[(cycle + ci) % phases.length]
@@ -409,20 +437,27 @@ export function expand(p: Project, o: Settings) {
       长尾词: '如果业务和技术团队的意见不同，由谁确认' + point,
       高转化问题: '准备确定合作方案时，需要对方书面确认哪些关于' + topic + '的细节',
     }
+    const original: Record<string, string> = {
+      ...parts,
+      关键词类型: kind,
+      阶段: phase,
+      产品: product,
+      来源: '企业档案拓展，需核实实际需求',
+    }
+    if (selected.length)
+      Object.assign(original, {
+        采购场景模板: name,
+        通用主题: topic,
+        来源: '通用补充，基于企业档案拓展，需核实实际需求',
+      })
     return {
       text: (profile ? profile + '，' : '') + product + '在' + phase + '阶段，' + prompts[kind] + '？',
-      topic,
+      topic: selected.length ? '通用补充' : topic,
       keyword: product,
       kind: [2, 6, 7, 8, 11, 13].includes(ci) ? '选购题' : '知识题',
       audience: who,
       intent: phase + ' · ' + topic,
-      original: {
-        ...parts,
-        关键词类型: kind,
-        阶段: phase,
-        产品: product,
-        来源: '企业档案拓展，需核实实际需求',
-      },
+      original,
     }
   })
 }

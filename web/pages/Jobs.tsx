@@ -1,3 +1,4 @@
+import { ExpenseAnalysis } from '../components/ExpenseAnalysis'
 import { SamplingProgress } from '../components/SamplingProgress'
 import { useEffect, useState } from 'react'
 import { CircleDollarSign, Clock, Pause, Play, Plus, RefreshCcw, Settings2, Sparkles } from 'lucide-react'
@@ -503,6 +504,7 @@ export function Jobs() {
         </div>
         <small>预占依据核定的单次费用上界，实际扣费以平台账单为准。未知费用不能发起调用。</small>
       </Card>
+      <ExpenseAnalysis />
       <Card
         title="官方连接状态"
         extra={

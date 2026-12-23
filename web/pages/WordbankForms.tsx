@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { list } from '../../shared/project'
+import { templateNames, templateQuestions, type TemplateKey } from '../../shared/industry-templates'
 import { entries } from '../../shared/coverage'
 import { sizes, careerThemes, expansionKinds } from '../../shared/wordbank'
 import { readWordbook, exportCSV, makeWordbook } from '../../shared/wordbank-files'
@@ -53,7 +54,9 @@ export function Expansion({ close, done }: BatchProps) {
     go,
   } = useApp()
   const [mode, setMode] = useState(wordbank.rid ? 'career' : 'general'),
-    [size, setSize] = useState('150')
+    [size, setSize] = useState('150'),
+    [template, setTemplate] = useState<TemplateKey>('general')
+  const prompts = template === 'general' ? [] : templateQuestions[template]
   const first = (text: string | undefined, max: number) => (list(text || '')[0] || '').slice(0, max)
   return (
     <Modal title="批量拓词" wide close={close}>
@@ -98,13 +101,22 @@ export function Expansion({ close, done }: BatchProps) {
             />
           )}
           {mode === 'general' && (
-            <Field
-              label="核心产品或主营业务"
-              name="product"
-              defaultValue={first(p.products || p.business || p.industry, 55)}
-              required
-              maxLength={55}
-            />
+            <>
+              <Field
+                label="采购场景模板"
+                name="template"
+                defaultValue={template}
+                options={templateNames}
+                onChange={(v) => setTemplate(v as TemplateKey)}
+              />
+              <Field
+                label="核心产品或主营业务"
+                name="product"
+                defaultValue={first(p.products || p.business || p.industry, 55)}
+                required
+                maxLength={55}
+              />
+            </>
           )}
           <Field label="行业" name="industry" maxLength={45} defaultValue={first(p.industry, 45)} />
           <Field label="岗位" name="role" maxLength={30} placeholder="如招聘经理" />
@@ -134,7 +146,21 @@ export function Expansion({ close, done }: BatchProps) {
             </>
           )}
         </div>
-        <small>{(mode === 'career' ? careerThemes : expansionKinds).join('、')}</small>
+        {mode === 'general' && prompts.length > 0 ? (
+          <div className="box">
+            <b>
+              {templateNames[template]} · {prompts.length} 个采购问题
+            </b>
+            <p>例如，{prompts[0][3]}？</p>
+            <small>
+              优先选取模板问题，余量用通用问题补充。结果按原有评分排序，用主题筛选可区分「
+              {templateNames[template]}
+              」和「通用补充」。打开原问查看建议核实的资料，仍需逐题验证需求。
+            </small>
+          </div>
+        ) : (
+          <small>{(mode === 'career' ? careerThemes : expansionKinds).join('、')}</small>
+        )}
         <div className="row">
           <Button className="link" onClick={() => go('research')}>
             从真实咨询提取问题

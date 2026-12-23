@@ -1,6 +1,7 @@
 import { policies } from './services/rules'
 import { workerReady } from './health'
 import { portfolio } from './services/portfolio'
+import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
@@ -194,6 +195,13 @@ export async function buildApp(live: Store, demo?: Store) {
   app.post(base + '/actions', async (req) => {
     await checkUpload(context(req), req.body)
     return dispatch(context(req), req.body)
+  })
+  app.get(base + '/expenses/:window', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(
+      () => expenses(ctx, (req.params as { window: string }).window, req.query as Record<string, string>),
+      true,
+    )
   })
   app.get(base + '/portfolio/:id', async (req) => {
     const ctx = context(req)
