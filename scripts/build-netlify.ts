@@ -1,3 +1,5 @@
+import { publicReport } from './public-report'
+import { renameSync } from 'node:fs'
 import { build as viteBuild } from 'vite'
 import { build } from 'esbuild'
 import { gzipSync } from 'node:zlib'
@@ -28,9 +30,14 @@ async function makeSeed() {
       for (const name of ['sessions', 'jobs', 'costs', 'attachments', 'shares']) {
         assert.equal(db.count('SELECT COUNT(*) AS n FROM ' + name), 0)
       }
+      const { exportData } = await import('../server/services/reports')
+      const { demoAccounts, access } = await import('../server/auth')
+      const { pid, id } = db.one<{ pid: string; id: string }>('SELECT pid,id FROM rounds WHERE no=2')
+      const d = exportData(access(db, demoAccounts(db).customer, pid), id, {})
+      writeFileSync(file('index.html'), publicReport(d, root))
       const path = join(temp, 'sample.sqlite')
       db.run('VACUUM INTO ?', path)
-      writeFileSync(file('demo-cache.bin'), gzipSync(readFileSync(path), { level: 9 }))
+      writeFileSync(file('assets/demo-cache.bin'), gzipSync(readFileSync(path), { level: 9 }))
     } finally {
       db.close()
     }
@@ -42,13 +49,18 @@ async function makeSeed() {
 
 await viteBuild({
   mode: 'netlify',
+  define: { 'import.meta.env.VITE_RUNTIME_URL': JSON.stringify('/assets/runtime-geo.js') },
   envDir: false,
   publicDir: false,
   build: { outDir: output, emptyOutDir: true, sourcemap: false },
 })
+renameSync(file('index.html'), file('workbench.html'))
+copyFileSync(resolve('netlify-demo/overview.js'), file('overview.js'))
+copyFileSync(resolve('netlify-demo/retire.js'), file('geo-sw.js'))
 for (const name of ['logo.svg', 'GEO_template.csv']) copyFileSync(resolve('public', name), file(name))
-for (const name of ['OFL.txt', 'ReportSC.otf']) copyFileSync(resolve('netlify-demo/res', name), file(name))
-copyFileSync(resolve('node_modules/sql.js/dist/sql-wasm-browser.wasm'), file('engine.wasm'))
+copyFileSync(resolve('netlify-demo/res/OFL.txt'), file('OFL.txt'))
+copyFileSync(resolve('netlify-demo/res/ReportSC.otf'), file('assets/ReportSC.otf'))
+copyFileSync(resolve('node_modules/sql.js/dist/sql-wasm-browser.wasm'), file('assets/engine.wasm'))
 await makeSeed()
 
 const assets: Record<string, string> = {}
@@ -74,7 +86,7 @@ const browserModules: Record<string, string> = {
 }
 const bundled = await build({
   entryPoints: ['netlify-demo/worker.ts'],
-  outfile: file('geo-sw.js'),
+  outfile: file('assets/runtime-geo.js'),
   bundle: true,
   minify: true,
   target: 'es2022',
@@ -134,10 +146,10 @@ const notices = Array.from(packages)
 writeFileSync(file('THIRD-PARTY.txt'), notices.join('\n\n----------------\n\n') + '\n')
 for (const name of ['_headers', '_redirects']) copyFileSync(resolve('netlify-demo', name), file(name))
 const files = { ...assets }
-for (const name of ['geo-sw.js', 'THIRD-PARTY.txt', '_headers', '_redirects'])
+for (const name of ['assets/runtime-geo.js', 'THIRD-PARTY.txt', '_headers', '_redirects'])
   files['/' + name] = digest(readFileSync(file(name)))
 writeFileSync(
   file('runtime-cache.json'),
   JSON.stringify({ version, realm: 'demo', algorithm: 'SHA-256', files }, null, 2) + '\n',
 )
-console.log('Netlify 离线演示版本', version)
+console.log('Netlify 在线演示版本', version)

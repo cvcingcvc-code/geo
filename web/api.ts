@@ -1,9 +1,37 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, type MouseEvent } from 'react'
 import type { Workspace } from '../server/commands'
 import type { Identity } from '../server/app'
 import type { Entry } from '../shared/coverage'
+export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  if (import.meta.env.MODE === 'netlify') return (await import('./portable-start')).request(path, init)
+  return fetch(path, init)
+}
+
+export async function downloadFile(path: string, filename?: string) {
+  const res = await apiFetch(path)
+  if (!res.ok) {
+    const error = await res.json().catch(() => null)
+    throw new Error(error?.message || '下载失败，请稍后再试')
+  }
+  const url = URL.createObjectURL(await res.blob())
+  const el = document.createElement('a')
+  el.href = url
+  el.download =
+    filename || res.headers.get('Content-Disposition')?.match(/filename="([\w.-]+)"/i)?.[1] || 'GEO'
+  el.click()
+  setTimeout(() => URL.revokeObjectURL(url), 5000)
+}
+
+// 服务端使用浏览器原生下载，演示工作台通过页面内的业务接口获取文件。
+export function downloadLink(event: MouseEvent<HTMLAnchorElement>, handle: (error: unknown) => void) {
+  if (import.meta.env.MODE !== 'netlify') return
+  event.preventDefault()
+  const { pathname, search } = event.currentTarget
+  void downloadFile(pathname + search).catch(handle)
+}
+
 export async function request<T>(path: string, data?: unknown): Promise<T> {
-  const res = await fetch('/api' + path, {
+  const res = await apiFetch('/api' + path, {
     method: data === undefined ? 'GET' : 'POST',
     body: data === undefined ? undefined : JSON.stringify(data),
     headers: data === undefined ? {} : { 'Content-Type': 'application/json', 'X-Geo-Request': '1' },

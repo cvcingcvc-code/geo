@@ -1,45 +1,35 @@
 /// <reference lib="webworker" />
 import { respond } from './runtime'
-import { assets, cacheName, download, localAsset, prefix } from './resources'
-declare const self: ServiceWorkerGlobalScope
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(cacheName)
-      await Promise.all(
-        Object.keys(assets).map(async (path) => {
-          await cache.put(path, await download(path))
-        }),
-      )
-      await self.skipWaiting()
-    })(),
-  )
-})
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    (async () => {
-      await self.clients.claim()
-      const prior = (await caches.keys()).filter((name) => name.startsWith(prefix) && name !== cacheName)
-      await Promise.all(prior.map((name) => caches.delete(name)))
-    })(),
-  )
-})
+declare const self: DedicatedWorkerGlobalScope
 
-const pages = new Set(['/', '/demo', '/login', '/demo/', '/login/'])
-self.addEventListener('fetch', (event) => {
-  const req = event.request
-  const url = new URL(req.url)
-  if (url.origin !== self.location.origin) return
-  if (url.pathname.startsWith('/api/')) {
-    event.respondWith(respond(req))
+type Call = {
+  id: number
+  url: string
+  method: string
+  headers: [string, string][]
+  body?: string
+}
+
+// 每个页面拥有独立工作线程，只处理页面显式发送的业务请求。
+self.onmessage = async ({ data }: MessageEvent<Call | 'geo:tick'>) => {
+  if (data === 'geo:tick') {
+    await respond()
     return
   }
-  if (req.method !== 'GET') return
-  const path = pages.has(url.pathname) ? '/index.html' : url.pathname
-  if (Object.hasOwn(assets, path)) event.respondWith(localAsset(path))
-})
-self.addEventListener('message', (event) => {
-  if (event.data === 'geo:tick' && event.origin === self.location.origin)
-    event.waitUntil(respond().then(() => {}))
-})
+  const { id, url, method, headers, body } = data
+  let response: Response
+  try {
+    const target = new URL(url)
+    if (target.origin !== self.location.origin || !target.pathname.startsWith('/api/')) {
+      throw new Error('无效路径')
+    }
+    response = await respond(new Request(target, { method, headers, body }))
+  } catch {
+    response = Response.json({ message: '演示请求无法处理，请重试。' }, { status: 400 })
+  }
+  const buffer = await response.arrayBuffer()
+  self.postMessage({ id, status: response.status, headers: Array.from(response.headers), body: buffer }, [
+    buffer,
+  ])
+}

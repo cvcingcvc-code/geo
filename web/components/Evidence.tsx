@@ -5,7 +5,7 @@ import { errors, readable } from '../../shared/monitor'
 import { list } from '../../shared/project'
 import type { MatrixRow } from '../../server/services/rounds'
 import type { Detail } from '../../server/services/evidence'
-import { fmt, request, errorText, localInput, timeOf, useApp } from '../api'
+import { fmt, request, downloadLink, errorText, localInput, timeOf, useApp } from '../api'
 import { Alert, Button, CheckBox, Copy, Field, Form, KV, Modal, Tag, Empty } from './UI'
 import { Verdict, PlatformName, ResultTag, Delta } from './Measurement'
 export function Links({ values }: { values: string[] }) {
@@ -125,7 +125,7 @@ export function Evidence({
   platform: Platform
   close: () => void
 }) {
-  const { state, route, ops, canReview, client, act, go, session } = useApp()
+  const { state, route, ops, canReview, client, act, go, session, handle } = useApp()
   const [p, choose] = useState(platform),
     [d, set] = useState<Detail>(),
     [error, fail] = useState(''),
@@ -244,7 +244,7 @@ export function Evidence({
                 </>
               )}
               {t.attachment && (
-                <a href={t.attachment}>
+                <a href={t.attachment} onClick={(e) => downloadLink(e, handle)}>
                   <Paperclip size={15} /> 下载附件（授权 5 分钟）
                 </a>
               )}

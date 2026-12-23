@@ -33,7 +33,7 @@ import {
   type Change,
 } from '../../shared/coverage'
 import { activeFilter, emptyFilter, type Filter } from '../../shared/filter'
-import { fmt, useApp } from '../api'
+import { fmt, useApp, downloadFile } from '../api'
 import { Alert, Button, Choice, Modal, Tag } from './UI'
 
 export function RoundChooser() {
@@ -162,14 +162,10 @@ export function ExportPanel({
     fail('')
     wait(format)
     try {
-      const res = await fetch(`/api/projects/${route.pid}/export/${r!.id}/${format}?${query}`)
-      if (!res.ok) throw new Error((await res.json()).message)
-      const url = URL.createObjectURL(await res.blob())
-      const el = document.createElement('a')
-      el.href = url
-      el.download = 'GEO-第' + r!.no + '轮-' + (filtered ? '筛选' : '全量') + '.' + format
-      el.click()
-      setTimeout(() => URL.revokeObjectURL(url), 5000)
+      await downloadFile(
+        `/api/projects/${route.pid}/export/${r!.id}/${format}?${query}`,
+        'GEO-第' + r!.no + '轮-' + (filtered ? '筛选' : '全量') + '.' + format,
+      )
     } catch (e) {
       fail(e instanceof Error ? e.message : '下载失败')
     } finally {

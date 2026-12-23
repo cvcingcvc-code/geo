@@ -36,7 +36,8 @@ import {
 import { roles, type Role } from '../shared/project'
 import type { Identity } from '../server/app'
 import type { Workspace } from '../server/commands'
-import type { Entry } from '../shared/coverage'
+import { compare, summarize, type Entry } from '../shared/coverage'
+import { sample } from '../server/fixtures'
 import { Context, request, errorText, newRequestId, type AppData, type Route } from './api'
 import { Brand, Alert, Button, Field, Form, Modal, Tag } from './components/UI'
 import { Company, Welcome, ProjectForm } from './pages/Company'
@@ -82,7 +83,9 @@ function Login({ demo, onLogin }: { demo: boolean; onLogin: (role?: Role, v?: un
         <Brand />
         <h1>{portable ? '选择演示身份' : '登录工作台'}</h1>
         <p className="muted">
-          {portable ? '练习进度保存在当前浏览器，支持离线使用。' : '欢迎使用基连互动 GEO 智能检索优化平台'}
+          {portable
+            ? '进度仅保存在当前浏览器，请勿输入真实资料。'
+            : '欢迎使用基连互动 GEO 智能检索优化平台'}
         </p>
         {!portable && (
           <Form
@@ -153,17 +156,18 @@ function App() {
   async function read(initial = false) {
     const current = ++generation.current
     const next = await request<Identity>('/session')
+    const atLogin = location.pathname === '/login' || (portable && location.pathname === '/login/')
     if (
       !next.user &&
       initial &&
       next.demoEnabled &&
-      location.pathname !== '/login' &&
+      !atLogin &&
       (!location.hash.includes('share-') || location.hash.includes('entry=demo'))
     ) {
       await request('/demo', { role: 'admin' })
       return read()
     }
-    if (initial && location.pathname === '/login' && next.demo) {
+    if (initial && atLogin && next.demo) {
       next.user = null
       next.projects = []
     }
@@ -216,6 +220,7 @@ function App() {
     update(undefined)
     await read()
   }
+  if (portable && (!session || !route)) return <DemoStatus failed={!!error} />
   if (error)
     return (
       <main className="center stack">
@@ -379,7 +384,7 @@ function App() {
               {popup === 'account' && (
                 <div className="dropdown right">
                   <small>
-                    {portable ? '本机独立演示' : session.user.username} · {roles[role]}
+                    {portable ? '演示工作台' : session.user.username} · {roles[role]}
                   </small>
                   {session.demo &&
                     (Object.keys(roles) as Role[]).map((r) => (
@@ -414,7 +419,10 @@ function App() {
           <main className="workspace stack">
             {portable && (
               <div className="portable-tip">
-                <span>演示仅保存在本浏览器，请勿填入真实资料。</span>
+                <a href="/" style={{ flexShrink: 0 }}>
+                  返回概览
+                </a>
+                <span>进度仅存于此浏览器，请勿填入真实资料。</span>
                 <button onClick={() => show('portable')}>使用说明</button>
               </div>
             )}
@@ -467,15 +475,15 @@ function App() {
           </Modal>
         )}
         {portable && popup === 'portable' && (
-          <Modal title="离线演示空间" close={close}>
+          <Modal title="演示工作台" close={close}>
             <p>
               这里预装了两轮模拟结果和一个练习项目。右上角可切换客户、运营、审核人和管理员。所有企业、价格、引用和问答仅供练习。
             </p>
             <p>
-              首次加载后，程序、中文报告字体与模拟样例可离线使用。操作记录保存在当前浏览器中。清除网站数据或关闭无痕窗口会丢失练习进度，重要的演示记录请先导出。
+              公开概览可直接通过网址查看。操作记录保存在当前浏览器中。清除网站数据或关闭无痕窗口会丢失练习进度，重要的演示记录请先导出。
             </p>
             <p>
-              页面打开时执行本地任务，关闭后到期的任务下次打开再处理。本地分享链接只在同一浏览器中有效。正式登录、付费调用和对外发文均已关闭。
+              页面打开时执行本地任务，关闭后到期的任务下次打开再处理。工作台生成的练习分享链接只在同一浏览器中有效。正式登录、付费调用和对外发文均已关闭。
             </p>
             <Button className="primary" onClick={close}>
               知道了
@@ -522,24 +530,54 @@ function App() {
     </Context.Provider>
   )
 }
+function DemoStatus({ failed = false }: { failed?: boolean }) {
+  const base = sample(true)
+  const rows = sample(false).map((cells, i) => ({ cells, change: compare(cells, base[i]) }))
+  const totals = summarize(rows, rows.length)
+  return (
+    <main className="center">
+      <section data-geo-preview className="login-content stack">
+        <Brand />
+        <div>
+          <h2>青岚数字科技 · 检索概览</h2>
+          <span className="muted">模拟数据，非平台实测</span>
+        </div>
+        <div className="box stack">
+          <div>
+            已搜到 <strong className="accent">{totals.FOUND}</strong> 条
+          </div>
+          <div>
+            四平台均未搜到 <strong>{totals.NOT_FOUND}</strong> 条
+          </div>
+          <div>
+            待核实 <strong>{totals.PENDING}</strong> 条
+          </div>
+        </div>
+        {failed ? (
+          <Alert kind="bad">工作台暂时无法加载，仍可返回概览查看全部结果。</Alert>
+        ) : (
+          <p role="status">正在打开演示工作台…</p>
+        )}
+        <div className="actions">
+          <a className="btn primary" href="/">
+            返回概览
+          </a>
+          {failed && <Button onClick={() => location.reload()}>重新加载</Button>}
+        </div>
+      </section>
+    </main>
+  )
+}
 const root = createRoot(document.getElementById('root')!)
 if (portable) {
-  root.render(
-    <main className="center stack">
-      <Brand />
-      <p role="status">正在准备离线演示和两轮检索样例…</p>
-    </main>,
-  )
+  root.render(<DemoStatus />)
+  const timer = window.setTimeout(() => root.render(<DemoStatus failed />), 15000)
   import('./portable-start')
-    .then((m) => m.start())
-    .then(() => root.render(<App />))
-    .catch((e) => {
-      root.render(
-        <main className="center stack">
-          <Brand />
-          <Alert kind="bad">{errorText(e)}</Alert>
-          <Button onClick={() => location.reload()}>重新加载</Button>
-        </main>,
-      )
+    .then(async (m) => {
+      await m.start()
+      Object.assign(window, { geoDemoRequest: m.request })
+      root.render(<App />)
     })
+    .catch(() => root.render(<DemoStatus failed />))
+    .finally(() => clearTimeout(timer))
 } else root.render(<App />)

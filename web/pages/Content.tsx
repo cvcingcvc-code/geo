@@ -4,7 +4,7 @@ import { ArrowRight, Download, FilePenLine, History, PenLine, Plus } from 'lucid
 import { canWrite, formats } from '../../shared/content'
 import type { Workspace } from '../../server/commands'
 import { entries } from '../../shared/coverage'
-import { useApp, fmt, localInput, timeOf } from '../api'
+import { useApp, fmt, downloadLink, localInput, timeOf } from '../api'
 import {
   Alert,
   Button,
@@ -120,6 +120,7 @@ function Generate({
 function Editor({ article: a, close }: { article: Article; close: () => void }) {
   const {
     state: { project, facts, releases, decisions },
+    handle,
     session,
     act,
     ops,
@@ -247,7 +248,12 @@ function Editor({ article: a, close }: { article: Article; close: () => void }) 
             ))}
           {v.approved && (
             <>
-              <a className="btn" href={`/api/projects/${project.id}/article/${v.id}`} download>
+              <a
+                className="btn"
+                href={`/api/projects/${project.id}/article/${v.id}`}
+                download
+                onClick={(e) => downloadLink(e, handle)}
+              >
                 <Download />
                 导出已审文稿
               </a>

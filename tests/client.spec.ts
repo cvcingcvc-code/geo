@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'csv-parse/sync'
-import { btn, openPage, switchTo, fits } from './browser'
+import { btn, gotoWorkspace, openPage, switchTo, fits } from './browser'
 test('客户抽查、核查原文、提交异议、导出 68 条与重置', async ({ page: p }, info) => {
-  await p.goto('/')
+  await gotoWorkspace(p)
   await switchTo(p, '客户')
   await expect(p.locator('.donut b')).toHaveText('68')
   await fits(p)

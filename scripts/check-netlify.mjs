@@ -26,51 +26,66 @@ function validate(files) {
   assert.equal(manifest.realm, 'demo')
   assert.equal(manifest.algorithm, 'SHA-256')
   assert.match(manifest.version, /^[a-f0-9]{20}$/)
+  const resources = ['assets/ReportSC.otf', 'assets/engine.wasm', 'assets/demo-cache.bin']
+  const names = Object.keys(files).filter((name) => name !== 'runtime-cache.json')
+  assert.deepEqual(names.map((n) => '/' + n).sort(), Object.keys(manifest.files).sort())
+  const runtime = names.filter((name) => /^assets\/runtime-[\w-]+\.js$/.test(name))
+  assert.equal(runtime.length, 1, '需要唯一的演示工作线程脚本')
   const required = [
     'index.html',
+    'overview.js',
+    'workbench.html',
     '_headers',
     '_redirects',
-    'ReportSC.otf',
     'OFL.txt',
     'THIRD-PARTY.txt',
-    'engine.wasm',
     'geo-sw.js',
     'logo.svg',
     'GEO_template.csv',
-    'demo-cache.bin',
+    ...resources,
+    ...runtime,
   ]
   for (const name of required) assert(files[name]?.byteLength > 0, '缺少资源 ' + name)
-  const names = Object.keys(files).filter((name) => name !== 'runtime-cache.json')
-  assert.deepEqual(names.map((n) => '/' + n).sort(), Object.keys(manifest.files).sort())
-  const worker = asText('geo-sw.js')
-  assert(worker.includes(manifest.version))
+  const worker = asText(runtime[0])
   for (const name of names) {
     assert(
-      required.includes(name) || /^assets\/(?:index|portable-start)-[\w-]+\.(?:css|js)$/.test(name),
+      required.includes(name) ||
+        /^assets\/(?:index-[\w-]+\.(?:css|js)|portable-start-[\w-]+\.js)$/.test(name),
       '禁止发布 ' + name,
     )
     const hash = digest(files[name])
     assert.equal(hash, manifest.files['/' + name], name + ' 摘要不一致')
-    if (!['_headers', '_redirects', 'geo-sw.js', 'THIRD-PARTY.txt'].includes(name))
-      assert(worker.includes(hash), name + ' 未纳入离线校验')
+    if (resources.includes(name)) assert(worker.includes(hash), name + ' 未纳入工作线程校验')
     if (name.endsWith('.js') || name.endsWith('.html'))
       assert.doesNotMatch(
         asText(name),
         /-----BEGIN [^-\n]*PRIVATE KEY-----|https?:\/\/(?:api\.deepseek\.com|dashscope\.aliyuncs\.com|ark\.cn-beijing\.volces\.com|api\.netlify\.com)\//,
       )
   }
-  assert.match(asText('index.html'), /src="\/assets\/index-[\w-]+\.js"/)
+  const overview = asText('index.html')
+  assert.match(overview, /data-geo-preview/)
+  assert.match(overview, /src=["']\/overview\.js["']/)
+  assert.doesNotMatch(overview, /src=["']\/assets\/index-[\w-]+\.js["']/)
+  const workbench = asText('workbench.html')
+  for (const ext of ['js', 'css']) {
+    const entry = names.find((name) => name.startsWith('assets/index-') && name.endsWith('.' + ext))
+    assert(entry && workbench.includes('/' + entry), '工作台未引用构建资源 ' + ext)
+  }
+  assert.match(asText('geo-sw.js'), /\.unregister\(/)
+  assert.doesNotMatch(asText('geo-sw.js'), /addEventListener\(\s*['"]fetch['"]/)
   assert.match(asText('_headers'), /connect-src 'self'/)
   assert.match(asText('_headers'), /frame-ancestors 'none'/)
-  assert.match(asText('_redirects'), /\/demo \/index.html 200/)
-  assert.match(asText('_redirects'), /\/login \/index.html 200/)
-  assert(WebAssembly.validate(files['engine.wasm']))
+  const redirects = asText('_redirects')
+  assert.match(redirects, /^\/preview\/?\s+\/index\.html\s+200!?\s*$/m)
+  for (const route of ['demo', 'login'])
+    assert.match(redirects, new RegExp('^/' + route + '/?\\s+/workbench\\.html\\s+200!?\\s*$', 'm'))
+  assert(WebAssembly.validate(files['assets/engine.wasm']))
   return manifest.version
 }
 
 async function checkDatabase(files) {
-  const SQL = await initSqlJs({ wasmBinary: files['engine.wasm'] })
-  const db = new SQL.Database(gunzipSync(files['demo-cache.bin']))
+  const SQL = await initSqlJs({ wasmBinary: files['assets/engine.wasm'] })
+  const db = new SQL.Database(gunzipSync(files['assets/demo-cache.bin']))
   const rows = (sql) => db.exec(sql)[0]?.values ?? []
   const count = (table, condition = '1') =>
     rows('SELECT count(*) FROM ' + table + ' WHERE ' + condition)[0][0]

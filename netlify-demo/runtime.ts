@@ -27,10 +27,13 @@ async function database() {
   if (store && generation === current) return store
   store?.close()
   store = undefined
-  sql ??= await initSqlJs({ wasmBinary: await asset('/engine.wasm') })
   const saved = await get<Uint8Array>('db', shelf)
   ensure(!current || saved, '没有找到已保存的演示库，请检查浏览器存储权限')
-  const bytes = saved ?? gunzipSync(new Uint8Array(await asset('/demo-cache.bin')))
+  const [engine, bytes] = await Promise.all([
+    sql ?? asset('/engine.wasm').then((wasmBinary) => initSqlJs({ wasmBinary })),
+    saved ?? asset('/demo-cache.bin').then((bytes) => gunzipSync(new Uint8Array(bytes))),
+  ])
+  sql = engine
   store = new Store(new sql.Database(bytes))
   generation = current
   return store
@@ -212,7 +215,7 @@ export function respond(req?: Request): Promise<Response> {
       if (err instanceof Error && err.message.includes('UNIQUE constraint'))
         return json({ message: '记录已存在，请刷新后查看' }, 409)
       console.error('本地演示请求失败', err instanceof Error ? err.name : '未知')
-      return json({ message: '演示工作区无法读取或保存。请检查浏览器存储与缓存权限后重试。' }, 500)
+      return json({ message: '演示工作区无法读取或保存。请检查浏览器存储权限后重试。' }, 500)
     })
   queue = task
   return task

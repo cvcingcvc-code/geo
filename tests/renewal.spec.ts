@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { btn, openPage, createOrg, switchTo, fits } from './browser'
+import { browserRequest, btn, openPage, createOrg, switchTo, fits } from './browser'
 import type { Workspace } from '../server/commands'
 import { demand, q11 } from './helpers'
 
@@ -9,20 +9,19 @@ test('浏览器逐题变更、客户签认和撤销分享均保留原封存报�
   const pid = new URLSearchParams(new URL(p.url()).hash.slice(1)).get('pid')!
   const path = '/api/projects/' + pid
   const call = async (action: string, data: unknown) => {
-    return p.evaluate(
-      async ({ path, body }) => {
-        const res = await fetch(path + '/actions', {
-          method: 'POST',
-          headers: { 'x-geo-request': '1', 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-        if (!res.ok) throw new Error(await res.text())
-        return ((await res.json()) as { id: string }).id
-      },
-      { path, body: { action, request: randomUUID(), data } },
-    )
+    const res = await browserRequest(p, path + '/actions', {
+      method: 'POST',
+      headers: { 'x-geo-request': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ action, request: randomUUID(), data }),
+    })
+    if (!res.ok) throw new Error(res.text)
+    return (JSON.parse(res.text) as { id: string }).id
   }
-  const view = async () => p.evaluate(async (url) => (await fetch(url)).json(), path) as Promise<Workspace>
+  const view = async () => {
+    const res = await browserRequest(p, path)
+    if (!res.ok) throw new Error(res.text)
+    return JSON.parse(res.text) as Workspace
+  }
   await switchTo(p, '运营')
   for (const q of [q11, { qid: 'N012', text: '如何核实交付记录的授权？', topic: '交付' }]) {
     await call('添加候选', q)

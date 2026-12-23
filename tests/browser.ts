@@ -1,12 +1,32 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 export const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+const netlifyDemo = () => new URL(test.info().project.use.baseURL!).port === '37962'
+export const gotoWorkspace = (p: Page) => p.goto(netlifyDemo() ? '/demo' : '/')
+
+// 服务端使用浏览器的真实会话。Netlify 工作台通过页面的同一个请求入口访问演示数据。
+export async function browserRequest(
+  page: Page,
+  path: string,
+  init?: { method: string; headers?: Record<string, string>; body: string },
+) {
+  return page.evaluate(
+    async ({ path, init, demo }) => {
+      const local = window as Window & {
+        geoDemoRequest: (path: string, init?: RequestInit) => Promise<Response>
+      }
+      const response = await (demo ? local.geoDemoRequest(path, init) : fetch(path, init))
+      return { status: response.status, ok: response.ok, text: await response.text() }
+    },
+    { path, init, demo: netlifyDemo() },
+  )
+}
 export async function openPage(p: Page, name: string) {
   if (p.viewportSize()!.width <= 900) await btn(p, '打开导航').click()
   await p.locator('nav').getByText(name, { exact: true }).click()
   await expect(p.locator('nav .selected')).toHaveText(name)
 }
 export async function createOrg(p: Page, name: string, target = '150') {
-  await p.goto('/')
+  await gotoWorkspace(p)
   await p.locator('button.switcher').click()
   await p.locator('.dropdown').getByText('新建企业').click()
   const d = p.getByRole('dialog')
