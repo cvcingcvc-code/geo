@@ -90,15 +90,26 @@ test('临时正式库密码登录，受限响应不会写入浏览器持久存�
     await page.locator('[name=current]').fill(password)
     await page.locator('[name=password]').fill(nextPassword)
     await page.locator('[name=again]').fill(nextPassword)
-    await btn(page, '更新并重新登录').click()
-    await expect(btn(page, '登录')).toBeVisible()
+    // 修改密码涉及密码校验与重新散列。先核实服务端成功并完成跳转，再单独验证登录页。
+    const returnToLogin = async (name: string, endpoint: string) => {
+      const [response] = await Promise.all([
+        page.waitForResponse((r) => r.url() === origin + endpoint && r.request().method() === 'POST'),
+        page.waitForURL(origin + '/login'),
+        btn(page, name).click(),
+      ])
+      expect(response.status()).toBe(200)
+      await expect(btn(page, '登录')).toBeVisible()
+      const fresh = await page.request.get(origin + '/api/session')
+      expect(fresh.status()).toBe(200)
+      expect((await fresh.json()).user).toBeNull()
+    }
+    await returnToLogin('更新并重新登录', '/api/account/password')
     await page.getByPlaceholder('请输入登录账号').fill(admin.username)
     await page.getByPlaceholder('请输入密码').fill(nextPassword)
     await btn(page, '登录').click()
     await expect(page.locator('.matrix')).toBeVisible()
     await btn(page, '账号与角色').click()
-    await btn(page, '退出登录').click()
-    await expect(btn(page, '登录')).toBeVisible()
+    await returnToLogin('退出登录', '/api/logout')
     await fits(page)
   } finally {
     await api.close()

@@ -14,11 +14,13 @@
 
 执行 `npm run demo:career -- demo-output/career` 可用独立内存库生成博百家职场问题、去重分析、重点清单、选题、排期和探索采样计划。按模拟业务规划，不使用正式账号或真实客户资料。
 
+执行 `npm run demo:showcase -- demo-output/showcase` 可从独立合成库导出带有发文、复测及引用记录的澄禾工坊演练包。候选阶段可调整排期和负责人，具备正式封存轮次、独立签认、有效事实与相同渠道决策后，在「批量生产」中点「转入执行批次」。不会自动发布或产生付费任务。
+
 ## Netlify 站点与运行缓存
 
 [Netlify 交付说明](docs/NETLIFY.md) · [已打包站点](delivery/GEO-Netlify.zip) · [SHA-256](delivery/GEO-Netlify.zip.sha256)
 
-访客打开[检索概览](https://amazing-fox-a03706.netlify.app/)即可查看、筛选和打印 150 条模拟结果，无需登录。点击问题可对比四个平台的模拟回答、复制本题链接，也可[下载完整 PDF](https://amazing-fox-a03706.netlify.app/GEO-report.pdf)。[在线工作台](https://amazing-fox-a03706.netlify.app/demo/) 可直接打开查看图表和证据，编辑功能在后台加载，练习记录保存在当前浏览器，不接收正式账号和真实资料。下文为可独立部署的服务端版本。
+以下为发布包功能。原站是否已发布最新提交请查看[阶段验收](DELIVERY_REPORT.md)。站点发布后，访客打开[检索概览](https://amazing-fox-a03706.netlify.app/)即可查看、筛选和打印 150 条模拟结果，无需登录。点击问题可对比四个平台的模拟回答、复制本题链接，也可[下载完整 PDF](https://amazing-fox-a03706.netlify.app/GEO-report.pdf)。[在线工作台](https://amazing-fox-a03706.netlify.app/demo/) 可直接打开查看图表和证据，编辑功能在后台加载，练习记录保存在当前浏览器，不接收正式账号和真实资料。下文为可独立部署的服务端版本。
 
 ## 先跑演示
 
@@ -45,7 +47,7 @@ Linux 或 macOS 可用 `sh start.sh` 一次执行安装、迁移、构建和启�
 - **青岚数字科技** 提供 S001 至 S150 两轮模拟结果。第 2 轮有效采样 580/600，68 条已搜到、62 条四平台均未搜到、20 条待核实。130 条可比，新增 10、丢失 2，净增 8。每项数字可追溯至矩阵。
 - **云溪咨询 · 练习项目** 留有待验证的 Q011 和不计数的同义问法。跟随[逐步演练](docs/USER_GUIDE.md)操作。演示库在同一安装内共享，请只录入合成资料。
 - `npm run demo` 可重复初始化演示数据。已有演示项目时保留现有内容。`npm run demo:export` 在独立内存库生成模拟 CSV、PDF 和 ZIP，输出到 `demo-output` 的新子目录。
-- `npm run delivery:check -- /path/report.zip` 离线核验交付包内 5 个文件的摘要、矩阵和证据编号，并逐题重算三态。只检查本系统生成的可信交付包，工具不验证第三方来源真实性。
+- `npm run delivery:check -- /path/report.zip` 本机复核完整交付的 13 份文件（11 份 CSV、工作簿和 PDF），核对摘要并根据四平台逐题复算覆盖、增减及累计值。也兼容含 5 份文件的单轮证据包。只检查本系统生成的可信交付包，工具不验证第三方来源真实性。
 - 中文 PDF 需要服务器有中文字体。Linux 推荐 `fonts-noto-cjk`，Windows 默认查找微软雅黑，macOS 查找苹方。也可在服务端指定 `PDF_FONT` 路径与字体集合中的 `PDF_FONT_FACE`。找不到字体时，可在浏览器打印或导出 CSV。
 
 ## 初始化正式管理账号
