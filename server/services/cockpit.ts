@@ -5,6 +5,7 @@ import { type Platform, compare, platforms, summarize } from '../../shared/cover
 import { byPlatform, type Policy, type Proof, readable, type Round } from '../../shared/monitor'
 import { readRows, roundList, type Reading } from './rounds'
 import { intersect, policies } from './rules'
+import { releasesBefore } from './release-state'
 
 type ReadingRow = ReturnType<typeof readRows>[number]
 type Selected = { row: ReadingRow; platform: Platform }
@@ -65,12 +66,13 @@ export function forEachPermitted(
     }
   }
 }
-function signalsFor(ctx: Ctx, r: Round, mode: Reading, rows: ReadingRow[]) {
+function signalsFor(ctx: Ctx, r: Round, mode: Reading, rows: ReadingRow[], releaseCutoff: number) {
   const { db, pid } = ctx
   const releases = new Map<string, number>()
+  const snapshot = releasesBefore(pid, releaseCutoff)
   for (const l of db.all<{ url: string; published: number }>(
-    'SELECT url,min(published) AS published FROM releases WHERE pid=? AND verified IS NOT NULL GROUP BY url',
-    pid,
+    `SELECT url,min(published) AS published FROM (${snapshot.sql}) WHERE result='通过' GROUP BY url`,
+    ...snapshot.params,
   ))
     releases.set(l.url, l.published)
   const items: Signal[] = []
@@ -127,7 +129,7 @@ function point(r: Round, rows: ReadingRow[], previous?: History) {
   return { id: r.id, no: r.no, created: r.created, sealed: r.sealed, label: r.label, summary }
 }
 
-export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal') {
+export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal', releaseCutoff = Date.now() + 1) {
   const { db, pid } = ctx
   const all = roundList(ctx)
   const r = all.find((x) => x.id === rid)
@@ -213,7 +215,7 @@ export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal') {
     trend,
     rows,
     sampling: [...byDay].map(([date, valid]) => ({ date, valid })).sort((a, b) => a.date - b.date),
-    signals: signalsFor(ctx, r, mode, raw),
+    signals: signalsFor(ctx, r, mode, raw, releaseCutoff),
     nextDetection: next.due,
   }
 }

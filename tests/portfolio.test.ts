@@ -4,7 +4,11 @@ import assert from 'node:assert/strict'
 import { Store, day } from '../server/db'
 import { access, insertUser } from '../server/auth'
 import { createProject } from '../server/services/enterprise'
-import { portfolio } from '../server/services/portfolio'
+import { seedDemo } from '../server/demo'
+import { demoAccounts } from '../server/auth'
+import { parse } from 'csv-parse/sync'
+import { flags } from '../shared/portfolio'
+import { portfolio, exportPortfolio } from '../server/services/portfolio'
 import { localJob, settle } from '../server/agents/queue'
 import { beijingDay } from '../shared/cockpit'
 import { addQuestion, transition } from '../server/services/questions'
@@ -43,7 +47,25 @@ test('多客户运营视图仅返回当前获授权运营的项目，拒绝失�
     assert.throws(() => portfolio(access(db, staff, reviewer), 'app'))
     assert.throws(() => portfolio(ctx, 'demo'))
     assert.throws(() => portfolio(ctx, 'whatever'))
+    const req = { filter: 'all', term: '', ids: [first, second] }
+    assert.throws(() => exportPortfolio(ctx, 'app', { ...req, ids: [first, hidden] }))
+    assert.throws(() => exportPortfolio(ctx, 'app', { ...req, ids: [first, first] }))
+    assert.throws(() => exportPortfolio(ctx, 'app', { ...req, filter: 'loss' }))
+    assert.throws(() => exportPortfolio(access(db, staff, client), 'app', req))
+    assert.equal(db.count("SELECT count(*) n FROM audit WHERE action='导出运营跟进清单'"), 0)
+    db.run('UPDATE projects SET name=? WHERE id=?', '＝可运营,"样本"', first)
+    const sheet = exportPortfolio(ctx, 'app', req)
+    assert.equal(sheet.count, 2)
+    const list = parse(sheet.csv, { columns: true, bom: true }) as Record<string, string>[]
+    assert.equal(list[0]['企业'], '\'＝可运营,"样本"')
+    assert.equal(list[0]['已覆盖'], '')
+    assert.equal(list[1]['累计净新增'], '')
+    assert(!sheet.csv.includes('不可输出'))
+    assert(!sheet.csv.includes('仅客户'))
+    assert.equal(db.count("SELECT count(*) n FROM audit WHERE action='导出运营跟进清单'"), 2)
+    assert.equal(exportPortfolio(ctx, 'app', { ...req, ids: [second], term: '辅助' }).count, 1)
     db.run('DELETE FROM members WHERE pid=?', second)
+    assert.throws(() => exportPortfolio(ctx, 'app', req), /范围或权限已变化/)
     assert.equal(portfolio(ctx, 'web').items.length, 1)
     db.run("UPDATE members SET role='customer' WHERE pid=?", first)
     assert.throws(() => portfolio(ctx, 'web'))
@@ -238,6 +260,59 @@ test('同一企业的 App 与网页入口隔离，撤销展示权限后总览立
     assert.equal(hidden.coverage?.PENDING, 1)
     assert.equal(hidden.coverage?.FOUND, 0)
     assert.equal(hidden.coverage?.valid, 0)
+  } finally {
+    db.close()
+  }
+})
+
+test('多客户交付提醒以北京时间八点为界，失败与逾期可重合，跨日不冲抵今日就绪数', (t) => {
+  const db = new Store('demo', ':memory:')
+  try {
+    seedDemo(db)
+    const { pid, id } = db.one<{ pid: string; id: string }>('SELECT pid,id FROM rounds WHERE no=2')
+    const operator = access(db, demoAccounts(db).admin, pid)
+    const today = beijingDay(Date.now())
+    const deadline = today + 8 * 3600_000
+    t.mock.timers.enable({ apis: ['Date'], now: deadline - 1 })
+    const current = () => portfolio(operator, 'demo').items.find((x) => x.id === pid)!
+    const add = (run: string, cutoff: number, status: string, period: string) =>
+      db.run(
+        `INSERT INTO delivery_runs(id,pid,rid,entry,period,cutoff,due,created,updated,status,owner,summary) VALUES(?,?,?,'demo',?,?,?,?,?,?,?,'{}')`,
+        run,
+        pid,
+        id,
+        period,
+        cutoff,
+        cutoff + 450 * 60000,
+        deadline - 3600000,
+        deadline - 3600000,
+        status,
+        operator.user.id,
+      )
+    assert.deepEqual(
+      { ...current().delivery },
+      { total: 0, ready: 0, failed: 0, reissue: 0, late: 0, earliest: null },
+    )
+    add('r1', today, 'building', 'day')
+    add('r2', today, 'ready', 'week')
+    add('r3', today - day, 'ready', 'day')
+    assert(!flags(current()).includes('delivery'))
+    t.mock.timers.tick(1)
+    assert(flags(current()).includes('delivery'))
+    add('r4', today - 2 * day, 'failed', 'day')
+    assert.deepEqual(
+      { ...current().delivery },
+      { total: 2, ready: 1, failed: 1, reissue: 0, late: 2, earliest: today - 2 * day },
+    )
+    const { csv } = exportPortfolio(operator, 'demo', { ids: [pid], filter: 'delivery', term: '' })
+    const [item] = parse(csv, { columns: true, bom: true }) as Record<string, string>[]
+    assert.equal(item['已覆盖'], '68')
+    assert.equal(item['首次准备逾期'], '2')
+    assert.equal(item['累计净新增'], '8')
+    assert.match(item['建议行动'], /^交付中心/)
+    db.run("UPDATE delivery_runs SET digest='old' WHERE id='r4'")
+    assert.equal(current().delivery.late, 1)
+    assert.equal(current().delivery.reissue, 1)
   } finally {
     db.close()
   }

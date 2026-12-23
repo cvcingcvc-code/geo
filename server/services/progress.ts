@@ -29,12 +29,22 @@ export function samplingProgress(ctx: Ctx, state: Pick<ReturnType<typeof dashboa
       ctx.role === 'admin'
         ? db.get<{ note: string }>("SELECT note FROM worker_health WHERE name='delivery-warning'")?.note
         : ''
-    const missed = db.count(
-      "SELECT count(*) n FROM delivery_runs WHERE pid=? AND status<>'ready' AND cutoff+28800000<=?",
-      pid,
+    // 曾通过验收的包在授权收紧后需要重建，不能追记为首交逾期。
+    const { missed, rebuild } = db.one<{ missed: number; rebuild: number }>(
+      `SELECT count(*) FILTER (WHERE digest IS NULL AND cutoff+28800000<=?) missed,
+        count(*) FILTER (WHERE digest IS NOT NULL AND status='failed') rebuild
+       FROM delivery_runs WHERE pid=? AND status<>'ready' AND (? IS NULL OR entry=?)`,
       now,
+      pid,
+      r?.entry ?? null,
+      r?.entry ?? null,
     )
-    worker.note = [worker.note, alerts, missed ? missed + ' 项交付已过 08:00 仍未就绪' : '']
+    worker.note = [
+      worker.note,
+      alerts,
+      missed ? missed + ' 项交付已过 08:00 仍未就绪' : '',
+      rebuild ? rebuild + ' 项交付需重建' : '',
+    ]
       .filter(Boolean)
       .join(' · ')
   }

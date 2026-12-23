@@ -5,7 +5,7 @@ import { actionLabels, questionRank, questionSheet, type Batch } from '../../sha
 import { questionStates } from '../../shared/questions'
 import { fmt, useApp } from '../api'
 import { Action, Button, Card, Choice, Empty, Modal, Tag, Title } from '../components/UI'
-import { Status } from './Questions'
+import { QuestionDrawer, Status } from './Questions'
 import { BulkOperation, Expansion, Exports, ImportSheet } from './WordbankForms'
 import { CareerReport, MetricStrip, Pager } from './WordbankStats'
 import './wordbank.css'
@@ -42,6 +42,8 @@ export function Wordbank() {
     [kind, categorize] = useState('')
   const [sort, order] = useState('priority')
   const [selection, choose] = useState(new Set<string>())
+  const [reviewId, inspect] = useState('')
+  const reviewing = reviewId && all.find((q) => q.qid === reviewId)
   const [entering, pending] = useState(false)
   const requested = useRef(false)
   const career = !!bank.rid
@@ -415,8 +417,22 @@ export function Wordbank() {
       {op === 'consultation' && <WordbankReview {...form} />}
       {op === 'expand' && <Expansion {...form} />}
       {op === 'import' && <ImportSheet {...form} />}
-      {(op === 'edit' || op === 'approve' || op === 'explore') && (
-        <BulkOperation {...form} op={op} chosen={picked} />
+      {reviewing ? (
+        <QuestionDrawer
+          key={reviewing.qid}
+          q={reviewing}
+          jump={inspect}
+          close={() => {
+            inspect('')
+            const pending = picked.filter((q) => q.status === 'pending' && q.demand)
+            choose(new Set(pending.map((q) => q.qid)))
+            if (!pending.length) form.close()
+          }}
+        />
+      ) : (
+        (op === 'edit' || op === 'approve' || op === 'explore') && (
+          <BulkOperation {...form} op={op} chosen={picked} inspect={inspect} keepOnly={choose} />
+        )
       )}
       {op === 'history' && (
         <Modal title="词库版本记录" close={form.close}>

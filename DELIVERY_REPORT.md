@@ -1,5 +1,7 @@
 # 基连互动 GEO · 第一阶段交付记录
 
+截至 2026-12-24 00:27 北京时间，已回读 [b25c100](https://github.com/cvcingcvc-code/geo/commit/b25c100)。已准备站点发布包、源码、客户报告、职场专项和运营演练。以快照内 RELEASE.txt 标明的提交为准。本机验收范围与外网依赖分开记录。
+
 交付节点为 2026 年 12 月 24 日北京时间 08:00。本阶段保留原站、原项目和原始记录。全部客户样本均为合成数据。测试过程中没有真实平台调用、发文、发送客户报告或购买服务。
 
 ## 展示顺序
@@ -18,7 +20,7 @@
 | --- | --- | --- | --- |
 | 1 | 原址公开网站 | 等待外部授权或配置 | 本地发布目录的首页、预览、工作台和下载路径已验证。没有确认公网访客访问成功 |
 | 2 | 完整源码 | 已开发并真实验证 | 仓库与源码归档含前端、服务端、任务进程、12 次顺序迁移、锁文件、测试及部署配置。按 README 用 Node 24 安装运行 |
-| 3 | GitHub 记录 | 已开发并真实验证 | [89e464c](https://github.com/cvcingcvc-code/geo/commit/89e464c) 和 [78c0f93](https://github.com/cvcingcvc-code/geo/commit/78c0f93) 已推送并回读。交付快照以随附的提交记录及 [main](https://github.com/cvcingcvc-code/geo/commits/main/) 为准 |
+| 3 | GitHub 记录 | 已开发并真实验证 | [89e464c](https://github.com/cvcingcvc-code/geo/commit/89e464c)、[78c0f93](https://github.com/cvcingcvc-code/geo/commit/78c0f93)、[61dff58](https://github.com/cvcingcvc-code/geo/commit/61dff58) 和 [b25c100](https://github.com/cvcingcvc-code/geo/commit/b25c100) 已推送并回读。交付快照以随附的提交记录及 [main](https://github.com/cvcingcvc-code/geo/commits/main/) 为准 |
 | 4 | Netlify 发布验证 | 等待外部授权或配置 | 代理在建立 HTTPS 隧道时返回 403。未获得站点 HTTP 响应，无法判断原站是否已更新。GitHub 未返回相应已发布记录 |
 | 5 | 全流程演练 | 已开发并通过模拟测试 | 实际运行建档、调研材料、原问确认、检测、诊断、审核、回填、复测、封存、导出与反馈，联网和文章链接使用合成样本 |
 | 6 | 博百家职场 | 已开发并通过模拟测试 | 独立项目、16 个方向、100 个选题、30 天排期与 600 个计划采样格。服务对象与品牌仍待确认 |

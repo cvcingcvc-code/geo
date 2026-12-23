@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { ArrowUpRight, CalendarDays } from 'lucide-react'
-import { beijingDay, dateWindow, periods, type Period } from '../../shared/cockpit'
+import { beijingDay, dateWindow, percent, periods, type Period } from '../../shared/cockpit'
 import { platformNames, platforms } from '../../shared/coverage'
 import type { CockpitData } from '../../server/services/cockpit'
 import { fmt, useApp } from '../api'
@@ -9,9 +9,6 @@ import type { Drill } from './CockpitDetail'
 
 type Point = CockpitData['current']
 type ChartsProps = { data: CockpitData; open: (view: Drill) => void }
-export function percent(value: number, total: number) {
-  return total ? (Math.round((value * 1000) / total) / 10).toFixed(1) + '%' : '—'
-}
 
 function Bar({
   label,
@@ -127,7 +124,9 @@ function History({ data, open }: ChartsProps) {
     .flatMap((a) => a.versions)
     .filter((v) => v.sections.some((s) => scope.has(s.rid)))
   for (const v of submitted) if (v.approved) count('approved', v.approved)
-  const publications = state.releases.filter((l) => l.verified && l.sections.some((s) => scope.has(s.rid)))
+  const publications = state.releases.filter(
+    (l) => l.checks[0]?.result === '通过' && l.sections.some((s) => scope.has(s.rid)),
+  )
   publications.forEach((l) => count('published', l.published))
   const timeline = publications
     .flatMap((l) => {
@@ -258,7 +257,7 @@ function History({ data, open }: ChartsProps) {
               <ArrowUpRight />
             </Button>
           }
-          foot="仅列核验发布及其复测。提醒时间不代表平台已执行检测。"
+          foot="仅列最近一次核验通过的发布及其复测。提醒时间不代表平台已执行检测。"
         >
           {!timeline.length && <p className="muted">所选周期暂无核验发布与复测记录</p>}
           {timeline.map((item, i) => (

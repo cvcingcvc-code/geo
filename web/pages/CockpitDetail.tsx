@@ -146,7 +146,7 @@ function Work({ row, data }: { row: Row; data: CockpitData }) {
               {l.checks[0]?.result === '通过' ? '最近核验通过' : l.checks[0]?.result || '待核验'}
               <Links values={[l.url]} />
               <small>
-                {l.verified && citations.length
+                {l.checks[0]?.result === '通过' && citations.length
                   ? '本轮引用 · ' + citations.map((i) => platformNames[i.platform]).join('、')
                   : '暂无已核验的本轮引用'}
               </small>

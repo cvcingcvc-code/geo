@@ -32,9 +32,15 @@ function prepare(db: Store, now: number, cutoff: number) {
   const today = new Date(cutoff + 8 * 3600000)
   if (today.getUTCDay() === 1) periods.push('week')
   if (today.getUTCDate() === 1) periods.push('month')
-  const sealed = db.all<{ pid: string; entry: string; id: string; endDate: string | null }>(
-    `SELECT pid,entry,r.id,json_extract(p.profile,'$.end') endDate FROM
-  (SELECT pid,entry,id,row_number() OVER (PARTITION BY pid,entry ORDER BY no DESC) AS ordinal
+  const sealed = db.all<{
+    pid: string
+    entry: string
+    id: string
+    createdBy: string
+    endDate: string | null
+  }>(
+    `SELECT pid,entry,r.id,r.createdBy,json_extract(p.profile,'$.end') endDate FROM
+  (SELECT pid,entry,id,createdBy,row_number() OVER (PARTITION BY pid,entry ORDER BY no DESC) AS ordinal
   FROM rounds WHERE scope='formal' AND sealed IS NOT NULL AND sealed<?) r JOIN projects p ON p.id=r.pid WHERE ordinal=1`,
     cutoff,
   )
@@ -54,28 +60,49 @@ function prepare(db: Store, now: number, cutoff: number) {
       )
         continue
       try {
-        const ctx = actor(db, r.pid)
-        const d = exportData(ctx, r.id, { period }, cutoff)
         db.transaction(() => {
+          // 授权读取与摘要写入共用事务，避免在收紧权限之后又写回旧摘要。
+          let ctx: Ctx | undefined
+          let summary = '{}',
+            note = ''
+          try {
+            ctx = actor(db, r.pid)
+            summary = json(exportData(ctx, r.id, { period }, cutoff).summary)
+          } catch {
+            // 单个企业汇总失败也需留单。其余企业可继续跨日补交，08:00 仍可统计逾期项。
+            note = ctx
+              ? '汇总失败，请检查授权及封存数据，将在生成时重试'
+              : '汇总失败，缺少可用负责人，请由运营重新生成'
+          }
           const id = uid('day')
-          if (
+          const saved = db.run(
+            `INSERT INTO delivery_runs(id,pid,rid,entry,period,cutoff,due,created,updated,status,owner,summary,note,attempts)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(pid,entry,period,cutoff) DO NOTHING`,
+            id,
+            r.pid,
+            r.id,
+            r.entry,
+            period,
+            cutoff,
+            cutoff + 450 * minute,
+            now,
+            now,
+            note ? 'failed' : 'summarized',
+            // 缺负责人时仅保留原建轮人作为追溯索引，禁用自动执行。人工重试必须重新鉴权、绑定负责人。
+            ctx?.user.id ?? r.createdBy,
+            summary,
+            note,
+            ctx ? 0 : 3,
+          ).changes
+          if (!saved) return
+          if (ctx) audit(db, r.pid, ctx.user.id, note ? '自动汇总失败' : '自动汇总昨日数据', id)
+          else
             db.run(
-              `INSERT INTO delivery_runs(id,pid,rid,entry,period,cutoff,due,created,updated,status,owner,summary)
-     VALUES(?,?,?,?,?,?,?,?,?,'summarized',?,?) ON CONFLICT(pid,entry,period,cutoff) DO NOTHING`,
-              id,
+              "INSERT INTO audit(pid,uid,action,ref,created) VALUES(?,NULL,'自动汇总缺少负责人',?,?)",
               r.pid,
-              r.id,
-              r.entry,
-              period,
-              cutoff,
-              cutoff + 450 * minute,
+              id,
               now,
-              now,
-              ctx.user.id,
-              json(d.summary),
-            ).changes
-          )
-            audit(db, r.pid, ctx.user.id, '自动汇总昨日数据', id)
+            )
         })
       } catch {
         failed = true

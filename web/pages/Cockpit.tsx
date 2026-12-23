@@ -6,7 +6,8 @@ import { fmt, useApp } from '../api'
 import { ExportPanel, RoundChooser } from '../components/Measurement'
 import { Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
 import { CockpitDetail, type Drill, useRead } from './CockpitDetail'
-import { CockpitCharts, percent } from './CockpitCharts'
+import { CockpitCharts } from './CockpitCharts'
+import { percent } from '../../shared/cockpit'
 import './cockpit.css'
 
 function Metric({
@@ -159,10 +160,8 @@ function Summary({ data, open }: Props) {
         </button>
         <button onClick={() => go('publication')}>
           <Send />
-          已发布 <b>{state.published} 条</b>
-          <small>
-            最近核验通过 {state.releases.filter((item) => item.checks[0]?.result === '通过').length} 条
-          </small>
+          核验发布 <b>{state.releases.filter((item) => item.checks[0]?.result === '通过').length} 条</b>
+          <small>已回填 {state.releases.length} 条，按最近核验结果统计</small>
         </button>
         <button
           className="cp-fastgain"
@@ -354,7 +353,7 @@ function Signals({ data, open }: Props) {
           仅识别句首明确指向企业的“推荐”“建议选择”等措辞，首选、首推、第一推荐计入第一推荐。疑问、风险与歧义情形不计为推荐。
         </p>
         <p>
-          正式引用按每个回答中的实际引用网址去重，不含检索列表。来源按整轮网址去重。已核验发布被引须匹配核验过的发布网址，采样不早于发布时间。
+          正式引用按每个回答中的实际引用网址去重，不含检索列表。来源按整轮网址去重。核验发布被引须匹配最近一次核验通过的发布网址，采样不早于发布时间。导出报告按交付截止时的核验结果统计。
         </p>
       </details>
     </Card>

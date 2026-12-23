@@ -166,7 +166,7 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
   return {
     wordbank: wordbank(ctx, all),
     production: productionState(ctx),
-    scheduled: scheduledReports(ctx),
+    scheduled: scheduledReports(ctx, entry),
     renewals: renewals(ctx),
     queue: queueState(ctx),
     ...snapshot,

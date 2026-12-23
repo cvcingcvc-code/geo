@@ -7,6 +7,8 @@ export default defineConfig({
     'netlify.e2e.ts',
     'cockpit.spec.ts',
     'commercial.spec.ts',
+    'portfolio.spec.ts',
+    'dispatch-plan.spec.ts',
     'showcase.spec.ts',
     'wordbank.spec.ts',
     'production.spec.ts',

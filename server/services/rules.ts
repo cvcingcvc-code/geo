@@ -124,10 +124,18 @@ export function saveRule(ctx: Ctx, body: unknown) {
   // 策略收紧后立即隐藏该入口的历史包，阻止正在生成的旧版本回写。
   if (
     config.days < previous.days ||
-    (['display', 'retain', 'export', 'analyze', 'stats'] as const).some(
+    (['capture', 'display', 'retain', 'export', 'analyze', 'stats'] as const).some(
       (key) => previous[key] && !limited[key],
     )
   ) {
+    // 已汇总和尚待重试的任务保留原定时间，移除旧口径摘要。生成时会按最新授权重算。
+    db.run(
+      `UPDATE delivery_runs SET summary='{}',updated=?
+       WHERE pid=? AND entry=? AND status IN ('summarized','failed') AND summary<>'{}'`,
+      now,
+      pid,
+      entry,
+    )
     db.run(
       `UPDATE delivery_runs SET status='failed',attempts=3,updated=?,lease=NULL,note='证据授权已变更，请按最新授权重新生成',summary='{}'
        WHERE pid=? AND entry=? AND status IN ('ready','building')`,

@@ -2,9 +2,9 @@ import { WordbankReview } from './WordbankReview'
 import { ideasFor } from '../../shared/editorial'
 import { Renewals } from '../components/Renewals'
 import { RoundChooser } from '../components/Measurement'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { ArrowRight, Download, FileUp, ListChecks, Plus, Search, Sparkles } from 'lucide-react'
-import { questionStates, keywordTypes, similar, type QState } from '../../shared/questions'
+import { questionStates, keywordTypes, reviewIndex, similar, type QState } from '../../shared/questions'
 import { platformNames, entries } from '../../shared/coverage'
 import type { Question } from '../../server/services/questions'
 import { useApp, fmt } from '../api'
@@ -42,7 +42,7 @@ export function Status({ value }: { value: QState }) {
     </Tag>
   )
 }
-function QuestionDrawer({
+export function QuestionDrawer({
   q,
   close,
   jump,
@@ -68,7 +68,17 @@ function QuestionDrawer({
   const others = questions.filter(
     (x) => x.qid !== q.qid && !['retired', 'excluded', 'variant'].includes(x.status),
   )
-  const near = others.filter((x) => similar(q.signature, x.signature))
+  const review = useMemo(
+    () =>
+      ops && ['candidate', 'pending'].includes(q.status) ? reviewIndex(questions).get(q.qid) : undefined,
+    [ops, questions, q.status, q.qid],
+  )
+  const peers = review?.filter((x) => x.qid !== q.qid) ?? []
+  const reviewed = review?.map(({ qid, demand }) => ({ qid, demand }))
+  const primary = peers.find((x) => x.confirmedAt) ?? peers.find((x) => x.demand) ?? peers[0]
+  const peerIds = new Set(peers.map((x) => x.qid))
+  const sources = new Map(demands.map((d) => [d.id, d]))
+  const near = others.filter((x) => !peerIds.has(x.qid) && similar(q.signature, x.signature))
   const trigger = (action: string, data = {}) =>
     act('词条处理', { qid: q.qid, entry: route.entry, action, ...data })
   return (
@@ -164,35 +174,75 @@ function QuestionDrawer({
                 />
               )}
               <h3>相似问句对照</h3>
-              {near.length ? (
-                near.map((x) => (
-                  <Button key={x.qid} className="link wrap" onClick={() => jump(x.qid)}>
-                    {x.qid} · {x.text}
-                  </Button>
-                ))
-              ) : (
+              {!!peers.length && (
+                <>
+                  <Alert>
+                    发现 {peers.length}{' '}
+                    条近义问句。同一需求请将重复项合并为变体。若决策不同，请对照下列问题说明差异。
+                  </Alert>
+                  {peers.map((x) => (
+                    <div className="box" key={x.qid}>
+                      <Button className="link wrap" onClick={() => jump(x.qid)}>
+                        {x.qid} · {questionStates[x.status]} · {x.text}
+                      </Button>
+                      <p>{(x.demand && sources.get(x.demand)?.content) || '尚未关联需求资料'}</p>
+                      {x.demand && <small>需求资料 {x.demand}</small>}
+                    </div>
+                  ))}
+                </>
+              )}
+              {near.map((x) => (
+                <Button key={x.qid} className="link wrap" onClick={() => jump(x.qid)}>
+                  {x.qid} · {x.text}
+                </Button>
+              ))}
+              {!near.length && !peers.length && (
                 <p className="muted">未发现高度相似的问法，仍需人工核对独立意图。</p>
               )}
               {q.status === 'pending' && (
-                <Form label="去重通过，提交客户" submit={(v) => trigger('approve', v)}>
+                <Form
+                  key={JSON.stringify(reviewed)}
+                  label="去重通过，提交客户"
+                  submit={(v) =>
+                    trigger('approve', {
+                      reason: v.reason,
+                      checked: v.checked === 'on',
+                      reviewed,
+                    })
+                  }
+                >
                   <Field
                     name="reason"
-                    label="人工去重理由"
+                    label={peers.length ? '与近义问句的业务差异' : '人工去重理由'}
+                    hint={peers.length ? '至少 4 个字，请逐条说明独立需求和证据。' : undefined}
+                    maxLength={600}
                     placeholder="说明独立的需求、客群或采购决策"
                     required
                   />
-                  <CheckBox name="checked" required label="已确认需求依据、自然问法和业务差异" />
+                  <CheckBox
+                    name="checked"
+                    required
+                    label={
+                      peers.length
+                        ? '已逐条核对近义问句与需求依据，确认决策独立'
+                        : '已确认需求依据、自然问法和业务差异'
+                    }
+                  />
                 </Form>
               )}
               {others.length > 0 && (
-                <details>
+                <details open={peers.length > 0 || undefined}>
                   <summary>合并为其他问题的变体</summary>
                   <Form label="合并为变体" submit={(v) => trigger('merge', v)}>
                     <Field
                       name="parent"
                       label="主问题"
+                      defaultValue={primary?.qid}
                       options={Object.fromEntries(
-                        [...near, ...others].map((x) => [x.qid, x.qid + ' · ' + x.text]),
+                        [...peers, ...near, ...others].map((x) => [
+                          x.qid,
+                          x.qid + ' · ' + questionStates[x.status] + ' · ' + x.text,
+                        ]),
                       )}
                     />
                     <Field name="reason" label="合并理由" required />

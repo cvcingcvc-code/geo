@@ -82,6 +82,40 @@ export function similar(a: string, b: string) {
     y = tokens(b)
   return x.size > 2 && (2 * [...x].filter((v) => y.has(v)).length) / (x.size + y.size) > 0.72
 }
+
+// 复核只提示确定的问法替换。保留地区、岗位、否定、数量和符号，避免仅因大段模板相同拦截独立决策。
+function reviewKey(text: string) {
+  return text
+    .normalize('NFKC')
+    .replace(/[\s\p{Cf}]/gu, '')
+    .replace(/^(?:请问一下|请问|想问一下|请教一下)[,:、]?/, '')
+    .replace(/[?。!]+$/, '')
+    .replace(/呢$/, '')
+    .replace(/如何|怎样/g, '怎么')
+    .replace(/(?:需要|需|要)(?=准备|携带|提交|提供|办理|核实|核对|补交)/g, '需要')
+    .replace(
+      /(?:哪些|什么)(?=材料|资料|文件|证明|证件|手续|条件|要求|步骤|流程|资质|费用|项目|风险)/g,
+      '哪些',
+    )
+    .replace(/包含哪些/g, '包括哪些')
+}
+
+// 按项目一次分组，同组所有编号引用同一份对照清单，不枚举两两组合。
+export function reviewIndex<T extends { qid: string; text: string; status: QState }>(all: readonly T[]) {
+  const groups = new Map<string, T[]>()
+  for (const q of all) {
+    if (['retired', 'variant', 'excluded'].includes(q.status)) continue
+    const key = reviewKey(q.text)
+    if (!key) continue
+    const group = groups.get(key)
+    if (group) group.push(q)
+    else groups.set(key, [q])
+  }
+  const index = new Map<string, T[]>()
+  for (const group of groups.values()) if (group.length > 1) for (const q of group) index.set(q.qid, group)
+  return index
+}
+
 export function namesOf(p: Entity) {
   return [...new Set([p.name, p.brand, ...list(p.aliases)].filter(Boolean))].sort(
     (a, b) => b.length - a.length,

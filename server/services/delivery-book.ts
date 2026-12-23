@@ -5,6 +5,7 @@ import type { Ctx } from '../auth'
 import { ensure, sha } from '../db'
 import { formatDate, pdfFor, safeCSV, type ExportData } from './reports'
 import { cockpit } from './cockpit'
+import { percent } from '../../shared/cockpit'
 
 type Table = { sheet: string; file: string; data: (string | number)[][] }
 const sign = (n: number | null) => (n === null ? '无可比项' : n > 0 ? '+' + n : String(n))
@@ -13,9 +14,11 @@ export const excelMime = 'application/vnd.openxmlformats-officedocument.spreadsh
 export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
   ensure(d.round.pid === ctx.pid, '报告与企业不匹配', 403)
   const { summary: s, brief: b } = d
-  const full = d.round.scope === 'formal' && !d.filtered ? cockpit(ctx, d.round.id, 'export') : null
+  const full =
+    d.round.scope === 'formal' && !d.filtered ? cockpit(ctx, d.round.id, 'export', b.until) : null
   const history = new Map(full?.rows.map((row) => [row.qid, row]))
   const signals = full?.signals
+  const analyzed = (count: number) => (signals?.eligible ? count : '无可分析样本')
   // 定时归档只存统计和索引，逐条回答引用在手动导出时按当时授权重新读取。
   const signalByCell = new Map(
     (d.scheduled ? [] : (signals?.items ?? [])).map((item) => [
@@ -66,14 +69,16 @@ export function deliveryTables(ctx: Ctx, d: ExportData): Table[] {
     ['计划格数', s.planned],
     ['有效采样', s.valid],
     ['平台提及次数', s.hits],
-    ['有效采样率', s.planned ? ((s.valid / s.planned) * 100).toFixed(1) + '%' : '无样本'],
+    ['有效采样率', percent(s.valid, s.planned, '无样本')],
     ...(signals
       ? [
-          ['明确推荐', signals.recommended],
-          ['明确首推', signals.first],
-          ['正式引用次数', signals.citations],
-          ['去重来源', signals.sources],
-          ['已核验发布链接获引用', signals.verified],
+          ['可分析回答', signals.eligible],
+          ['明确推荐', analyzed(signals.recommended)],
+          ['明确首推', analyzed(signals.first)],
+          ['正式引用次数', analyzed(signals.citations)],
+          ['去重来源', analyzed(signals.sources)],
+          ['已核验发布链接获引用', analyzed(signals.verified)],
+          ['发布核验口径', '采样不早于发布，且交付截止前该发布的最后一次核验通过。'],
         ]
       : []),
     [
@@ -282,6 +287,7 @@ export async function renderDelivery(d: ExportData, tables: ReturnType<typeof de
   files['report.pdf'] = await pdfFor(d)
   const manifest = {
     version: 2,
+    rounding: 'half-up',
     company: d.round.entity.name,
     entry: d.round.entry,
     period: d.brief.period,

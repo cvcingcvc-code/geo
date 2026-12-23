@@ -1,50 +1,16 @@
-import { useState } from 'react'
-import { ArrowLeft, ArrowUpRight, Clock, Globe, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Download, ArrowLeft, ArrowUpRight, Clock, Globe, RefreshCw } from 'lucide-react'
 import type { PortfolioData } from '../../server/services/portfolio'
 import { entries, type Entry } from '../../shared/coverage'
-import { fmt, useApp } from '../api'
-import { Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
+import { fmt, request, useApp } from '../api'
+import { Action, Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
 import { useRead } from './CockpitDetail'
 import './portfolio.css'
 
-type Company = PortfolioData['items'][number]
-const labels = {
-  all: '全部企业',
-  renew: '续费跟进',
-  loss: '覆盖流失',
-  tasks: '任务异常',
-  retest: '复测待办',
-  billing: '待核账',
-  contract: '签认缺口',
-  missing: '数据缺口',
-  quiet: '暂无提示',
-}
-type Filter = keyof typeof labels
+import { flags, labels, type Company, type Filter } from '../../shared/portfolio'
 const counts = ['all', 'renew', 'loss', 'tasks', 'retest', 'billing'] as const
 const money = (n: number) => '¥' + (n / 100).toFixed(2)
 const signed = (n: number | null) => (n === null ? '—' : (n > 0 ? '+' : '') + n)
-
-function flags(x: Company): Filter[] {
-  const risks: Filter[] = []
-  const c = x.coverage
-  if (x.daysLeft !== null && x.daysLeft <= 30) risks.push('renew')
-  if (c?.lost) risks.push('loss')
-  if (x.jobs.failed || x.jobs.uncertain || x.jobs.stalled) risks.push('tasks')
-  if (x.retests.due || x.retests.blocked) risks.push('retest')
-  if (x.cost.unchecked) risks.push('billing')
-  if (x.missing) risks.push('contract')
-  if (
-    !x.start ||
-    !x.end ||
-    !x.facts ||
-    !c ||
-    c.baseline === null ||
-    c.valid < c.planned ||
-    c.total !== x.confirmed
-  )
-    risks.push('missing')
-  return risks.length ? risks : ['quiet']
-}
 
 function Term({ company: x }: { company: Company }) {
   if (x.daysLeft === null) return <Tag>未登记到期日</Tag>
@@ -54,7 +20,7 @@ function Term({ company: x }: { company: Company }) {
 }
 
 function ProjectRow({ item: x, entry }: { item: Company; entry: Entry }) {
-  const { coverage: c, daysLeft, cost, jobs, retests } = x
+  const { coverage: c, daysLeft, cost, jobs, retests, delivery } = x
   const renew = daysLeft !== null && daysLeft <= 30
   // 用应用的完整哈希地址保留目标企业、入口和轮次，包括尚未封存的最新轮。
   function href(page: string) {
@@ -167,9 +133,19 @@ function ProjectRow({ item: x, entry }: { item: Company; entry: Entry }) {
             已到期 {retests.due} · 受阻 {retests.blocked}
           </span>
           <small>{retests.next ? '下次提醒 ' + fmt(retests.next, true) : '暂无后续提醒'}</small>
-          <a href={href('reports')}>
-            查看交付记录 <ArrowUpRight />
+          <a
+            href={href('reports')}
+            className={delivery.failed || delivery.late || delivery.reissue ? 'pf-danger' : ''}
+          >
+            {delivery.total ? `今日就绪 ${delivery.ready} / ${delivery.total} 份` : '查看交付记录'}{' '}
+            <ArrowUpRight />
           </a>
+          {!!(delivery.failed || delivery.late || delivery.reissue) && (
+            <small className="pf-danger">
+              失败 {delivery.failed} · 逾期 {delivery.late} · 需重建 {delivery.reissue}
+            </small>
+          )}
+          {delivery.earliest !== null && <small>最早未就绪 {fmt(delivery.earliest)}</small>}
         </section>
       </div>
       {renew && (
@@ -194,10 +170,18 @@ function ProjectRow({ item: x, entry }: { item: Company; entry: Entry }) {
 
 function Accounts({ entry }: { entry: Entry }) {
   const { route } = useApp()
-  const { data, error, retry } = useRead<PortfolioData>('/projects/' + route.pid + '/portfolio/' + entry)
+  const path = '/projects/' + route.pid + '/portfolio/' + entry
+  const { data, error, retry } = useRead<PortfolioData>(path)
   const [filter, choose] = useState<Filter>('all')
   const [term, search] = useState('')
   const [page, setPage] = useState(0)
+  const active = useRef(false)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+    }
+  }, [])
   function change(key: Filter) {
     choose(key)
     setPage(0)
@@ -223,6 +207,18 @@ function Accounts({ entry }: { entry: Entry }) {
       (a, b) =>
         (a.item.daysLeft ?? Infinity) - (b.item.daysLeft ?? Infinity) || b.risks.length - a.risks.length,
     )
+  const deliveryAlerts = list.filter((x) => x.risks.includes('delivery')).length
+  const download = async () => {
+    const ids = visible.map((x) => x.item.id)
+    const pack = await request<{ csv: string; date: string; count: number }>(path, { ids, filter, term })
+    if (!active.current) return
+    const url = URL.createObjectURL(new Blob([pack.csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `GEO-运营跟进-${pack.date}-${pack.count}家.csv`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
   const size = 8
   const total = Math.ceil(visible.length / size)
   const current = Math.max(0, Math.min(total - 1, page))
@@ -235,6 +231,7 @@ function Accounts({ entry }: { entry: Entry }) {
           type="search"
           aria-label="搜索企业"
           placeholder="搜索企业名称"
+          maxLength={200}
           value={term}
           onChange={(e) => {
             search(e.target.value)
@@ -244,10 +241,19 @@ function Accounts({ entry }: { entry: Entry }) {
         <Choice label="风险筛选" value={filter} options={labels} change={(v) => change(v as Filter)} />
         <span className="spacer" />
         <small>{fmt(data.at, true)} · 北京时间</small>
+        {deliveryAlerts > 0 && (
+          <Button className="small" onClick={() => change('delivery')}>
+            交付异常 {deliveryAlerts} 家
+          </Button>
+        )}
         <Button className="small" onClick={retry}>
           <RefreshCw />
           刷新
         </Button>
+        <Action className="small" run={download} disabled={!visible.length}>
+          <Download />
+          导出跟进表
+        </Action>
       </div>
       <div className="pf-totals">
         {counts.map((key) => (
@@ -280,6 +286,11 @@ function Accounts({ entry }: { entry: Entry }) {
           天内到期的服务进入续费跟进。跟进建议仅供人工核实，不预测客户续费意愿。任务异常含失败、响应未确认或运行超过
           120 秒，复测到期与受阻可能重叠。
         </p>
+        <p>
+          交付异常包括此入口所有日期的生成失败、需重建和北京时间当天 08:00
+          已过仍未首次就绪的任务，各项可能重叠。今日就绪仅统计今日已排交付。未排任务不代表已经完成。
+        </p>
+        <p>跟进表包含当前筛选的所有页和建议行动。下载前将重新核实企业范围并逐家记录操作，仅限内部使用。</p>
         <p>
           今日费用按调用日统计。预占是费用上限，已核实金额按人工登记的账单计算。待核账统计所有日期的已结束未核账任务，由管理员在任务调度中核对。
         </p>
@@ -337,7 +348,7 @@ export function Portfolio() {
           返回企业管理
         </Button>
       </Title>
-      <Accounts key={entry} entry={entry} />
+      <Accounts key={route.pid + entry} entry={entry} />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { policies } from './services/rules'
 import { workerReady } from './health'
-import { portfolio } from './services/portfolio'
+import { portfolio, exportPortfolio } from './services/portfolio'
 import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
@@ -207,6 +207,9 @@ export async function buildApp(live: Store, demo?: Store) {
     const ctx = context(req)
     return ctx.db.transaction(() => portfolio(ctx, (req.params as { id: string }).id), true)
   })
+  app.post(base + '/portfolio/:id', async (req) =>
+    exportPortfolio(context(req), (req.params as { id: string }).id, req.body),
+  )
   app.get(base + '/competition/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => competition(ctx, (req.params as { id: string }).id), true)

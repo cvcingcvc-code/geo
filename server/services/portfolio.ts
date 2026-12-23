@@ -1,10 +1,15 @@
 import { beijingDay } from '../../shared/cockpit'
 import { compare, summarize, type Entry } from '../../shared/coverage'
 import { entrySchema } from '../../shared/monitor'
-import { operations, projects, type Ctx, type User } from '../auth'
+import { audit, operations, projects, type Ctx, type User } from '../auth'
 import { day, ensure } from '../db'
 import { readRows, round } from './rounds'
 import { entryAllowed } from './rules'
+import { z } from 'zod'
+import { entries } from '../../shared/coverage'
+import { flags, labels, type Company } from '../../shared/portfolio'
+import { listCSV } from '../../shared/production-files'
+import { beijingTime } from '../../shared/expenses'
 
 // 总览仅需首轮和最新正式轮。复用单项目的证据权限与三态规则，不加载全量历史、原文或附件。
 function coverage(ctx: Ctx, entry: Entry) {
@@ -64,6 +69,29 @@ function account(ctx: Ctx, entry: Entry, now: number) {
     todayEnd,
     pid,
   )
+  // 只统计当前入口的真实任务。尚未汇总时不推断已就绪，不把昨天补交算进今天。
+  const delivery = db.one<{
+    total: number
+    ready: number
+    late: number
+    failed: number
+    reissue: number
+    earliest: number | null
+  }>(
+    `SELECT count(*) FILTER (WHERE cutoff=?) total,
+      count(*) FILTER (WHERE cutoff=? AND status='ready') ready,
+      count(*) FILTER (WHERE status<>'ready' AND digest IS NULL AND cutoff<=?) late,
+      count(*) FILTER (WHERE status<>'ready' AND digest IS NOT NULL) reissue,
+      count(*) FILTER (WHERE status='failed') failed,
+      min(cutoff) FILTER (WHERE status<>'ready') earliest
+      FROM delivery_runs WHERE pid=? AND entry=? AND cutoff<=?`,
+    today,
+    today,
+    now - 8 * 3600000,
+    pid,
+    entry,
+    today,
+  )
   const jobs = db.one<{ failed: number; uncertain: number; paused: number; stalled: number }>(
     `SELECT count(*) FILTER (WHERE status='failed') failed,
        count(*) FILTER (WHERE status='uncertain') uncertain,
@@ -105,7 +133,7 @@ function account(ctx: Ctx, entry: Entry, now: number) {
   )
   const expiry = Date.parse((profile.end || '') + 'T00:00:00+08:00')
   const daysLeft = Number.isFinite(expiry) ? Math.round((expiry - today) / day) : null
-  return { ...profile, daysLeft, cost, jobs, retests }
+  return { ...profile, daysLeft, cost, jobs, retests, delivery }
 }
 
 export function portfolio(ctx: Ctx, id: string) {
@@ -136,3 +164,120 @@ export function portfolio(ctx: Ctx, id: string) {
   return { entry, at, items }
 }
 export type PortfolioData = ReturnType<typeof portfolio>
+
+function followUp(x: Company) {
+  const risk = flags(x)
+  const priorities = [
+    ['delivery', '交付中心核对失败与逾期，复核后重新生成'],
+    ['tasks', '核查任务响应和费用，再决定是否重试'],
+    ['retest', '核对发布链接、授权和复测日期'],
+    ['billing', '核实供应商账单与实际扣费'],
+    ['loss', '抽查丢失问题，核对回答和下一轮行动'],
+    ['contract', '按入口确认独立原问，补齐合同范围'],
+    ['missing', '核实服务日期、公开事实、基线和采样缺口'],
+    ['renew', '安排阶段复盘，核实客户后续需求'],
+  ] as const
+  return (
+    priorities
+      .filter(([key]) => risk.includes(key))
+      .map(([, action]) => action)
+      .join('；') || '按原计划跟进'
+  )
+}
+
+// 刷新账号和项目范围后，按界面顺序导出。权限或筛选结果发生变化时整批拒绝。
+export function exportPortfolio(ctx: Ctx, entry: string, body: unknown) {
+  const { ids, filter, term } = z
+    .object({
+      ids: z.array(z.string().min(1).max(100)).min(1).max(5000),
+      filter: z.enum(Object.keys(labels) as [keyof typeof labels, ...(keyof typeof labels)[]]),
+      term: z.string().max(200),
+    })
+    .parse(body)
+  return ctx.db.transaction(() => {
+    const data = portfolio(ctx, entry)
+    const selected = new Map(
+      data.items
+        .filter(
+          (x) =>
+            x.name.toLowerCase().includes(term.trim().toLowerCase()) &&
+            (filter === 'all' || flags(x).includes(filter)),
+        )
+        .map((x) => [x.id, x]),
+    )
+    ensure(
+      new Set(ids).size === ids.length &&
+        ids.length === selected.size &&
+        ids.every((id) => selected.has(id)),
+      '企业范围或权限已变化，请刷新后重新导出',
+      409,
+    )
+    const stamp = beijingTime(data.at)
+    const csv = listCSV([
+      [
+        '统计时间（北京时间）',
+        '检测入口',
+        '企业编号',
+        '企业',
+        '服务到期日',
+        '跟进项',
+        '建议行动',
+        '合同题数',
+        '已签认',
+        '已覆盖',
+        '未覆盖',
+        '待核实',
+        '服务前覆盖',
+        '相对基线可比',
+        '累计新增',
+        '累计丢失',
+        '累计净新增',
+        '到期复测',
+        '受阻复测',
+        '今日交付就绪',
+        '今日已排交付',
+        '历史及今日交付失败',
+        '首次准备逾期',
+        '需重建',
+        '待核账笔数',
+        '预占待核账（元）',
+      ],
+      ...ids.map((id) => {
+        const x = selected.get(id)!
+        const c = x.coverage
+        audit(ctx.db, x.id, ctx.user.id, '导出运营跟进清单', data.entry)
+        return [
+          stamp,
+          entries[data.entry],
+          x.id,
+          x.name,
+          x.end ?? '',
+          flags(x)
+            .map((k) => labels[k])
+            .join('、'),
+          followUp(x),
+          x.target,
+          x.confirmed,
+          c?.FOUND ?? '',
+          c?.NOT_FOUND ?? '',
+          c?.PENDING ?? '',
+          c?.baseline ?? '',
+          c?.comparable ?? '',
+          c?.comparable ? c.gained : '',
+          c?.comparable ? c.lost : '',
+          c?.net ?? '',
+          x.retests.due,
+          x.retests.blocked,
+          x.delivery.ready,
+          x.delivery.total,
+          x.delivery.failed,
+          x.delivery.late,
+          x.delivery.reissue,
+          x.cost.unchecked,
+          (x.cost.outstanding / 100).toFixed(2),
+        ]
+      }),
+    ])
+    return { csv, date: stamp.slice(0, 10), count: ids.length }
+  })
+}

@@ -297,6 +297,8 @@ function Export({ close, batch }: { close: () => void; batch: Batch }) {
               '事实编号',
               '发布链接',
               '复测关联轮次',
+              '来源排期任务',
+              '任务编号',
             ],
           ]
           for (const { t, v, label, current } of collect(state, b)) {
@@ -324,6 +326,8 @@ function Export({ close, batch }: { close: () => void; batch: Batch }) {
               v?.facts.join('、') || '',
               current.map((c) => c.url).join('、'),
               after,
+              t.plan.originItem || '',
+              t.id,
             ])
             if (!v?.valid || !data.include || (!v.approved && !data.drafts)) continue
             const converted = channelDraft(
@@ -481,6 +485,9 @@ export function Production() {
   const [page, change] = useState(0)
   const batch = batches.find((b) => b.id === id) || batches[0]
   const rows = batch ? collect(state, batch) : []
+  const available = state.rounds.filter((r) => r.scope === 'formal' && r.sealed)
+  const sourceItem = rows[0]?.t.plan.originItem
+  const sourceBatch = sourceItem && state.production.items.find((t) => t.id === sourceItem)?.batch
   const visible = rows.filter(
     ({ t, v, label }) =>
       (filter === '全部' || label === filter) &&
@@ -580,6 +587,8 @@ export function Production() {
           )}
           {ops && (
             <div className="actions">
+              {!batch.rid && <Button onClick={() => set('promote')}>转入执行批次</Button>}
+              {sourceBatch && <Button onClick={() => pick(sourceBatch)}>查看原排期</Button>}
               {batch.rid && (
                 <Action
                   className="primary"
@@ -690,6 +699,42 @@ export function Production() {
         </Card>
       )}
       {ops && mode === 'new' && <NewBatch size={count} close={close} done={pick} />}
+      {ops && batch && mode === 'promote' && !batch.rid && (
+        <Modal title="从候选排期转入执行" close={close}>
+          <p>
+            原排期保留。仅转入与封存原问一致、签认有效、已有有效事实和「{batch.channel}
+            」发文决策的选题。每条保留选题、负责人和排期时间，确认后仍需核对资料并起草。
+          </p>
+          {available.length ? (
+            <Form
+              label="确认转入"
+              submit={async (data) => {
+                const next = await act(
+                  '转入执行批次',
+                  { batch: batch.id, rid: data.rid },
+                  '符合条件的选题已转入，其他选题保留在原排期',
+                )
+                pick(next)
+              }}
+            >
+              <Field
+                name="rid"
+                label="正式封存轮次"
+                required
+                defaultValue={available[0].id}
+                options={Object.fromEntries(
+                  available.map((r) => [
+                    r.id,
+                    '第 ' + r.no + ' 轮 · ' + entries[r.entry] + ' · ' + r.label,
+                  ]),
+                )}
+              />
+            </Form>
+          ) : (
+            <Alert kind="info">请先完成客户签认、正式检测和封存。探索轮次不能用于起草。</Alert>
+          )}
+        </Modal>
+      )}
       {ops && batch && mode === 'schedule' && (
         <Modal title="调整未发布选题排期" close={close}>
           <Form

@@ -11,7 +11,7 @@ import {
   type Question,
 } from './questions'
 import { matrix, round, startRound } from './rounds'
-import { leading } from '../../shared/questions'
+import { leading, reviewIndex } from '../../shared/questions'
 import { materials } from './research'
 import { field, required } from '../../shared/project'
 import { entrySchema } from '../../shared/monitor'
@@ -305,12 +305,16 @@ function sign(ctx: Ctx, body: unknown) {
   if (action === 'approve') operations(ctx)
   else customer(ctx)
   const ids = new Set(qids)
-  const selected = questions(ctx).filter((q) => ids.has(q.qid))
+  const all = questions(ctx)
+  const selected = all.filter((q) => ids.has(q.qid))
   ensure(
     selected.length === ids.size &&
       selected.every((q) => q.status === (action === 'approve' ? 'pending' : 'ready')),
     '所选问题状态已变更，请刷新核对',
   )
+  const index = action === 'approve' ? reviewIndex(all) : undefined
+  const blocked = qids.find((id) => index?.has(id))
+  ensure(!blocked, '问题 ' + blocked + ' 存在近义问句，请单独核对后再提交。')
   if (action === 'confirm') {
     const signed = ctx.db.count(
       "SELECT count(*) n FROM questions WHERE pid=? AND retiredAt IS NULL AND status IN ('confirmed','frozen')",
@@ -318,7 +322,7 @@ function sign(ctx: Ctx, body: unknown) {
     )
     ensure(signed + qids.length <= project(ctx).target, '所选问题超出合同剩余名额，请重新核对')
   }
-  for (const qid of qids) transition(ctx, { qid, action, reason, entry })
+  for (const qid of qids) transition(ctx, { qid, action, reason, entry }, index)
   return qids[0]
 }
 

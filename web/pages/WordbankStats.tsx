@@ -11,6 +11,7 @@ type Breakdown = {
   rows: string[][]
   note: string
   showRow?: (row: string[]) => void
+  showActual?: (row: string[]) => void
   download?: boolean
 }
 export function Pager({
@@ -77,6 +78,14 @@ function BreakdownList({ data, close }: { data: Breakdown; close: () => void }) 
                           <Button className="link" onClick={() => showRow(row)}>
                             {v}
                           </Button>
+                        ) : j === 4 && data.showActual ? (
+                          <Button
+                            className="link"
+                            aria-label={'第' + row[0] + '天实际首发' + v + '篇'}
+                            onClick={() => data.showActual?.(row)}
+                          >
+                            {v}
+                          </Button>
                         ) : (
                           v
                         )}
@@ -126,7 +135,7 @@ export function CareerReport() {
   const valid = bank.sampling.filter((c) => c.selected)
   const byDate = (n: number) => fmt(bank.started + (n - 1) * 86400000)
   const articleOf = new Map(articles.flatMap((a) => a.versions.map((v) => [v.id, a.id] as const)))
-  const published = releases.filter((r) => !!r.verified)
+  const published = releases.filter((r) => articleOf.has(r.versionId) && r.checks[0]?.result === '通过')
   const firstRelease = new Map(
     [...published].sort((a, b) => b.published - a.published).map((r) => [articleOf.get(r.versionId)!, r]),
   )
@@ -154,9 +163,9 @@ export function CareerReport() {
   })
   const schedule: Breakdown = {
     title: '内容排期',
-    note: '按北京时间排期，点击计划日查看原始选题。实际完成量按核验通过的文章首次发布日期统计。',
+    note: '按北京时间排期。点击计划日查看原始选题，点击最后一列核对当天首发的文章和链接。实绩统计整个项目，与计划选题不一定对应。',
     rows: [
-      ['计划日', '日期', '计划数', '目标问题', '当日实际首发'],
+      ['计划日', '日期', '计划数', '目标问题', '项目当日首发'],
       ...days.map((n) => {
         const group = plans.filter((p) => p.day === n)
         return [
@@ -169,6 +178,13 @@ export function CareerReport() {
       }),
     ],
     showRow: (row) => view(agenda(Number(row[0]))),
+    showActual: (row) =>
+      view(
+        posted(
+          posts.filter((p) => fmt(p.published) === row[1]),
+          '第 ' + row[0] + ' 天项目首发',
+        ),
+      ),
   }
   const samples = (items: typeof valid): Breakdown => ({
     title: items === valid ? '已采样清单' : '探索采样计划',
@@ -209,14 +225,14 @@ export function CareerReport() {
   })
   const posted = (items: typeof posts, title: string): Breakdown => ({
     title,
-    note: '按文章编号去重，每篇文章只保留最早已核验的发布记录。时间为北京时间。',
+    note: '仅计最新页面核验通过的链接。同篇文章发布多次只取其中最早一条。时间为北京时间。',
     rows: [
       ['文章编号', '发布地址', '发布时间', '核验时间'],
       ...items.map((r) => [
         articleOf.get(r.versionId) || '',
         r.url,
         fmt(r.published, true),
-        fmt(r.verified, true),
+        fmt(r.checks[0]?.created, true),
       ]),
     ],
     showRow: (r) => go('content', r[0]),
@@ -298,7 +314,9 @@ export function CareerReport() {
               }),
             ]}
           />
-          <p className="muted">每日完成按文章首次核验发布日计算。点击排期天数查看每日明细。</p>
+          <p className="muted">
+            每日完成按项目中核验通过的文章首次发布日期计算。点击排期天数查看每日明细。
+          </p>
           <MetricStrip
             metrics={[
               from('今日完成', posted(today, '今日完成')),

@@ -2,6 +2,10 @@ import { cleanBody } from './monitor'
 
 const day = 86_400_000
 const offset = 8 * 3_600_000
+// 先按整数千分比取整，防止浮点数误差使 23 / 80 的显示值变成 28.7%。
+export function percent(value: number, total: number, empty = '—') {
+  return total ? (Math.round((value * 1000) / total) / 10).toFixed(1) + '%' : empty
+}
 export const periods = {
   today: '今天',
   yesterday: '昨天',

@@ -3,7 +3,7 @@ import { entrySchema } from '../../shared/monitor'
 import { entryAllowed } from './rules'
 import { z } from 'zod'
 import { parse } from 'csv-parse/sync'
-import { candidateHeaders, leading, signature, type QState } from '../../shared/questions'
+import { candidateHeaders, leading, reviewIndex, signature, type QState } from '../../shared/questions'
 import { field, required } from '../../shared/project'
 import { operations, customer, type Ctx } from '../auth'
 import { ensure, json, uid, Problem } from '../db'
@@ -189,7 +189,26 @@ export function importCSV(ctx: Ctx, body: unknown) {
   for (const row of csvCandidates(body)) last = addQuestion(ctx, row)
   return last
 }
-export function transition(ctx: Ctx, body: unknown) {
+type ReviewItem = Pick<Question, 'qid' | 'text' | 'demand' | 'status'>
+const reviewBody = z.object({
+  reviewed: z.array(z.object({ qid: idSchema, demand: required().nullable() })).optional(),
+  checked: z.unknown().optional(),
+})
+function approvalReason(body: unknown, qid: string, reason: string, group: readonly ReviewItem[] = []) {
+  const { reviewed = [], checked } = reviewBody.parse(body)
+  if (!group.length && !reviewed.length) return reason
+  const expected = new Map(reviewed.map((q) => [q.qid, q.demand]))
+  ensure(
+    checked === true &&
+      group.length === reviewed.length &&
+      group.every((q) => expected.get(q.qid) === q.demand),
+    '请在单题中逐条核对近义问句及其需求依据。清单有变时请刷新。',
+  )
+  ensure(reason.replace(/[\p{P}\s\p{Cf}]/gu, '').length >= 4, '请用至少 4 个字说明与近义问句的业务差异')
+  const peers = group.filter((q) => q.qid !== qid)
+  return '已对照近义问句 ' + peers.map((q) => q.qid).join('、') + ' · ' + reason
+}
+export function transition(ctx: Ctx, body: unknown, index?: ReadonlyMap<string, readonly ReviewItem[]>) {
   const { db, pid, user } = ctx
   const { qid, action, demand, parent, reason } = z
     .object({
@@ -225,6 +244,7 @@ export function transition(ctx: Ctx, body: unknown) {
   else operations(ctx)
   const p = project(ctx)
   ensure(!leading(q.text, p), '含企业指向信息，不能纳入')
+  let note = reason
   if (action === 'merge') {
     ensure(
       reason &&
@@ -268,10 +288,20 @@ export function transition(ctx: Ctx, body: unknown) {
     )
   } else if (action === 'approve') {
     ensure(q.status === 'pending' && q.demand && reason, '请核对需求和近义词，填写去重理由')
+    // 批量复核复用服务端在同一事务读取的索引。单题复核也必须按项目当前原问核对。
+    const matches =
+      index ??
+      reviewIndex(
+        db.all<ReviewItem>(
+          'SELECT qid,text,demand,status FROM questions WHERE pid=? AND retiredAt IS NULL ORDER BY created,rowid',
+          pid,
+        ),
+      )
+    note = approvalReason(body, qid, reason, matches.get(qid))
     db.run(
       "UPDATE questions SET status='ready',checkedBy=?,reason=? WHERE pid=? AND qid=?",
       user.id,
-      reason,
+      note,
       pid,
       qid,
     )
@@ -295,7 +325,7 @@ export function transition(ctx: Ctx, body: unknown) {
       split: '拆分自 ' + q.parent,
       return: '退回',
     }[action],
-    reason || demand || parent,
+    note || demand || parent,
   )
   return qid
 }

@@ -1,6 +1,7 @@
 import { unzipSync, strFromU8 } from 'fflate'
 import { parse } from 'csv-parse/sync'
 import { ensure, sha } from '../db'
+import { percent } from '../../shared/cockpit'
 import {
   platforms,
   platformNames,
@@ -134,6 +135,8 @@ export function reviewDelivery(files: Record<string, Uint8Array>) {
   const data = new Map(table)
   const signed = (n: number | null) =>
     n === null ? '无可比项' : n > 0 ? "'+" + n : n < 0 ? "'" + n : String(n)
+  // 旧版归档直接对浮点百分数执行 toFixed，继续按生成时的算法核验。
+  const currentRounding = m.rounding === 'half-up'
   const expectedSummary: Record<string, string | number> = {
     服务前已覆盖: m.baseline ?? '无明确基线',
     本轮独立问题: summary.total,
@@ -150,8 +153,16 @@ export function reviewDelivery(files: Record<string, Uint8Array>) {
     计划格数: summary.planned,
     有效采样: summary.valid,
     平台提及次数: summary.hits,
-    覆盖率: summary.total ? ((summary.FOUND * 100) / summary.total).toFixed(1) + '%' : '无可用问题',
-    有效采样率: summary.planned ? ((summary.valid / summary.planned) * 100).toFixed(1) + '%' : '无样本',
+    覆盖率: currentRounding
+      ? percent(summary.FOUND, summary.total, '无可用问题')
+      : summary.total
+        ? ((summary.FOUND * 100) / summary.total).toFixed(1) + '%'
+        : '无可用问题',
+    有效采样率: currentRounding
+      ? percent(summary.valid, summary.planned, '无样本')
+      : summary.planned
+        ? ((summary.valid / summary.planned) * 100).toFixed(1) + '%'
+        : '无样本',
   }
   ensure(data.size === table.length, '客户摘要字段重复')
   for (const [k, v] of Object.entries(expectedSummary))

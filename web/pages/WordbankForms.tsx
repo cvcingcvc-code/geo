@@ -3,6 +3,7 @@ import { Download } from 'lucide-react'
 import { list } from '../../shared/project'
 import { templateNames, templateQuestions, type TemplateKey } from '../../shared/industry-templates'
 import { entries } from '../../shared/coverage'
+import { reviewIndex, questionStates } from '../../shared/questions'
 import { sizes, careerThemes, expansionKinds } from '../../shared/wordbank'
 import { readWordbook, exportCSV, makeWordbook } from '../../shared/wordbank-files'
 import type { Question } from '../../server/services/questions'
@@ -219,7 +220,14 @@ export function BulkOperation({
   chosen,
   close,
   done,
-}: BatchProps & { op: 'edit' | 'approve' | 'explore'; chosen: Question[] }) {
+  inspect,
+  keepOnly,
+}: BatchProps & {
+  op: 'edit' | 'approve' | 'explore'
+  chosen: Question[]
+  inspect: (id: string) => void
+  keepOnly: (ids: Set<string>) => void
+}) {
   const { state, act, select, route } = useApp()
   const qids = chosen.map((q) => q.qid)
   const opened = state.rounds.find((r) => r.entry === route.entry && r.scope === 'explore' && !r.sealed)
@@ -233,6 +241,18 @@ export function BulkOperation({
       ),
   )
   const label = edit ? '保存修改' : explore ? '创建探索轮次' : '提交客户复核'
+  const sources = new Map(state.materials.map((m) => [m.id, m]))
+  const groups = new Set<Question[]>()
+  const pending = new Set<string>()
+  const selected = new Set(qids)
+  if (op === 'approve' && !needsCheck.length) {
+    const index = reviewIndex(state.questions)
+    for (const id of qids) {
+      const group = index.get(id)
+      if (group) groups.add(group)
+      else pending.add(id)
+    }
+  }
   const submit = async (v: Record<string, string>) => {
     if (explore) {
       const rid = await act(
@@ -283,6 +303,32 @@ export function BulkOperation({
             .join('、')}
           。
         </Alert>
+      ) : groups.size ? (
+        <>
+          <Alert>
+            所选 {qids.length - pending.size} 条与本批或项目内其他问题近义，共 {groups.size} 组。
+            点击原问核对依据。同一需求请合并为变体，独立需求须逐题说明差异。关闭详情后可继续本批复核。
+          </Alert>
+          <div className="wb-scroll">
+            {[...groups].map((items, i) => (
+              <div className="box" key={items[0].qid}>
+                <b>近义对照 · 第 {i + 1} 组</b>
+                {items.map((q) => (
+                  <div key={q.qid}>
+                    <Button className="link wrap" onClick={() => inspect(q.qid)}>
+                      {selected.has(q.qid) ? '已选' : '项目内'} · {q.qid} · {questionStates[q.status]} ·{' '}
+                      {q.text}
+                    </Button>
+                    <p>{(q.demand && sources.get(q.demand)?.content) || '尚未关联需求资料'}</p>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+          {!!pending.size && (
+            <Button onClick={() => keepOnly(pending)}>仅保留其余 {pending.size} 条继续复核</Button>
+          )}
+        </>
       ) : (
         <Form cancel={close} label={label} submit={submit}>
           {explore ? (
@@ -316,7 +362,7 @@ export function BulkOperation({
                       <b>
                         {q.qid} · {q.text}
                       </b>
-                      <p>{state.materials.find((m) => m.id === q.demand)?.content}</p>
+                      <p>{q.demand && sources.get(q.demand)?.content}</p>
                       <small>需求资料 {q.demand}</small>
                     </div>
                   ))}

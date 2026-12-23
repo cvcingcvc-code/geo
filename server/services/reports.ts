@@ -1,5 +1,6 @@
 import { briefFor, periodSchema, periods } from './brief'
 import { registerChinese } from './chinese-font'
+import { releasesBefore } from './release-state'
 import { stringify } from 'csv-stringify/sync'
 import { zipSync, strToU8 } from 'fflate'
 import { z } from 'zod'
@@ -419,10 +420,34 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
   const proof = db.sql.prepare(
     'SELECT digest,proof FROM attempts WHERE pid=? AND id=? AND purged IS NULL AND expires>?',
   )
-  const decisions = db.sql
-    .prepare(`SELECT DISTINCT d.plan,d.id,d.rid,d.created,l.url,m.due FROM decisions d JOIN rounds rr ON rr.id=d.rid AND d.pid=rr.pid LEFT JOIN sections s ON s.decision=d.id
- LEFT JOIN releases l ON l.versionId=s.versionId AND l.verified<=? AND l.pid=d.pid
- LEFT JOIN reminders m ON m.release=l.id AND m.pid=d.pid AND m.rid=d.rid WHERE d.pid=? AND d.qid=? AND d.created<=? AND rr.entry=? AND rr.scope=?`)
+  const until = d.brief.until
+  const releases = releasesBefore(pid, until)
+  type Decision = {
+    qid: string
+    plan: string
+    id: string
+    rid: string
+    created: number
+    url: string | null
+    due: number | null
+  }
+  const decisions = new Map<string, Decision[]>()
+  for (const entry of db.all<Decision>(
+    `SELECT DISTINCT d.qid,d.plan,d.id,d.rid,d.created,l.url,m.due
+     FROM decisions d JOIN rounds rr ON rr.id=d.rid AND d.pid=rr.pid LEFT JOIN sections s ON s.decision=d.id
+     LEFT JOIN (${releases.sql}) l ON l.versionId=s.versionId AND l.result='通过' AND l.pid=d.pid
+     LEFT JOIN reminders m ON m.release=l.id AND m.pid=d.pid AND m.rid=d.rid
+     WHERE d.pid=? AND d.created<? AND rr.entry=? AND rr.scope=?`,
+    ...releases.params,
+    pid,
+    until,
+    r.entry,
+    r.scope,
+  )) {
+    const plans = decisions.get(entry.qid) ?? []
+    plans.push(entry)
+    decisions.set(entry.qid, plans)
+  }
   for (const row of d.rows) {
     for (const p of platforms) {
       const a = row.meta[p]
@@ -477,8 +502,7 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
       ])
     }
     const m = material.get(pid, row.demand)
-    const until = r.sealed || Date.now()
-    const plans = decisions.all(until, pid, row.qid, until, r.entry, r.scope)
+    const plans = decisions.get(row.qid) ?? []
     for (const rec of plans.length ? plans : [null]) {
       const plan = rec ? (JSON.parse(String(rec.plan)) as import('./content').Plan) : null
       const readable = platforms.every((p) => !row.meta[p].limited)

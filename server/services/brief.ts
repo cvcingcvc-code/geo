@@ -3,6 +3,8 @@ import { day } from '../db'
 import { matrix, type MatrixRow } from './rounds'
 import type { Round } from '../../shared/monitor'
 import { compare, platforms, summarize } from '../../shared/coverage'
+import { percent } from '../../shared/cockpit'
+import { releasesBefore } from './release-state'
 import { z } from 'zod'
 
 export const periods = {
@@ -94,18 +96,15 @@ export function briefFor(
         until,
       )
     : []
+  const releases = releasesBefore(pid, until)
   const posts = scoped
     ? db.all<Post>(
-        `SELECT v.article,v.version,l.channel,CASE WHEN c.result='通过' THEN l.url ELSE '' END url,l.published,
-   COALESCE(c.result,'待核验') status, CASE WHEN c.result='通过' THEN c.created END verified FROM releases l
+        `SELECT v.article,v.version,l.channel,CASE WHEN l.result='通过' THEN l.url ELSE '' END url,l.published,
+   COALESCE(l.result,'待核验') status, CASE WHEN l.result='通过' THEN l.checked END verified FROM (${releases.sql}) l
    JOIN versions v ON v.id=l.versionId AND v.pid=l.pid
-   LEFT JOIN release_checks c ON c.id=(SELECT rc.id FROM release_checks rc WHERE rc.pid=l.pid AND rc.release=l.id AND rc.created<? ORDER BY rc.created DESC,rc.rowid DESC LIMIT 1)
-   WHERE l.pid=? AND l.published>=? AND l.published<? AND l.created<? ORDER BY l.published,l.id`,
-        until,
-        pid,
+   WHERE l.published>=? ORDER BY l.published,l.id`,
+        ...releases.params,
         start,
-        until,
-        until,
       )
     : []
   const checked = posts.filter((x) => x.verified !== null).length
@@ -113,7 +112,7 @@ export function briefFor(
   const approved = articles.filter((x) => x.approved && x.approved >= start).length
   const problems = rows.filter((x) => x.result !== 'FOUND')
   const count = rows.filter((x) => x.result === 'FOUND').length
-  const rate = rows.length ? ((count * 100) / rows.length).toFixed(1) + '%' : '无可用问题'
+  const rate = percent(count, rows.length, '无可用问题')
   const valid = rows.reduce((n, x) => n + platforms.filter((p) => x.cells[p] !== 'UNKNOWN').length, 0)
   const observed = rows.reduce(
     (n, x) =>

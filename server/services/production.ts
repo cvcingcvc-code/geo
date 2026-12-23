@@ -55,6 +55,17 @@ function prepare(ctx: Ctx, b: Batch) {
   const { db, pid } = ctx
   const session = b.rid ? round(ctx, b.rid) : null
   if (session) ensure(session.scope === 'formal' && session.sealed, '请选择已封存的正式轮次')
+  const signed = new Set(
+    session
+      ? db
+          .all<{ qid: string }>(
+            'SELECT qid FROM active_consents WHERE pid=? AND entry=?',
+            pid,
+            session.entry,
+          )
+          .map((v) => v.qid)
+      : [],
+  )
   const rows = new Map((session ? readRows(ctx, session) : []).map((row) => [row.qid, row]))
   const latest = new Map<string, ReturnType<typeof decisions>[number]>()
   for (const d of session ? decisions(ctx) : []) {
@@ -86,7 +97,7 @@ function prepare(ctx: Ctx, b: Batch) {
     const plan = productionPlan(profile, sources, q, row, decision, !!endorsed)
     let reason = ''
     if (!session) reason = '候选选题。需需求资料、客户签认、正式检测与逐题事实核实。'
-    else if (!q.confirmedAt || !row?.demand) reason = '请核对客户签认与独立需求资料。'
+    else if (!signed.has(q.qid) || !q.confirmedAt || !row?.demand) reason = '请核对客户签认与独立需求资料。'
     else if (row.result === 'PENDING') reason = '待核实。先补齐有效采样，封存后按新轮次建批。'
     else if (!chosen) reason = '缺少发文决策与对应的公开事实。'
     else if (!canWrite(chosen.action)) reason = '现有决策要求先' + chosen.action + '。'
@@ -189,6 +200,82 @@ function createBatch(ctx: Ctx, body: unknown) {
   return id
 }
 
+// 一个候选批次可以分次满足条件。同一原始任务最多进入一个执行批次，保留原有排期和负责人。
+function promoteBatch(ctx: Ctx, body: unknown) {
+  operations(ctx)
+  const { batch, rid } = z.object({ batch: required(), rid: required() }).parse(body)
+  const { pid, db, user } = ctx
+  const original = db.one<Batch>('SELECT * FROM production_batches WHERE pid=? AND id=?', pid, batch)
+  ensure(
+    !original.rid && (original.source === 'career' || original.source === 'candidates'),
+    '请选择候选排期批次',
+  )
+  ensure(
+    defaultChannels.includes(original.channel) ||
+      channels(ctx).some((c) => c.name === original.channel && c.active),
+    '渠道已停用，请核对渠道配置',
+  )
+  const available = new Map(prepare(ctx, { ...original, rid }).map((x) => [x.q.qid, x]))
+  const pending = db.all<Item>(
+    `SELECT i.* FROM production_items i WHERE i.pid=? AND i.batch=? AND i.article IS NULL
+ AND i.id NOT IN (SELECT json_extract(x.plan,'$.originItem') FROM production_items x WHERE x.pid=? AND json_extract(x.plan,'$.originItem') IS NOT NULL) ORDER BY i.position`,
+    pid,
+    batch,
+    pid,
+  )
+  const eligible = pending.flatMap((task) => {
+    const x = available.get(task.qid)
+    const before = JSON.parse(task.plan) as ProductionPlan
+    if (!x || x.reason || !x.decision || x.q.text !== before.text) return []
+    return [{ task, plan: { ...x.plan, originItem: task.id } }]
+  })
+  ensure(
+    eligible.length,
+    '没有可转入的选题。请核对原问、签认、检测、有效资料和同渠道发文决策，已转入的选题不会重复使用。',
+  )
+  const id = uid('batch'),
+    now = Date.now()
+  db.run(
+    'INSERT INTO production_batches VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    id,
+    pid,
+    original.source,
+    rid,
+    eligible.length,
+    original.owner,
+    original.channel,
+    original.format,
+    original.start,
+    original.days,
+    user.id,
+    now,
+  )
+  for (const [idx, { task, plan }] of eligible.entries()) {
+    db.run(
+      'INSERT INTO production_items VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?)',
+      uid('task'),
+      pid,
+      id,
+      idx + 1,
+      task.qid,
+      task.title,
+      json(plan),
+      task.owner,
+      task.scheduled,
+      '',
+      now,
+    )
+    db.run(
+      'UPDATE production_items SET reason=?,updated=? WHERE pid=? AND id=?',
+      '已转入执行批次 ' + id,
+      now,
+      pid,
+      task.id,
+    )
+  }
+  return id
+}
+
 function draftBatch(ctx: Ctx, body: unknown) {
   operations(ctx)
   const { batch, item } = z.object({ batch: required(), item: required().optional() }).parse(body)
@@ -208,6 +295,7 @@ function draftBatch(ctx: Ctx, body: unknown) {
     )
   for (const work of pending) {
     if (item && work.id !== item) continue
+    const previous = JSON.parse(work.plan) as ProductionPlan
     const x = current.get(work.qid)
     let article: string | null = null
     let reason = x?.reason ?? '问题、资料或发文范围发生变化，请重新核对。'
@@ -232,7 +320,7 @@ function draftBatch(ctx: Ctx, body: unknown) {
       'UPDATE production_items SET article=?,reason=?,plan=?,updated=? WHERE pid=? AND id=? AND article IS NULL',
       article,
       reason,
-      x ? json(x.plan) : work.plan,
+      x ? json({ ...x.plan, originItem: previous.originItem }) : work.plan,
       Date.now(),
       pid,
       work.id,
@@ -318,6 +406,7 @@ function importReleases(ctx: Ctx, body: unknown) {
 
 export const productionCommands = {
   创建生产批次: createBatch,
+  转入执行批次: promoteBatch,
   按批起草: draftBatch,
   批量排期: reschedule,
   批量回填发布: importReleases,

@@ -1,4 +1,4 @@
-import { portfolio } from '../server/services/portfolio'
+import { portfolio, exportPortfolio } from '../server/services/portfolio'
 import { expenses } from '../server/services/expenses'
 import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
@@ -189,6 +189,7 @@ async function api(db: NodeStore, req: Request) {
   const ctx = access(db, user, pid)
   const query = Object.fromEntries(url.searchParams)
   if (!op && read) return json(db.transaction(() => workspace(ctx, query), true))
+  if (!read && op === 'portfolio' && id && !sub) return json(exportPortfolio(ctx, id, body))
   if (!read && op === 'actions') {
     const { action, data } = z.object({ action: z.string(), data: z.unknown() }).parse(body)
     ensure(

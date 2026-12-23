@@ -15,6 +15,7 @@ export const publicationIntervals = [1, 3, 7, 14, 30]
 export type BatchSource = keyof typeof batchSources
 export type ScheduleState = keyof typeof retestLabels
 export type ProductionPlan = {
+  originItem?: string
   text: string
   keyword: string
   intent: string

@@ -141,19 +141,7 @@ function Shared({ id }: { id: string }) {
 }
 export function Reports() {
   const {
-    state: {
-      scheduled,
-      round: r,
-      rounds,
-      reports,
-      shares,
-      draws,
-      summary: s,
-      feedback,
-      rows,
-      consents,
-      project: p,
-    },
+    state: { round: r, rounds, reports, shares, draws, summary: s, feedback, rows, consents, project: p },
     route,
     ops,
     canReview,
@@ -327,51 +315,7 @@ export function Reports() {
             ? '这里是演示项目。可导出本轮报告，定时生成需要在正式服务器运行。'
             : '按北京时间 07:00 汇总截至昨日的已封存数据，07:30 生成并校验交付包。周一附周报，月初附上个自然月月报，服务结束次日附服务总结。仅供下载，不会自动外发。'}
         </p>
-        <div className="scroll-box">
-          {scheduled
-            .filter((s) => s.entry === route.entry)
-            .map((job) => (
-              <div className="list-row" key={job.id}>
-                <div>
-                  <b>
-                    {fmt(job.cutoff - 1)} ·{' '}
-                    {
-                      { round: '本轮', day: '日报', week: '周报', month: '月报', service: '服务总结' }[
-                        job.period
-                      ]
-                    }{' '}
-                    · {entries[job.entry]}
-                  </b>
-                  <small>
-                    {
-                      { summarized: '等待生成', building: '正在生成', ready: '已校验', failed: '生成失败' }[
-                        job.status
-                      ]
-                    }{' '}
-                    · {job.note}
-                  </small>
-                </div>
-                {job.status === 'ready' && (
-                  <Action
-                    className="small"
-                    run={() =>
-                      downloadFile(
-                        `/api/projects/${route.pid}/daily/${job.id}`,
-                        `基连互动-${job.period}-${job.cutoff}.zip`,
-                      )
-                    }
-                  >
-                    下载交付包
-                  </Action>
-                )}
-                {job.status === 'failed' && ops && (
-                  <Action className="small" run={() => act('重试交付', { id: job.id })}>
-                    重新生成
-                  </Action>
-                )}
-              </div>
-            ))}
-        </div>
+        <ScheduledDelivery key={route.pid + '/' + route.entry + '/' + (ops || canReview)} />
       </Card>
       {ops && report && (
         <Card
@@ -492,5 +436,121 @@ export function Reports() {
       {mode === 'export' && <ExportPanel close={close} />}
       {issue && ref && <Evidence row={issue} platform={ref.platform} close={() => open('')} />}
     </>
+  )
+}
+
+function ScheduledDelivery() {
+  const {
+    state: { scheduled },
+    route,
+    session,
+    ops,
+    client,
+    act,
+    reload,
+  } = useApp()
+  const [status, filter] = useState('all')
+  const [index, page] = useState(0)
+  if (session.demo) return null
+  const jobs = scheduled.filter((s) => s.pid === route.pid && s.entry === route.entry)
+  const selected = jobs.filter((job) => {
+    if (status === 'late') return job.late
+    if (status === 'rebuild') return job.rebuild
+    if (status === 'pending') return job.status !== 'ready'
+    return true
+  })
+  const size = 12
+  const count = Math.max(1, Math.ceil(selected.length / size))
+  const active = Math.min(index, count - 1)
+  return (
+    <div className="stack tight">
+      <div className="actions">
+        {!client && (
+          <Choice
+            label="筛选定时交付"
+            value={status}
+            options={{
+              all: '全部任务（' + jobs.length + '）',
+              pending: '未就绪（' + jobs.filter((j) => j.status !== 'ready').length + '）',
+              late: '首交逾期（' + jobs.filter((j) => j.late).length + '）',
+              rebuild: '重建任务（' + jobs.filter((j) => j.rebuild).length + '）',
+            }}
+            change={(value) => {
+              filter(value)
+              page(0)
+            }}
+          />
+        )}
+        <Action className="small" run={reload}>
+          刷新交付状态
+        </Action>
+      </div>
+      <small>
+        按更新时间排序，显示本入口最近通过验收的 60 份交付包
+        {client ? '。' : '和全部未就绪任务。已通过验收的包若需重建，单独标记。'}
+      </small>
+      {selected.length === 0 ? (
+        <small>当前没有符合条件的交付包。</small>
+      ) : (
+        <div className="scroll-box" key={status + '/' + active}>
+          {selected.slice(active * size, (active + 1) * size).map((job) => (
+            <div className="list-row" key={job.id}>
+              <div>
+                <b>
+                  {fmt(job.cutoff - 1)} ·
+                  {
+                    { round: '本轮', day: '日报', week: '周报', month: '月报', service: '服务总结' }[
+                      job.period
+                    ]
+                  }{' '}
+                  · {entries[job.entry]}
+                </b>
+                {job.late && <Tag tone="warn">首交逾期</Tag>}
+                {job.rebuild && <Tag tone="warn">{job.status === 'failed' ? '需重建' : '重建中'}</Tag>}
+                <small>
+                  {
+                    { summarized: '等待生成', building: '正在生成', ready: '已校验', failed: '未就绪' }[
+                      job.status
+                    ]
+                  }{' '}
+                  · {job.note}
+                </small>
+              </div>
+              {job.status === 'ready' && (
+                <Action
+                  className="small"
+                  run={() =>
+                    downloadFile(
+                      `/api/projects/${route.pid}/daily/${job.id}`,
+                      `基连互动-${job.period}-${job.cutoff}.zip`,
+                    )
+                  }
+                >
+                  下载交付包
+                </Action>
+              )}
+              {job.status === 'failed' && ops && (
+                <Action className="small" run={() => act('重试交付', { id: job.id, entry: route.entry })}>
+                  重新生成
+                </Action>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {count > 1 && (
+        <div className="actions">
+          <small className="spacer">
+            第 {active + 1} / {count} 页
+          </small>
+          <Button className="small" disabled={active === 0} onClick={() => page(active - 1)}>
+            上一页
+          </Button>
+          <Button className="small" disabled={active + 1 >= count} onClick={() => page(active + 1)}>
+            下一页
+          </Button>
+        </div>
+      )}
+    </div>
   )
 }

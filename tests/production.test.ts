@@ -405,3 +405,66 @@ test('调度前复查发布状态，权限变更与暂停阻止自动轮次', (t
   assert.equal(db.count('SELECT count(*) n FROM jobs'), 0)
   db.close()
 })
+
+test('候选排期仅按证据齐全的同入口封存原问转入执行，保留排期并拒绝重复', () => {
+  const env = baseline()
+  const { operator, rid, other, client, db, pid } = env
+  try {
+    const batch = commands.创建生产批次(operator, { ...config, source: 'candidates' })
+    const start = Date.now() + day * 2
+    commands.批量排期(operator, { batch, start, days: 30, owner: '转交编辑' })
+    const origin = productionState(operator).items[0]
+    const promote = (ctx = operator) => commands.转入执行批次(ctx, { batch, rid })
+    assert.throws(() => promote(other))
+    assert.throws(() => promote(client))
+    assert.throws(() => promote(), /没有可转入/)
+    approvedSource(env)
+    const old = db.one<{ plan: string }>(
+      'SELECT plan FROM production_items WHERE pid=? AND id=?',
+      pid,
+      origin.id,
+    ).plan
+    db.run("UPDATE production_items SET plan=json_set(plan,'$.text','变更过的原问') WHERE id=?", origin.id)
+    assert.throws(() => promote(), /没有可转入/)
+    db.run('UPDATE production_items SET plan=? WHERE id=?', old, origin.id)
+    const next = promote()
+    assert.throws(() => promote(), /没有可转入/)
+    assert.equal(articles(operator).length, 0)
+    const item = () => productionState(operator).items.find((x) => x.batch === next)!
+    assert.equal(item().title, origin.title)
+    assert.equal(item().scheduled, start)
+    assert.equal(item().owner, '转交编辑')
+    assert.equal(item().plan.originItem, origin.id)
+    commands.按批起草(operator, { batch: next })
+    assert.equal(articles(operator).length, 1)
+    assert.equal(item().plan.originItem, origin.id)
+    assert.throws(() => promote(), /没有可转入/)
+    assert.throws(() => commands.转入执行批次(operator, { batch: next, rid }))
+  } finally {
+    db.close()
+  }
+})
+
+test('职场排期保留原始选题，不允许其他渠道的发文决策进入执行批次', () => {
+  const env = baseline()
+  const { operator, rid, db, pid } = env
+  try {
+    approvedSource(env)
+    db.run("INSERT INTO career_spaces VALUES(?,1,?,'[]','[]',?)", pid, rid, Date.now())
+    db.run("INSERT INTO career_plan VALUES(?,'Q011',5,'签约前怎样确认计价范围','官网',1)", pid)
+    const start = Date.now()
+    const create = (channel: string) =>
+      commands.创建生产批次(operator, { ...config, start, channel, source: 'career' })
+    const wrong = create('百度百家号')
+    assert.throws(() => commands.转入执行批次(operator, { batch: wrong, rid }), /没有可转入/)
+    const batch = create('官网')
+    const next = commands.转入执行批次(operator, { batch, rid })
+    const item = productionState(operator).items.find((x) => x.batch === next)!
+    assert.equal(item.title, '签约前怎样确认计价范围')
+    assert.equal(item.scheduled, start + 4 * day)
+    assert.equal(item.article, null)
+    assert.equal(productionState(operator).batches.find((x) => x.id === next)?.rid, rid)
+  } finally {
+    db.close()
+  }
+})
