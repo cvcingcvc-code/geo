@@ -5,26 +5,43 @@ import {
   BarChart3,
   Bot,
   CheckCircle2,
+  ClipboardCopy,
   Cpu,
   Download,
   FileBarChart2,
   FileText,
+  FlaskConical,
   History,
   Layers,
   MessageSquareText,
+  Plus,
   ScanSearch,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
   Waypoints,
 } from 'lucide-react'
-import { entries, type Platform } from '../../shared/coverage'
+import {
+  entries,
+  platforms,
+  platformNames,
+  verdicts,
+  type Cell,
+  type Cells,
+  type Platform,
+} from '../../shared/coverage'
 import type { TemplateKey } from '../../shared/industry-templates'
 import {
+  auditCustomPrompt,
+  buildDiagnosisBrief,
   buildDiagnosisPreview,
   diagnosisIndustryOptions,
   diagnosisPlatformStatuses,
+  evaluateCoverageLab,
   generateDiagnosisTemplateCsv,
+  nextCellState,
+  type DiagnosisCandidateQuestion,
 } from '../../shared/diagnosis'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
@@ -63,24 +80,71 @@ export function Diagnosis() {
   const [creating, setCreating] = useState(false)
 
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
+  const [customQuestions, setCustomQuestions] = useState<DiagnosisCandidateQuestion[]>([])
+  const [customPrompt, setCustomPrompt] = useState('')
 
-  const previewQuestions = useMemo(
+  // 创新模块 1：口径实验室状态（复用 shared/coverage.ts 的真实 resultOf）
+  const [labCells, setLabCells] = useState<Cells>({
+    doubao: 'HIT',
+    qwen: 'MISS',
+    yuanbao: 'UNKNOWN',
+    deepseek: 'MISS',
+  })
+  const labResult = useMemo(() => evaluateCoverageLab(labCells), [labCells])
+
+  const baseQuestions = useMemo(
     () => buildDiagnosisPreview({ brand: brand || '示例品牌', aliases, industry, region, website }),
     [brand, aliases, industry, region, website],
   )
-  const naturalQuestions = useMemo(
-    () => previewQuestions.filter((q) => q.kind === 'natural'),
-    [previewQuestions],
+  const allQuestions = useMemo(
+    () => [...baseQuestions, ...customQuestions],
+    [baseQuestions, customQuestions],
   )
+  const naturalQuestions = useMemo(() => allQuestions.filter((q) => q.kind === 'natural'), [allQuestions])
   const brandCheckQuestions = useMemo(
-    () => previewQuestions.filter((q) => q.kind === 'brand_check'),
-    [previewQuestions],
+    () => allQuestions.filter((q) => q.kind === 'brand_check'),
+    [allQuestions],
   )
 
+  const promptAudit = useMemo(() => {
+    if (!customPrompt.trim()) return null
+    return auditCustomPrompt({
+      prompt: customPrompt,
+      brand: brand.trim() || '示例品牌',
+      aliases,
+      website,
+      existing: allQuestions,
+    })
+  }, [customPrompt, brand, aliases, website, allQuestions])
+
   const isSelected = (id: string) => selectedIds[id] !== false
-  const selectedQuestions = previewQuestions.filter((q) => isSelected(q.id))
+  const selectedQuestions = allQuestions.filter((q) => isSelected(q.id))
   const selectedNaturalCount = naturalQuestions.filter((q) => isSelected(q.id)).length
   const selectedBrandCount = brandCheckQuestions.filter((q) => isSelected(q.id)).length
+
+  const briefText = useMemo(
+    () =>
+      buildDiagnosisBrief({
+        brand: brand.trim() || '示例品牌',
+        aliases,
+        industry,
+        region,
+        website,
+        selectedQuestions,
+        totalNatural: naturalQuestions.length,
+        totalBrandCheck: brandCheckQuestions.length,
+      }),
+    [
+      brand,
+      aliases,
+      industry,
+      region,
+      website,
+      selectedQuestions,
+      naturalQuestions.length,
+      brandCheckQuestions.length,
+    ],
+  )
 
   function openWizard(e?: FormEvent) {
     if (e) e.preventDefault()
@@ -91,6 +155,8 @@ export function Diagnosis() {
     }
     setError('')
     setSelectedIds({})
+    setCustomQuestions([])
+    setCustomPrompt('')
     setStep(1)
     setView('wizard')
   }
@@ -117,12 +183,45 @@ export function Diagnosis() {
     setStep(3)
   }
 
+  function handleAddCustomQuestion() {
+    const text = customPrompt.trim()
+    if (!text || !promptAudit) return
+    if (promptAudit.status === 'duplicate') {
+      notify(`已拦截：${promptAudit.label}`)
+      return
+    }
+    const isBrand = promptAudit.kind === 'brand_check'
+    const nextIndex = customQuestions.length + 1
+    const q: DiagnosisCandidateQuestion = {
+      id: `${isBrand ? 'BC' : 'DC'}-${String(nextIndex).padStart(2, '0')}`,
+      kind: promptAudit.kind,
+      phase: isBrand ? '品牌核查' : '自定义场景',
+      prompt: text,
+      counted: !isBrand,
+      note: isBrand ? '体检识别为品牌定向词，已自动隔离至自查' : '自定义问句，待客户签认后计入发现分母',
+      demand: isBrand ? '品牌主动核查需求' : '客户补充的真实问法',
+      material: isBrand ? '官方简介与公开案例' : '对应场景的产品说明或公开可核验证据',
+    }
+    setCustomQuestions((prev) => [...prev, q])
+    setCustomPrompt('')
+    notify(isBrand ? '已自动归入「品牌自查题」，不污染发现分母' : '已加入「自然发现题」草稿')
+  }
+
   function handleDownloadTemplate() {
     const cleanBrand = brand.trim() || 'brand'
     const csv = generateDiagnosisTemplateCsv(cleanBrand, selectedQuestions)
     const filename = `GEO-diagnosis-${cleanBrand.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}.csv`
     triggerCsvDownload(filename, csv)
-    notify('已下载人工采样模板（UTF-8 CSV，可用 Excel 打开）')
+    notify('已下载人工采样模板（UTF-8 CSV，含补证建议列）')
+  }
+
+  async function handleCopyBrief() {
+    try {
+      await navigator.clipboard.writeText(briefText)
+      notify('已复制一页纸诊断执行单（可直接粘贴到群聊或文档）')
+    } catch {
+      notify('当前浏览器限制自动复制，请手动选中文本框复制')
+    }
   }
 
   async function handleCreateProject() {
@@ -202,7 +301,7 @@ export function Diagnosis() {
           <section className="diag-hero" aria-label="品牌 AI 可见度诊断入口">
             <span className="diag-hero-eyebrow">
               <ShieldCheck size={14} />
-              按独立问题统计 · 可追溯证据 · 不编造总分
+              问句防作弊体检 · 三态口径实验室 · 一页纸执行单
             </span>
             <h1 className="diag-hero-title">
               <span className="diag-hero-icon" aria-hidden="true">
@@ -311,6 +410,93 @@ export function Diagnosis() {
             </p>
           </section>
 
+          {/* 创新模块 1：口径实验室（真实调用 shared/coverage.ts） */}
+          <section className="diag-lab" aria-label="口径实验室">
+            <div className="diag-lab-head">
+              <div>
+                <h2>
+                  <FlaskConical size={18} style={{ color: '#2563eb' }} />
+                  口径实验室：点击切换平台结果，看真实判定差异
+                </h2>
+                <p>为什么我们不给模糊总分？这里直接调用平台底层三态真值表实时计算。</p>
+              </div>
+              <div className="diag-lab-presets">
+                <Button
+                  className="small"
+                  onClick={() =>
+                    setLabCells({ doubao: 'HIT', qwen: 'HIT', yuanbao: 'HIT', deepseek: 'HIT' })
+                  }
+                >
+                  4 平台全命中
+                </Button>
+                <Button
+                  className="small"
+                  onClick={() =>
+                    setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'UNKNOWN', deepseek: 'MISS' })
+                  }
+                >
+                  1 平台失败
+                </Button>
+                <Button
+                  className="small"
+                  onClick={() =>
+                    setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'MISS', deepseek: 'MISS' })
+                  }
+                >
+                  全未提及
+                </Button>
+              </div>
+            </div>
+
+            <div className="diag-lab-grid">
+              <div className="diag-lab-toggles">
+                {platforms.map((p) => {
+                  const val: Cell = labCells[p] ?? 'UNKNOWN'
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      className={`diag-toggle-btn ${val}`}
+                      onClick={() =>
+                        setLabCells((prev) => ({
+                          ...prev,
+                          [p]: nextCellState[prev[p] ?? 'UNKNOWN'],
+                        }))
+                      }
+                    >
+                      <strong>{platformNames[p]}</strong>
+                      <span className="diag-toggle-pill">{verdicts[val]}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className={`diag-lab-result ${labResult.verdict}`}>
+                <div>
+                  <small>本问题最终判定（shared/coverage.ts）</small>
+                  <div className="diag-lab-verdict">{labResult.verdictLabel}</div>
+                </div>
+                <p style={{ fontSize: 12, lineHeight: 1.65 }}>{labResult.explanation}</p>
+                <small>
+                  有效采样 {labResult.valid}/4 · 命中格 {labResult.hits} · 待核 {labResult.pending}
+                </small>
+              </div>
+            </div>
+
+            <div className="diag-lab-compare">
+              <div className="diag-compare-card">
+                <strong>对照示例：同样 10 题、12 个命中格</strong>
+                <div className="diag-compare-num">甲企业：仅 3 条独立覆盖</div>
+                <small>集中命中 3 题 × 每题 4 平台，按“次数”算很虚胖，实际只覆盖 3 个问题。</small>
+              </div>
+              <div className="diag-compare-card">
+                <strong>同一份投入，真实独立问题口径</strong>
+                <div className="diag-compare-num">乙企业：9 条独立覆盖</div>
+                <small>3 题各 2 格 + 6 题各 1 格，真实触达范围是甲企业的 3 倍。</small>
+              </div>
+            </div>
+          </section>
+
           <section className="diag-why" aria-label="为什么要做 AI 可见度诊断">
             <span className="diag-why-eyebrow">为什么要做 AI 可见度诊断</span>
             <h2>客户不用搜索引擎，直接问 AI 工具</h2>
@@ -324,8 +510,8 @@ export function Diagnosis() {
                 <span className="diag-value-icon" aria-hidden="true">
                   <Layers size={18} />
                 </span>
-                <h3>按独立问题统计</h3>
-                <p>跨平台只按独立问题去重计数，不因重复提问、发文章或历史提及虚增覆盖率。</p>
+                <h3>问句防作弊体检</h3>
+                <p>实时识别品牌定向词、域名泄漏和同义重复问句，避免把自查或换词重复算作覆盖。</p>
               </div>
               <div className="diag-value-card">
                 <span className="diag-value-icon" aria-hidden="true">
@@ -338,8 +524,8 @@ export function Diagnosis() {
                 <span className="diag-value-icon" aria-hidden="true">
                   <CheckCircle2 size={18} />
                 </span>
-                <h3>每条结论可追溯证据</h3>
-                <p>自然发现题与品牌自查题严格分离，每个数字都可回查原问、平台、时间与回答正文。</p>
+                <h3>每条结论可追溯补证</h3>
+                <p>每道题自带建议准备的真实材料清单，输出一页纸执行单，从诊断直接接到内容整改。</p>
               </div>
             </div>
           </section>
@@ -366,11 +552,11 @@ export function Diagnosis() {
             </div>
             <div className={`diag-step ${step === 2 ? 'active' : step > 2 ? 'done' : ''}`} role="listitem">
               <span className="diag-step-num">2</span>
-              <span>待验证问题预览</span>
+              <span>题单与防作弊体检</span>
             </div>
             <div className={`diag-step ${step === 3 ? 'active' : ''}`} role="listitem">
               <span className="diag-step-num">3</span>
-              <span>选择检测方式</span>
+              <span>执行单与检测方式</span>
             </div>
           </div>
 
@@ -438,7 +624,7 @@ export function Diagnosis() {
                 </Alert>
               )}
               <div className="diag-wizard-footer">
-                <small>点击下一步生成“自然发现”与“品牌自查”分离的待验证题单。</small>
+                <small>点击下一步生成“自然发现”与“品牌自查”分离的待验证题单，并开启实时防作弊体检。</small>
                 <Button className="primary" onClick={nextFromStep1}>
                   下一步：预览问题清单
                   <ArrowRight />
@@ -449,9 +635,40 @@ export function Diagnosis() {
 
           {step === 2 && (
             <div className="stack">
-              <Alert kind="info">
-                以下问题仅作诊断草稿。按规则，客户签认并冻结题库后，才正式计入覆盖统计。带品牌名的提问单列为自查，不计入自然发现分母。
-              </Alert>
+              {/* 创新模块 2：自定义问句实时防作弊体检器 */}
+              <div className="diag-auditor">
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
+                    <ShieldAlert size={16} style={{ color: '#2563eb' }} />
+                    自定义问句防作弊体检器
+                  </h3>
+                  <small>粘贴任意问题，实时检测品牌词泄漏与同义重复</small>
+                </div>
+                <div className="diag-auditor-row">
+                  <input
+                    className="diag-auditor-input"
+                    aria-label="输入想检测的自定义问题"
+                    placeholder={`试试输入：${brand || '品牌名'}靠谱吗？或输入新的选型问题`}
+                    value={customPrompt}
+                    onChange={(e) => setCustomPrompt(e.target.value)}
+                  />
+                  <Button
+                    className="small primary"
+                    disabled={!promptAudit || promptAudit.status === 'duplicate'}
+                    onClick={handleAddCustomQuestion}
+                  >
+                    <Plus size={14} />
+                    加入题单
+                  </Button>
+                </div>
+                {promptAudit && (
+                  <div className={`diag-audit-box ${promptAudit.status}`} role="status">
+                    <strong>{promptAudit.label}</strong>
+                    <span>{promptAudit.reason}</span>
+                    <span>建议：{promptAudit.suggestion}</span>
+                  </div>
+                )}
+              </div>
 
               <div className="diag-q-group">
                 <div className="diag-q-group-head">
@@ -475,6 +692,7 @@ export function Diagnosis() {
                           <span>阶段：{q.phase}</span>
                           <span>{q.note}</span>
                         </div>
+                        <div className="diag-evidence-tip">补证建议：{q.material}</div>
                       </div>
                     </label>
                   ))}
@@ -500,7 +718,7 @@ export function Diagnosis() {
                         <strong>{q.prompt}</strong>
                         <div className="diag-q-meta">
                           <span>{q.id}</span>
-                          <span>{q.phase}</span>
+                          <span>阶段：{q.phase}</span>
                           <span>{q.note}</span>
                         </div>
                       </div>
@@ -532,8 +750,7 @@ export function Diagnosis() {
                   </div>
                   <p>
                     下载包含已选 <b>{selectedQuestions.length}</b> 题（自然发现 {selectedNaturalCount}{' '}
-                    题、品牌自查 {selectedBrandCount} 题）的标准 CSV
-                    模板，按四个平台新会话手工记录，不产生任何接口费用。
+                    题、品牌自查 {selectedBrandCount} 题）的标准 CSV 模板，附补证材料清单，零接口费用。
                   </p>
                   <div className="actions">
                     <Button className="primary" onClick={handleDownloadTemplate}>
@@ -557,6 +774,21 @@ export function Diagnosis() {
                     <Button disabled>暂未开通付费调用</Button>
                   </div>
                 </div>
+              </div>
+
+              {/* 创新模块 3：一页纸诊断执行单 */}
+              <div className="diag-brief">
+                <div className="diag-brief-head">
+                  <div>
+                    <h3 style={{ fontSize: 14 }}>一页纸诊断执行单（可直接发给老板或客户）</h3>
+                    <small>自动汇总本轮冻结口径、计划格数、补证清单与未授权拦截说明。</small>
+                  </div>
+                  <Button className="small" onClick={() => void handleCopyBrief()}>
+                    <ClipboardCopy size={14} />
+                    复制执行单
+                  </Button>
+                </div>
+                <pre className="diag-brief-pre">{briefText}</pre>
               </div>
 
               {ops && (
