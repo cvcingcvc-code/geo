@@ -12,7 +12,8 @@ import './pages/wordbank.css'
 import './pages/competition.css'
 import './style.css'
 import { Overview } from './pages/Overview'
-import { BookOpen, Layers3 } from 'lucide-react'
+import { Diagnosis } from './pages/Diagnosis'
+import { BookOpen, Layers3, Sparkles } from 'lucide-react'
 import { useState, useEffect, useRef, type ComponentType, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -89,6 +90,7 @@ const links = [
     label: '工作台',
     items: [
       { page: 'home', label: '检索概览', icon: Activity, view: Overview },
+      { page: 'diagnosis', label: '品牌诊断', icon: Sparkles, view: Diagnosis },
       { page: 'cockpit', label: '客户驾驶舱', icon: ChartNoAxesCombined, view: Cockpit },
       {
         page: 'showcase',
