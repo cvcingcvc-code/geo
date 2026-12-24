@@ -1,11 +1,8 @@
-import { Showcase } from './components/Showcase'
 import { Cockpit } from './pages/Cockpit'
 import { ChartNoAxesCombined, ListPlus, Layers } from 'lucide-react'
 import { Examples } from './components/Examples'
 import { Workflow } from 'lucide-react'
 import { Lightbulb, FilePenLine, Send } from 'lucide-react'
-import { Reports } from './pages/Reports'
-import { Monitor, Permissions } from './pages/Monitor'
 import { ShieldCheck, FileBarChart2 } from 'lucide-react'
 import './pages/production.css'
 import './pages/wordbank.css'
@@ -57,7 +54,7 @@ function PageUnavailable() {
     </section>
   )
 }
-// 入口、客户驾驶舱和概览随首屏加载。写稿与词库按工作流拆分，出错时保留导航。
+// 入口、客户驾驶舱和概览随首屏加载。其余页面按工作流拆分懒加载，出错时保留导航。
 function deferred(load: () => Promise<ComponentType>) {
   return lazy(async () => {
     let timer: number | undefined
@@ -85,6 +82,12 @@ const Questions = deferred(() => import('./pages/library').then((m) => m.Questio
 const Wordbank = deferred(() => import('./pages/library').then((m) => m.Wordbank))
 const Jobs = deferred(() => import('./pages/library').then((m) => m.Jobs))
 const Diagnosis = deferred(() => import('./pages/Diagnosis').then((m) => m.Diagnosis))
+const Reports = deferred(() => import('./pages/Reports').then((m) => m.Reports))
+const Monitor = deferred(() => import('./pages/Monitor').then((m) => m.Monitor))
+const Permissions = deferred(() => import('./pages/Monitor').then((m) => m.Permissions))
+const ShowcaseStandalone = deferred(() =>
+  import('./components/Showcase').then((m) => () => <m.Showcase standalone />),
+)
 const links = [
   {
     label: '工作台',
@@ -96,7 +99,7 @@ const links = [
         page: 'showcase',
         label: '运营演练',
         icon: Workflow,
-        view: () => <Showcase standalone />,
+        view: ShowcaseStandalone,
         demo: true,
         admin: true,
       },

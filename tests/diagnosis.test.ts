@@ -803,6 +803,12 @@ test('diagnosisIterations tracks round-over-round gained, lost, and persistent g
     fillRound(r1, { IT1: true, IT2: false, IT3: false })
     seal(adminCtx, { rid: r1 })
 
+    // 轮次间隙执行一次官网 GEO 可读性自检（用于验证归因时间轴按时序串联整改与复测）
+    saveWebsiteAudit(operator, {
+      url: 'https://demo-geo.example/faq',
+      content: `${brand} 常见问题 FAQ：交付周期、费用标准与售后保障边界说明，附真实案例编号与可核验验收流程。`,
+    })
+
     // Round 2: IT1 掉出(lost), IT2 新增(gained), IT3 持续未命中(persistent gap)
     const r2 = startRound(operator, { entry: 'demo', label: '第2轮复测' })
     fillRound(r2, { IT1: false, IT2: true, IT3: false })
@@ -826,6 +832,13 @@ test('diagnosisIterations tracks round-over-round gained, lost, and persistent g
       ['IT3'],
     )
     assert.equal(iter.netChange, 0)
+
+    // 归因时间轴包含 2 轮复测 + 1 次官网体检，且按时间先后排序
+    assert.equal(iter.actionTimeline.length, 3)
+    assert.equal(iter.actionTimeline.filter((e) => e.kind === 'round').length, 2)
+    assert.equal(iter.actionTimeline.filter((e) => e.kind === 'audit').length, 1)
+    assert.ok(iter.actionTimeline[0].timestamp <= iter.actionTimeline[1].timestamp)
+    assert.ok(iter.actionTimeline[1].timestamp <= iter.actionTimeline[2].timestamp)
   } finally {
     env.db.close()
   }

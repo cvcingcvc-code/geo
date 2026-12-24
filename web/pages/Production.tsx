@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { zipSync, strToU8 } from 'fflate'
 import { CalendarClock, ClipboardList, Download, Plus, Search, Upload } from 'lucide-react'
 import { batchSources, channelNotes, publicationIntervals, type BatchSource } from '../../shared/production'
 import { importLabels, listCSV, releaseRows, channelDraft } from '../../shared/production-files'
@@ -275,7 +276,6 @@ function Export({ close, batch }: { close: () => void; batch: Batch }) {
           const b = state.production.batches.find((x) => x.id === batch.id)
           if (!b || !['admin', 'operator'].includes(state.role))
             throw Error('批次不可访问，请检查项目与权限。')
-          const { zipSync, strToU8 } = await import('fflate')
           const files: Record<string, Uint8Array> = {}
           const lines = [
             [

@@ -1,5 +1,13 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-24 21:42 北京时间 · 首屏主包瘦身、零告警构建与「整改动作 → 复测归因时间轴」（`feat/brand-diagnosis-entry` 分支）
+
+在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成两项工程与产品闭环迭代：
+
+- **首屏性能与构建零告警**（`web/main.tsx`、`shared/wordbank-files.ts`、`web/pages/Production.tsx`、`scripts/check-netlify.mjs`）：将 `Reports`、`Monitor`、`Permissions`、`Showcase` 改为 `deferred()` 按需懒加载，并统一 `fflate` 静态导入消除 Vite `[INEFFECTIVE_DYNAMIC_IMPORT]` 告警；生产主包由 `462.81 kB` 降至 **`427.63 kB`**（`-7.6%`），Netlify 主包由 `499.35 kB` 降至 **`447.94 kB`**（`-10.3%`）。
+- **「整改动作 → 复测归因时间轴」**（`server/services/diagnosis-hub.ts`、`web/pages/DiagnosisIteration.tsx`、`web/pages/diagnosis.css`、`tests/diagnosis.test.ts`）：在多轮「数据与迭代」看板新增 `actionTimeline`，严格按当前企业（`ctx.pid`）时序串联官网 GEO 可读性自检、人工发布登记与同入口复测轮次变化，并显式标注「多因素可能同时变化，不直接认定单一动作必然带来增长」的审计边界。
+- **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**147 / 147 项**单元与集成测试、**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试、`npm run build:netlify`（版本 `7370bf98cd1a54fe5da8`，50 项资源与 6 张新表零残留巡检）全部通过。
+
 ## 2026-12-24 21:18 北京时间 · 迎检收尾全量复验、文档口径对齐与 CI 零告警升级（`feat/brand-diagnosis-entry` 分支）
 
 在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成迎检前最终收尾与全量复验：

@@ -458,6 +458,49 @@ export function DiagnosisIterationPanel(props: {
                 )}
               </div>
             )}
+
+            {data.actionTimeline && data.actionTimeline.length > 0 && (
+              <div className="diag-attr-timeline" aria-label="整改动作与复测归因时间轴">
+                <div className="diag-attr-head">
+                  <h4>整改动作 → 复测归因时间轴（{data.actionTimeline.length} 条记录）</h4>
+                  <span className="diag-attr-disclaimer">
+                    仅按时序对照官网自检、人工发布登记与同入口复测结果，多因素可能同时变化，不直接认定单一动作必然带来增长。
+                  </span>
+                </div>
+                <ol className="diag-attr-list">
+                  {data.actionTimeline.map((ev) => {
+                    const kindLabel =
+                      ev.kind === 'round' ? '复测轮次' : ev.kind === 'audit' ? '官网体检' : '发布登记'
+                    return (
+                      <li key={ev.id} className={`diag-attr-item tone-${ev.tone}`}>
+                        <span className="diag-attr-dot" aria-hidden="true" />
+                        <div className="diag-attr-body">
+                          <div className="diag-attr-meta">
+                            <Tag
+                              tone={ev.kind === 'round' ? 'info' : ev.kind === 'audit' ? 'warn' : 'good'}
+                            >
+                              {kindLabel}
+                            </Tag>
+                            <strong>{ev.title}</strong>
+                            <time className="diag-attr-time">{fmt(ev.timestamp)}</time>
+                          </div>
+                          <p className="diag-attr-summary">{ev.summary}</p>
+                        </div>
+                        {ev.rid && (
+                          <Button
+                            className="small"
+                            onClick={() => props.onSelectRound(ev.rid!)}
+                            disabled={props.selectedRid === ev.rid}
+                          >
+                            {props.selectedRid === ev.rid ? '当前轮次' : '查看本轮'}
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ol>
+              </div>
+            )}
           </>
         )
       )}

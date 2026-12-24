@@ -632,6 +632,17 @@ export interface IterationDiffItem {
   topic: string
 }
 
+export interface AttributionTimelineEvent {
+  id: string
+  kind: 'round' | 'audit' | 'release'
+  timestamp: number
+  title: string
+  summary: string
+  tone: 'good' | 'warn' | 'danger' | 'neutral'
+  rid?: string
+  url?: string
+}
+
 export interface DiagnosisIterations {
   entry: Entry
   entriesAvailable: Entry[]
@@ -644,6 +655,7 @@ export interface DiagnosisIterations {
   keptCount: number
   incomparableCount: number
   netChange: number | null
+  actionTimeline: AttributionTimelineEvent[]
 }
 
 export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIterations {
@@ -710,6 +722,80 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
     else if (row.change === 'missed') persistentGaps.push(item)
   }
 
+  const events: AttributionTimelineEvent[] = []
+  for (const pt of timeline) {
+    const diffPart = pt.comparableWithPrev
+      ? ` · 较上轮 ${(pt.net ?? 0) >= 0 ? `+${pt.net ?? 0}` : String(pt.net)}（新增 ${pt.gained} / 掉出 ${pt.lost}）`
+      : ''
+    events.push({
+      id: `round:${pt.rid}`,
+      kind: 'round',
+      timestamp: pt.created,
+      title: `${pt.label}（${pt.sealed ? '已封存' : '进行中'}）`,
+      summary: `有效 ${pt.effective} 题 · 命中 ${pt.found}（${pt.hitRate === null ? '—' : `${pt.hitRate}%`}）${diffPart}`,
+      tone:
+        pt.comparableWithPrev && (pt.net ?? 0) > 0
+          ? 'good'
+          : pt.comparableWithPrev && (pt.net ?? 0) < 0
+            ? 'danger'
+            : 'neutral',
+      rid: pt.rid,
+    })
+  }
+
+  const audits = ctx.db.all<{
+    id: string
+    url: string
+    passed: number
+    total: number
+    blocked: number
+    created: number
+  }>(
+    'SELECT id, url, passed, total, blocked, created FROM website_audits WHERE pid=? ORDER BY created DESC LIMIT 12',
+    ctx.pid,
+  )
+  for (const a of audits) {
+    const score = a.total > 0 ? Math.round((a.passed / a.total) * 100) : 0
+    events.push({
+      id: `audit:${a.id}`,
+      kind: 'audit',
+      timestamp: a.created,
+      title: `官网 GEO 可读性自检（${a.blocked ? '被拦截' : `${score} 分`}）`,
+      summary: `通过 ${a.passed}/${a.total} 项结构化体检 · ${a.url}`,
+      tone: a.blocked ? 'danger' : score >= 80 ? 'good' : score >= 60 ? 'warn' : 'danger',
+      url: a.url,
+    })
+  }
+
+  const releases = ctx.db.all<{
+    id: string
+    url: string
+    channel: string
+    published: number
+    created: number
+    verified: number | null
+    title: string
+  }>(
+    `SELECT r.id, r.url, r.channel, r.published, r.created, r.verified, v.title
+     FROM releases r JOIN versions v ON v.id = r.versionId
+     WHERE r.pid=? ORDER BY COALESCE(r.published, r.created) DESC LIMIT 12`,
+    ctx.pid,
+  )
+  for (const rel of releases) {
+    events.push({
+      id: `release:${rel.id}`,
+      kind: 'release',
+      timestamp: rel.published || rel.created,
+      title: `人工发布登记 · ${rel.channel}（${rel.verified ? '已核验' : '待核验'}）`,
+      summary: rel.title,
+      tone: rel.verified ? 'good' : 'neutral',
+      url: rel.url,
+    })
+  }
+
+  events.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
+  const actionTimeline = events.slice(-30)
+
   return {
     entry: activeEntry,
     entriesAvailable,
@@ -722,5 +808,6 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
     keptCount: latestSummary?.kept ?? 0,
     incomparableCount: latestSummary?.incomparable ?? 0,
     netChange: latestSummary?.net ?? null,
+    actionTimeline,
   }
 }

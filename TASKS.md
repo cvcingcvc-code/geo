@@ -121,6 +121,12 @@
 - [x] 离线兜底包与冒烟通过：`demo:export` + `delivery:check` 150 题一致性复算、`demo:showcase` 4 份周期包、隔离库 3000 端口 `smoke` 冒烟验证。
 - [ ] 待负责人确认演示效果后决定是否合入 `main`、执行正式部署及外部 API / 商户号联调。
 
+## 2026-12-24 21:42 北京时间 · 首屏瘦身与整改归因时间轴迭代（`feat/brand-diagnosis-entry`）
+
+- [x] 将 `Reports` / `Monitor` / `Permissions` / `Showcase` 改为懒加载并消除 `fflate` 静动态混用警告，生产主包降至 `427.63 kB`，Netlify 主包降至 `447.94 kB`。
+- [x] 在多轮「数据与迭代」看板上线「整改动作 → 复测归因时间轴」（串联官网 GEO 自检、人工发布登记与同入口复测轮次，带合规边界声明与单元测试）。
+- [x] 完整 `npm run verify`（147 单测 + 38 双端 E2E）与 `npm run build:netlify`（50 项资源与 6 张新表巡检）全部通过。
+
 
 
 

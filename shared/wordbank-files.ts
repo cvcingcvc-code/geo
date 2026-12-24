@@ -1,3 +1,5 @@
+import { unzipSync, strFromU8 } from 'fflate'
+
 // 公式在导入时拒绝；导出为 CSV 时防止电子表格将普通文本作为指令解释。
 function toCSV(rows: string[][], exporting: boolean) {
   return (
@@ -38,10 +40,7 @@ export async function makeWordbook(rows: string[][], sheet = '候选问题') {
 
 export async function readWordbook(raw: ArrayBuffer) {
   if (!raw.byteLength || raw.byteLength > 4_000_000) throw Error('请选择 4 MB 内的 .xlsx 文件')
-  const [{ unzipSync, strFromU8 }, { readSheet }] = await Promise.all([
-    import('fflate'),
-    import('read-excel-file/universal-single-thread'),
-  ])
+  const { readSheet } = await import('read-excel-file/universal-single-thread')
   let total = 0,
     count = 0
   // 解压前限制声明大小和文件数，防止稀疏坐标在读表时导致异常内存占用。
