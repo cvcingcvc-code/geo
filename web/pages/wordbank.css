@@ -47,8 +47,8 @@
 .wb-metrics button.wb-current,
 .wb-metrics button:hover {
   background: var(--pale);
-  border-color: #acdcd6;
-  color: #08766e;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 .wb-metrics button.wb-current span,
 .wb-metrics button.wb-current svg {
