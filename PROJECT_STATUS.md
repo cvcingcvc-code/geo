@@ -1,5 +1,16 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-24 16:18 北京时间 · 核心交付提效与数据持久化（`feat/brand-diagnosis-entry` 本地分支）
+
+在 `feat/brand-diagnosis-entry` 分支（基于已推送 `main` @ `232bd1e`，本次提交暂留本地未合并/未推送）新增 4 项核心能力与 SQLite 持久化（迁移 `014_core_persistence.sql`）：
+
+- **人工采样半自动解析器 + 草稿持久化**：`shared/sampling-assist.ts` 拆解引用链接、清洗正文识别品牌/竞品/官网引用与风险词（绝不从 URL 或来源栏推断品牌），按 `(pid, qid, platform)` 持久化到 `sampling_drafts`，刷新与重启不丢失。
+- **竞品深度对比与品牌口碑倾向**：`competitorBenchmarks` 在正式授权与冻结规则交集下，横向对比我方与竞品的推荐顺位（首推/推荐）、确定性口碑倾向（正向/中立/风险）与高频被引用域名（仅内部复核角色可见）。
+- **客户官网 GEO 可读性与结构化离线自检**：6 项离线规则检查（登录墙阻断、正文厚度、品牌与域名一致、结构化清单/FAQ、交付边界、可核验证据），零未授权抓站，历次结果持久化至 `website_audits`。
+- **咨询线索跟进流转持久化**：为 `consultation_leads` 追加 `status / follow_note / updated`，支持运营按「待联系 → 已沟通 → 试点中 → 已签约 / 暂缓归档」持久化跟进。
+- **本地验证结果**：完整 `npm run verify`（Node 24.24.0）与 `npm run build:netlify` 全绿——**140 / 140 单元与集成测试**（含跨 SQLite 关闭重启持久化、备份恢复与浏览器原地升级）、**38 / 38 桌面与 360px 端到端测试**、Netlify 42 项资源核验通过；主包 462.78 kB。
+- **未验证 / 外部依赖**：四平台官方 API 仍为 `待联调`，正式云服务器生产部署与真实客户试点待执行。
+
 ## 2026-12-24 15:35 北京时间 · 品牌诊断入口与万小智优点吸收（`feat/brand-diagnosis-entry` 本地分支）
 
 在 `feat/brand-diagnosis-entry` 本地分支（基于 `main` @ `006dad1`，尚未合并、尚未推送）完成 P1–P4 全部实现与本地全量验收：

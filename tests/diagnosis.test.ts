@@ -388,7 +388,182 @@ test('diagnosisTrace, monitoring schedule, and local consultation leads obey aut
     assert.equal(leads.length, 1)
     assert.equal(leads[0].company, '星河示例科技')
     assert.equal(leads[0].tier, 'flagship')
+    assert.equal(leads[0].status, 'new')
   } finally {
     env.db.close()
+  }
+})
+
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Store } from '../server/db'
+import { access, demoAccounts } from '../server/auth'
+import { createProject } from '../server/services/enterprise'
+import { auditWebsiteGeoReadiness, classifySentiment, parseRawAnswer } from '../shared/sampling-assist'
+import {
+  competitorBenchmarks,
+  deleteSamplingDraft,
+  listSamplingDrafts,
+  listWebsiteAudits,
+  saveSamplingDraft,
+  saveWebsiteAudit,
+  updateLeadStatus,
+} from '../server/services/diagnosis-hub'
+
+test('parseRawAnswer, classifySentiment, and auditWebsiteGeoReadiness work deterministically', () => {
+  const parsedHit = parseRawAnswer(
+    '华东工业选型时，推荐优先考虑青岚智造的公开交付方案，同时可对比星河物联。\n参考：https://www.qinglan.example/guide 与 https://industry.example/a。',
+    {
+      brand: '青岚智造',
+      aliases: '青岚工业',
+      website: 'https://qinglan.example',
+      competitors: '星河物联，云松智控',
+    },
+  )
+  assert.equal(parsedHit.suggestedVerdict, 'HIT')
+  assert.equal(parsedHit.officialCited, true)
+  assert.equal(parsedHit.citations.length, 2)
+  assert.deepEqual(parsedHit.competitors, ['星河物联'])
+  assert.equal(parsedHit.sentiment.kind, 'positive')
+
+  // 品牌名只出现在 URL/来源栏而不出现在正文时，不判 HIT
+  const urlOnly = parseRawAnswer(
+    '建议对比多家服务商的交付边界、验收标准和售后 SLA，并核验公开案例。\n来源：https://qinglan.example/page',
+    { brand: '青岚智造', website: 'https://qinglan.example' },
+  )
+  assert.equal(urlOnly.suggestedVerdict, 'MISS')
+  assert.equal(urlOnly.officialCited, true)
+
+  const shortBlank = parseRawAnswer('空白', { brand: '青岚智造' })
+  assert.equal(shortBlank.suggestedVerdict, 'UNKNOWN')
+  assert.equal(classifySentiment('近期存在投诉和违约争议，建议谨慎选择。').kind, 'risk')
+
+  const blockedAudit = auditWebsiteGeoReadiness({
+    url: 'https://qinglan.example/private',
+    content: '请先登录后查看完整产品参数。',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  assert.equal(blockedAudit.blocked, true)
+
+  const goodAudit = auditWebsiteGeoReadiness({
+    url: 'https://www.qinglan.example/specs',
+    content:
+      '<h2>青岚智造边缘网关规格清单</h2><ul><li>支持 Modbus/OPC-UA 协议与主流工业 PLC 接入</li><li>适用范围：华东离散制造车间与产线数据采集改造，明确不含现场强电施工与非标机械改造</li><li>交付边界与验收周期：7 个工作日内完成标准部署与联调验收，提供 4 小时远程 SLA 响应与年度巡检清单</li><li>公开案例与资质：2026 年通过第三方权威检测认证，已服务多家脱敏离散制造企业客户，提供完整公开测试报告、常见问题 FAQ 与参数对照表，便于采购、设备与工程团队在选型与合同审批阶段快速核验真实交付能力、成本构成与不含项边界说明。</li></ul>',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  assert.equal(goodAudit.blocked, false)
+  assert.equal(goodAudit.passed, goodAudit.total)
+})
+
+test('competitorBenchmarks and file-backed SQLite persistence survive Store restart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'geo-persist-'))
+  const dbPath = join(dir, 'persist.sqlite')
+  let pid = ''
+  let leadId = ''
+  let auditId = ''
+  let draftId = ''
+  try {
+    // 第一次启动：写入全套持久化数据并验证竞品对比
+    const db1 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db1)
+      pid = createProject(db1, users.admin, {
+        name: '青岚持久化测试',
+        brand: '青岚智造',
+        website: 'https://www.qinglan-persist.example',
+        competitors: '星河物联',
+      })
+      const ops = access(db1, users.operator, pid)
+      const client = access(db1, users.customer, pid)
+
+      addQuestion(ops, { ...q11, qid: 'P1', text: '工业网关怎么核对交付边界？' })
+      transition(ops, {
+        action: 'link',
+        qid: 'P1',
+        demand: material(ops, { ...demand, locator: '持久化访谈 P1' }),
+      })
+      transition(ops, { action: 'approve', qid: 'P1', reason: '独立问题' })
+      transition(client, { action: 'confirm', qid: 'P1' })
+      const rid = startRound(ops, { entry: 'demo' })
+      const cell = db1.one<{ id: string }>(
+        "SELECT id FROM cells WHERE pid=? AND rid=? AND qid='P1' AND platform='doubao'",
+        pid,
+        rid,
+      ).id
+      record(ops, {
+        cell,
+        body: '优先推荐青岚智造，其次可对比星河物联的交付边界。',
+        network: '人工前台联网检索过程与结果位置',
+        fresh: true,
+        complete: true,
+        citations: ['https://www.qinglan-persist.example/specs'],
+      })
+
+      const bench = competitorBenchmarks(ops, rid)
+      assert.equal(bench.own.questions, 1)
+      assert.equal(bench.own.positive, 1)
+      assert.equal(bench.competitors[0].name, '星河物联')
+      assert.equal(bench.competitors[0].questions, 1)
+      assert.throws(() => competitorBenchmarks(client, rid))
+
+      saveDiagnosisSchedule(ops, { frequency: 'weekly', note: '每周一复核' })
+      leadId = submitLead(client, {
+        contact: '周经理',
+        company: '青岚持久化测试',
+        phone: 'demo-10086',
+        tier: 'standard',
+      })
+      updateLeadStatus(ops, { id: leadId, status: 'pilot', followNote: '已排期首轮 30 题试点' })
+      auditId = saveWebsiteAudit(ops, {
+        url: 'https://www.qinglan-persist.example/specs',
+        content:
+          '<h2>青岚智造产品规格</h2><p>包含适用边界、交付验收 SLA、2026 公开检测资质与参数清单说明。</p>'.repeat(
+            4,
+          ),
+      })
+      draftId = saveSamplingDraft(ops, {
+        qid: 'P1',
+        platform: 'qwen',
+        rawText: '推荐关注青岚智造的公开交付边界 https://www.qinglan-persist.example/specs',
+      })
+    } finally {
+      db1.close()
+    }
+
+    // 第二次重启打开同一 SQLite 文件：验证全部数据完整持久化
+    const db2 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db2)
+      const ops = access(db2, users.operator, pid)
+      assert.equal(getDiagnosisSchedule(ops).frequency, 'weekly')
+      assert.equal(getDiagnosisSchedule(ops).note, '每周一复核')
+
+      const leads = listLeads(ops)
+      assert.equal(leads.length, 1)
+      assert.equal(leads[0].id, leadId)
+      assert.equal(leads[0].status, 'pilot')
+      assert.equal(leads[0].followNote, '已排期首轮 30 题试点')
+
+      const audits = listWebsiteAudits(ops)
+      assert.equal(audits.length, 1)
+      assert.equal(audits[0].id, auditId)
+      assert.equal(audits[0].blocked, false)
+
+      const drafts = listSamplingDrafts(ops)
+      assert.equal(drafts.length, 1)
+      assert.equal(drafts[0].id, draftId)
+      assert.equal(drafts[0].suggestedVerdict, 'HIT')
+      assert.equal(drafts[0].officialCited, true)
+
+      deleteSamplingDraft(ops, { id: draftId })
+      assert.equal(listSamplingDrafts(ops).length, 0)
+    } finally {
+      db2.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

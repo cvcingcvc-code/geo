@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, ClipboardList, Lock, Send } from 'lucide-react'
 import type { ConsultationLead } from '../../server/services/diagnosis-hub'
 import { serviceTiers, validateLeadDraft } from '../../shared/diagnosis'
+import { leadStatusLabels, leadStatusList, type LeadStatus } from '../../shared/sampling-assist'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
 
@@ -24,6 +25,8 @@ export function DiagnosisTiersView() {
 
   const [leads, setLeads] = useState<ConsultationLead[]>([])
   const [leadsError, setLeadsError] = useState('')
+  const [leadEdits, setLeadEdits] = useState<Record<string, { status: LeadStatus; followNote: string }>>({})
+  const [updatingLeadId, setUpdatingLeadId] = useState('')
 
   function loadLeads() {
     if (!ops || !state?.project.id) return
@@ -35,6 +38,23 @@ export function DiagnosisTiersView() {
       .catch((e) => {
         setLeadsError(e instanceof Error ? e.message : '读取本地线索失败')
       })
+  }
+
+  async function handleUpdateLead(row: ConsultationLead) {
+    const edit = leadEdits[row.id] ?? { status: row.status, followNote: row.followNote }
+    setUpdatingLeadId(row.id)
+    try {
+      await act(
+        '更新线索状态',
+        { id: row.id, status: edit.status, followNote: edit.followNote },
+        '已持久化线索跟进状态',
+      )
+      loadLeads()
+    } catch (err) {
+      handle(err)
+    } finally {
+      setUpdatingLeadId('')
+    }
   }
 
   useEffect(() => {
@@ -226,21 +246,69 @@ export function DiagnosisTiersView() {
             <Alert kind="info">当前企业暂无本地咨询登记记录。</Alert>
           ) : (
             <div className="diag-records-list">
-              {leads.map((row) => (
-                <div key={row.id} className="diag-record-row">
-                  <div className="diag-record-info">
-                    <strong>
-                      {row.company} · {row.contact}
-                    </strong>
-                    <div className="diag-q-meta">
-                      <span>版本：{tierLabels[row.tier]}</span>
-                      <span>联系：{row.phone}</span>
-                      <span>登记时间：{fmt(row.created, true)}</span>
+              {leads.map((row) => {
+                const edit = leadEdits[row.id] ?? {
+                  status: row.status || 'new',
+                  followNote: row.followNote || '',
+                }
+                return (
+                  <div key={row.id} className="diag-record-row diag-lead-row">
+                    <div className="diag-record-info">
+                      <div className="diag-trace-badges">
+                        <strong>
+                          {row.company} · {row.contact}
+                        </strong>
+                        <Tag tone={row.status === 'won' ? 'ok' : row.status === 'closed' ? 'bad' : 'warn'}>
+                          {leadStatusLabels[row.status || 'new']}
+                        </Tag>
+                      </div>
+                      <div className="diag-q-meta">
+                        <span>版本：{tierLabels[row.tier]}</span>
+                        <span>联系：{row.phone}</span>
+                        <span>登记时间：{fmt(row.created, true)}</span>
+                      </div>
+                      {row.note && <div className="diag-evidence-tip">客户备注：{row.note}</div>}
+                      <div className="diag-lead-follow">
+                        <select
+                          aria-label={`跟进状态 ${row.company}`}
+                          value={edit.status}
+                          onChange={(e) =>
+                            setLeadEdits((prev) => ({
+                              ...prev,
+                              [row.id]: { ...edit, status: e.target.value as LeadStatus },
+                            }))
+                          }
+                        >
+                          {leadStatusList.map((st) => (
+                            <option key={st} value={st}>
+                              {leadStatusLabels[st]}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label={`跟进备注 ${row.company}`}
+                          placeholder="填写跟进进展（最多 400 字）"
+                          value={edit.followNote}
+                          maxLength={400}
+                          onChange={(e) =>
+                            setLeadEdits((prev) => ({
+                              ...prev,
+                              [row.id]: { ...edit, followNote: e.target.value },
+                            }))
+                          }
+                        />
+                        <Button
+                          className="small primary"
+                          disabled={updatingLeadId === row.id}
+                          onClick={() => void handleUpdateLead(row)}
+                        >
+                          {updatingLeadId === row.id ? '保存中…' : '保存跟进'}
+                        </Button>
+                      </div>
                     </div>
-                    {row.note && <div className="diag-evidence-tip">备注：{row.note}</div>}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

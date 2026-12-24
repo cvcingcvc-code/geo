@@ -2,7 +2,13 @@ import { portfolio, exportPortfolio } from '../server/services/portfolio'
 import { expenses } from '../server/services/expenses'
 import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
-import { diagnosisTrace, listLeads } from '../server/services/diagnosis-hub'
+import {
+  competitorBenchmarks,
+  diagnosisTrace,
+  listLeads,
+  listSamplingDrafts,
+  listWebsiteAudits,
+} from '../server/services/diagnosis-hub'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from '../server/services/delivery-book'
 import initSqlJs from 'sql.js'
 import { gunzipSync } from 'fflate'
@@ -211,6 +217,8 @@ async function api(db: NodeStore, req: Request) {
     return json(dispatch(ctx, body))
   }
   if (read && op === 'leads' && !id) return json(listLeads(ctx))
+  if (read && op === 'website-audits' && !id) return json(listWebsiteAudits(ctx))
+  if (read && op === 'sampling-drafts' && !id) return json(listSamplingDrafts(ctx))
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
     case 'expenses':
@@ -223,6 +231,8 @@ async function api(db: NodeStore, req: Request) {
       return json(cockpit(ctx, id))
     case 'diagnosis-trace':
       return json(diagnosisTrace(ctx, id))
+    case 'competitor-benchmarks':
+      return json(competitorBenchmarks(ctx, id))
     case 'cells':
       return json(detail(ctx, id))
     case 'advice':

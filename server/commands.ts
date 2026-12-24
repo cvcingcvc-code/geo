@@ -54,7 +54,15 @@ import { addQuestion, questions, counts, trial, transition, importCSV, extract }
 import { type Ctx, memberList, revoke, audit } from './auth'
 import { ensure, json } from './db'
 import { project, saveProject } from './services/enterprise'
-import { getDiagnosisSchedule, saveDiagnosisSchedule, submitLead } from './services/diagnosis-hub'
+import {
+  deleteSamplingDraft,
+  getDiagnosisSchedule,
+  saveDiagnosisSchedule,
+  saveSamplingDraft,
+  saveWebsiteAudit,
+  submitLead,
+  updateLeadStatus,
+} from './services/diagnosis-hub'
 import { z } from 'zod'
 
 const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
@@ -106,6 +114,10 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   保存授权: saveRule,
   保存监测频率: saveDiagnosisSchedule,
   提交咨询线索: submitLead,
+  更新线索状态: updateLeadStatus,
+  保存官网体检: saveWebsiteAudit,
+  保存采样草稿: saveSamplingDraft,
+  删除采样草稿: deleteSamplingDraft,
   更新档案: saveProject,
   移除成员: revoke,
 }

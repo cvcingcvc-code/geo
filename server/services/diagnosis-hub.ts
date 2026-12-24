@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { type Ctx, operations } from '../auth'
-import { ensure, uid } from '../db'
+import { type Ctx, allow, operations } from '../auth'
+import { ensure, json, uid } from '../db'
+import { recommendation } from '../../shared/cockpit'
 import { platforms, validCount, type Platform } from '../../shared/coverage'
 import {
   normalizeHost,
@@ -10,6 +11,13 @@ import {
   type MonitoringFrequency,
   type OfficialCitationSample,
 } from '../../shared/diagnosis'
+import {
+  auditWebsiteGeoReadiness,
+  classifySentiment,
+  parseRawAnswer,
+  type LeadStatus,
+  type WebsiteAuditCheckItem,
+} from '../../shared/sampling-assist'
 import { cleanBody } from '../../shared/monitor'
 import { competition } from './competition'
 import { forEachPermitted } from './cockpit'
@@ -60,7 +68,10 @@ export interface ConsultationLead {
   phone: string
   tier: 'standard' | 'flagship' | 'custom'
   note: string
+  status: LeadStatus
+  followNote: string
   created: number
+  updated: number
 }
 
 export function submitLead(ctx: Ctx, body: unknown): string {
@@ -76,8 +87,9 @@ export function submitLead(ctx: Ctx, body: unknown): string {
   const checked = validateLeadDraft(raw)
   ensure(checked.ok, checked.ok ? '' : checked.message, 400)
   const id = uid('LEAD')
+  const now = Date.now()
   ctx.db.run(
-    'INSERT INTO consultation_leads(id, pid, contact, company, phone, tier, note, uid, created) VALUES(?,?,?,?,?,?,?,?,?)',
+    "INSERT INTO consultation_leads(id, pid, contact, company, phone, tier, note, uid, created, status, follow_note, updated) VALUES(?,?,?,?,?,?,?,?,?,'new','',?)",
     id,
     ctx.pid,
     checked.value.contact,
@@ -86,15 +98,43 @@ export function submitLead(ctx: Ctx, body: unknown): string {
     checked.value.tier,
     checked.value.note,
     ctx.user.id,
-    Date.now(),
+    now,
+    now,
   )
   return id
+}
+
+export function updateLeadStatus(ctx: Ctx, body: unknown): string {
+  operations(ctx)
+  const parsed = z
+    .object({
+      id: z.string().min(1),
+      status: z.enum(['new', 'contacted', 'pilot', 'won', 'closed']),
+      followNote: z.string().max(400).optional().default(''),
+    })
+    .parse(body)
+  const existing = ctx.db.get<{ id: string }>(
+    'SELECT id FROM consultation_leads WHERE pid=? AND id=?',
+    ctx.pid,
+    parsed.id,
+  )
+  ensure(existing, '线索记录不存在', 404)
+  const cleanNote = parsed.followNote.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  ctx.db.run(
+    'UPDATE consultation_leads SET status=?, follow_note=?, updated=? WHERE pid=? AND id=?',
+    parsed.status,
+    cleanNote,
+    Date.now(),
+    ctx.pid,
+    parsed.id,
+  )
+  return parsed.id
 }
 
 export function listLeads(ctx: Ctx): ConsultationLead[] {
   operations(ctx)
   return ctx.db.all<ConsultationLead>(
-    'SELECT id, contact, company, phone, tier, note, created FROM consultation_leads WHERE pid=? ORDER BY created DESC LIMIT 100',
+    'SELECT id, contact, company, phone, tier, note, status, follow_note AS followNote, created, updated FROM consultation_leads WHERE pid=? ORDER BY created DESC LIMIT 100',
     ctx.pid,
   )
 }
@@ -233,3 +273,319 @@ export function diagnosisTrace(ctx: Ctx, rid: string) {
 }
 
 export type DiagnosisTrace = ReturnType<typeof diagnosisTrace>
+
+export interface BenchmarkEntity {
+  name: string
+  isOwn: boolean
+  questions: number
+  cells: number
+  firstRecommend: number
+  recommended: number
+  positive: number
+  neutral: number
+  risk: number
+  topDomains: { host: string; count: number }[]
+}
+
+/**
+ * 竞品深度对比与品牌口碑倾向分析（仅限具备内部复核权限的角色，遵循正式授权与冻结规则交集）。
+ */
+export function competitorBenchmarks(ctx: Ctx, rid: string) {
+  allow(ctx, 'admin', 'operator', 'reviewer')
+  const r = round(ctx, rid)
+  const p = project(ctx)
+  const rows = readRows(ctx, r)
+  const comp = competition(ctx, rid)
+
+  let ownCells = 0
+  let ownFirst = 0
+  let ownRec = 0
+  let ownPos = 0
+  let ownNeu = 0
+  let ownRisk = 0
+  const ownQids = new Set<string>()
+  const ownHosts = new Map<string, number>()
+
+  type CompAcc = {
+    name: string
+    qids: Set<string>
+    cells: number
+    firstRecommend: number
+    recommended: number
+    positive: number
+    neutral: number
+    risk: number
+    hosts: Map<string, number>
+  }
+  const compMap = new Map<string, CompAcc>()
+  for (const score of comp.scores) {
+    compMap.set(score.name, {
+      name: score.name,
+      qids: new Set(),
+      cells: 0,
+      firstRecommend: 0,
+      recommended: 0,
+      positive: 0,
+      neutral: 0,
+      risk: 0,
+      hosts: new Map(),
+    })
+  }
+
+  forEachPermitted(ctx, r, 'internal', rows, ({ row, platform, proof, match }) => {
+    if (proof.ambiguous) return
+    const sentiment = classifySentiment(proof.body)
+    const hosts = [...new Set(proof.citations.map((u) => normalizeHost(u)).filter(Boolean))]
+
+    if (row.cells[platform] === 'HIT') {
+      ownQids.add(row.qid)
+      ownCells++
+      const pos = recommendation(proof.body, match)
+      if (pos) {
+        ownRec++
+        if (pos === 'first') ownFirst++
+      }
+      if (sentiment.kind === 'positive') ownPos++
+      else if (sentiment.kind === 'risk') ownRisk++
+      else ownNeu++
+      for (const h of hosts) ownHosts.set(h, (ownHosts.get(h) || 0) + 1)
+    }
+
+    const cleaned = cleanBody(proof.body)
+    for (const acc of compMap.values()) {
+      if (!cleaned.toLowerCase().includes(acc.name.toLowerCase())) continue
+      acc.qids.add(row.qid)
+      acc.cells++
+      const pos = recommendation(proof.body, acc.name)
+      if (pos) {
+        acc.recommended++
+        if (pos === 'first') acc.firstRecommend++
+      }
+      if (sentiment.kind === 'positive') acc.positive++
+      else if (sentiment.kind === 'risk') acc.risk++
+      else acc.neutral++
+      for (const h of hosts) acc.hosts.set(h, (acc.hosts.get(h) || 0) + 1)
+    }
+  })
+
+  const toTopDomains = (m: Map<string, number>) =>
+    [...m.entries()]
+      .map(([host, count]) => ({ host, count }))
+      .sort((a, b) => b.count - a.count || a.host.localeCompare(b.host))
+      .slice(0, 5)
+
+  const own: BenchmarkEntity = {
+    name: p.brand || p.name,
+    isOwn: true,
+    questions: ownQids.size,
+    cells: ownCells,
+    firstRecommend: ownFirst,
+    recommended: ownRec,
+    positive: ownPos,
+    neutral: ownNeu,
+    risk: ownRisk,
+    topDomains: toTopDomains(ownHosts),
+  }
+
+  const competitors: BenchmarkEntity[] = [...compMap.values()]
+    .map((acc) => ({
+      name: acc.name,
+      isOwn: false,
+      questions: acc.qids.size,
+      cells: acc.cells,
+      firstRecommend: acc.firstRecommend,
+      recommended: acc.recommended,
+      positive: acc.positive,
+      neutral: acc.neutral,
+      risk: acc.risk,
+      topDomains: toTopDomains(acc.hosts),
+    }))
+    .sort((a, b) => b.questions - a.questions || b.cells - a.cells || a.name.localeCompare(b.name))
+
+  return {
+    rid: r.id,
+    label: r.label,
+    totalQuestions: rows.length,
+    own,
+    competitors,
+  }
+}
+
+export type CompetitorBenchmarks = ReturnType<typeof competitorBenchmarks>
+
+export interface WebsiteAuditRecord {
+  id: string
+  url: string
+  passed: number
+  total: number
+  blocked: boolean
+  summary: string
+  items: WebsiteAuditCheckItem[]
+  created: number
+}
+
+export function saveWebsiteAudit(ctx: Ctx, body: unknown): string {
+  operations(ctx)
+  const parsed = z
+    .object({
+      url: z.string().min(4).max(500),
+      content: z.string().min(10).max(50000),
+    })
+    .parse(body)
+  ensure(
+    /^https?:\/\/\S+$/i.test(parsed.url.trim()),
+    '请填写以 http:// 或 https:// 开头的官网页面地址',
+    400,
+  )
+  const p = project(ctx)
+  const result = auditWebsiteGeoReadiness({
+    url: parsed.url.trim(),
+    content: parsed.content,
+    brand: p.brand || p.name,
+    expectedWebsite: p.website,
+  })
+  const id = uid('AUD')
+  ctx.db.run(
+    'INSERT INTO website_audits(id, pid, url, passed, total, blocked, summary, items, uid, created) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    id,
+    ctx.pid,
+    result.url,
+    result.passed,
+    result.total,
+    result.blocked ? 1 : 0,
+    result.summary,
+    json(result.items),
+    ctx.user.id,
+    Date.now(),
+  )
+  return id
+}
+
+export function listWebsiteAudits(ctx: Ctx): WebsiteAuditRecord[] {
+  const rows = ctx.db.all<{
+    id: string
+    url: string
+    passed: number
+    total: number
+    blocked: number
+    summary: string
+    items: string
+    created: number
+  }>(
+    'SELECT id, url, passed, total, blocked, summary, items, created FROM website_audits WHERE pid=? ORDER BY created DESC LIMIT 50',
+    ctx.pid,
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    url: row.url,
+    passed: row.passed,
+    total: row.total,
+    blocked: Boolean(row.blocked),
+    summary: row.summary,
+    items: JSON.parse(row.items) as WebsiteAuditCheckItem[],
+    created: row.created,
+  }))
+}
+
+export interface SamplingDraftRecord {
+  id: string
+  qid: string
+  platform: Platform
+  rawText: string
+  cleanedBody: string
+  citations: string[]
+  suggestedVerdict: 'HIT' | 'MISS' | 'UNKNOWN'
+  officialCited: boolean
+  competitors: string[]
+  updated: number
+}
+
+export function saveSamplingDraft(ctx: Ctx, body: unknown): string {
+  operations(ctx)
+  const parsed = z
+    .object({
+      qid: z.string().min(1).max(64),
+      platform: z.enum(['doubao', 'qwen', 'yuanbao', 'deepseek']),
+      rawText: z.string().min(1).max(30000),
+    })
+    .parse(body)
+  const p = project(ctx)
+  const result = parseRawAnswer(parsed.rawText, {
+    brand: p.brand || p.name,
+    aliases: p.aliases,
+    website: p.website,
+    competitors: p.competitors,
+  })
+  const existing = ctx.db.get<{ id: string }>(
+    'SELECT id FROM sampling_drafts WHERE pid=? AND qid=? AND platform=?',
+    ctx.pid,
+    parsed.qid.trim(),
+    parsed.platform,
+  )
+  const id = existing?.id || uid('DRF')
+  const now = Date.now()
+  ctx.db.run(
+    `INSERT INTO sampling_drafts(id, pid, qid, platform, raw_text, cleaned_body, citations, suggested_verdict, official_cited, competitors, uid, updated)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(pid, qid, platform) DO UPDATE SET
+       raw_text=excluded.raw_text,
+       cleaned_body=excluded.cleaned_body,
+       citations=excluded.citations,
+       suggested_verdict=excluded.suggested_verdict,
+       official_cited=excluded.official_cited,
+       competitors=excluded.competitors,
+       uid=excluded.uid,
+       updated=excluded.updated`,
+    id,
+    ctx.pid,
+    parsed.qid.trim(),
+    parsed.platform,
+    parsed.rawText.trim(),
+    result.cleanedBody,
+    json(result.citations),
+    result.suggestedVerdict,
+    result.officialCited ? 1 : 0,
+    json(result.competitors),
+    ctx.user.id,
+    now,
+  )
+  return id
+}
+
+export function deleteSamplingDraft(ctx: Ctx, body: unknown): string {
+  operations(ctx)
+  const { id } = z.object({ id: z.string().min(1) }).parse(body)
+  ctx.db.run('DELETE FROM sampling_drafts WHERE pid=? AND id=?', ctx.pid, id)
+  return id
+}
+
+export function listSamplingDrafts(ctx: Ctx): SamplingDraftRecord[] {
+  operations(ctx)
+  const rows = ctx.db.all<{
+    id: string
+    qid: string
+    platform: Platform
+    raw_text: string
+    cleaned_body: string
+    citations: string
+    suggested_verdict: 'HIT' | 'MISS' | 'UNKNOWN'
+    official_cited: number
+    competitors: string
+    updated: number
+  }>(
+    'SELECT id, qid, platform, raw_text, cleaned_body, citations, suggested_verdict, official_cited, competitors, updated FROM sampling_drafts WHERE pid=? ORDER BY updated DESC LIMIT 200',
+    ctx.pid,
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    qid: row.qid,
+    platform: row.platform,
+    rawText: row.raw_text,
+    cleanedBody: row.cleaned_body,
+    citations: JSON.parse(row.citations) as string[],
+    suggestedVerdict: row.suggested_verdict,
+    officialCited: Boolean(row.official_cited),
+    competitors: JSON.parse(row.competitors) as string[],
+    updated: row.updated,
+  }))
+}

@@ -46,11 +46,12 @@ import {
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
 import { DiagnosisLandingExtras } from './DiagnosisLandingExtras'
+import { DiagnosisOpsTools } from './DiagnosisOpsTools'
 import { DiagnosisTiersView } from './DiagnosisTiers'
 import { DiagnosisTraceView } from './DiagnosisTrace'
 import './diagnosis.css'
 
-type DiagView = 'landing' | 'wizard' | 'trace' | 'knowledge' | 'tiers' | 'records'
+type DiagView = 'landing' | 'wizard' | 'trace' | 'tools' | 'knowledge' | 'tiers' | 'records'
 
 const platformIcons: Record<Platform, ComponentType<{ size?: number }>> = {
   doubao: MessageSquareText,
@@ -291,6 +292,19 @@ export function Diagnosis() {
           >
             <ScanSearch size={14} />
             逐题溯源
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'tools'}
+            className={view === 'tools' ? 'active' : ''}
+            onClick={() => {
+              setError('')
+              setView('tools')
+            }}
+          >
+            <FlaskConical size={14} />
+            提效与自检
           </button>
           <button
             type="button"
@@ -573,6 +587,7 @@ export function Diagnosis() {
       )}
 
       {view === 'trace' && <DiagnosisTraceView mode="trace" />}
+      {view === 'tools' && <DiagnosisOpsTools />}
       {view === 'knowledge' && <DiagnosisTraceView mode="knowledge" />}
       {view === 'tiers' && <DiagnosisTiersView />}
 

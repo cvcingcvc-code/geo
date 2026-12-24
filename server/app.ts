@@ -4,7 +4,13 @@ import { portfolio, exportPortfolio } from './services/portfolio'
 import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
-import { diagnosisTrace, listLeads } from './services/diagnosis-hub'
+import {
+  competitorBenchmarks,
+  diagnosisTrace,
+  listLeads,
+  listSamplingDrafts,
+  listWebsiteAudits,
+} from './services/diagnosis-hub'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
 import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
@@ -223,9 +229,21 @@ export async function buildApp(live: Store, demo?: Store) {
     const ctx = context(req)
     return ctx.db.transaction(() => diagnosisTrace(ctx, (req.params as { id: string }).id), true)
   })
+  app.get(base + '/competitor-benchmarks/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => competitorBenchmarks(ctx, (req.params as { id: string }).id), true)
+  })
   app.get(base + '/leads', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => listLeads(ctx), true)
+  })
+  app.get(base + '/website-audits', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => listWebsiteAudits(ctx), true)
+  })
+  app.get(base + '/sampling-drafts', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => listSamplingDrafts(ctx), true)
   })
   app.get(base + '/daily/:id', async (req, res) => {
     const bytes = readPackage(context(req), (req.params as { id: string }).id)
