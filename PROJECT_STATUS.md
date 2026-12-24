@@ -1,5 +1,18 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-24 20:45 北京时间 · 真实多行业案例、安全加固、多公司流水线、数据迭代、macOS UI 与 CI（`feat/brand-diagnosis-entry` 分支，PR #1 预览）
+
+在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成以下增量能力与验证：
+
+- **4 行业真实公开案例上线**（`shared/real-cases.ts`、`scripts/public-report.ts`、`web/pages/DiagnosisLandingExtras.tsx`）：覆盖教育托管（上海长宁区托管班 + 官方备案但未上榜的上海长宁泰尼汉托育有限公司改造拆解）、家装设计、口腔种植牙、B2B 财税代账，均附真实可点击原文链接，实时展示在公开首页与品牌诊断页。
+- **安全与合规加固**（`shared/sampling-assist.ts`、`server/services/diagnosis-hub.ts`、`server/services/membership.ts`、`scripts/check-netlify.mjs`、`docs/SECURITY.md`）：`npm audit` 0 漏洞；拦截密钥/Token/私钥文本进入草稿、线索、官网自检与订单备注；`demo` 空间禁止录入 11 位真实手机号；官网自检拒绝本机/内网 URL；Netlify 纯净包巡检扩展覆盖 6 张新表。
+- **多公司自动化流水线验证**（`tests/multi-company-pipeline.test.ts`）：模拟 3 家不同行业企业（教育托管、口腔医疗、工业制造）并发开户、42 次跨公司 IDOR 探测全 404 拦截、并发队列排空、会员对公核销、单公司撤权零串联及 SQLite 磁盘库重启恢复。
+- **多轮「数据与迭代」闭环 + 整改包 + 老板简报**（`diagnosisIterations`、`web/pages/DiagnosisIteration.tsx`、`shared/geo-remediation.ts`、`web/pages/Diagnosis.tsx`）：复用 `shared/coverage.ts` 计算同入口可比趋势、P0 掉出预警与 P1 持续缺口；支持一键生成官网整改 FAQ + `FAQPage` JSON-LD Schema 模板包，以及可打印 A4 PDF 的老板诊断简报。
+- **全站 macOS 纯白毛玻璃 UI 统一**（`public/logo.svg`、`web/style.css`、`web/pages/diagnosis.css`、`web/pages/cockpit.css`、`web/pages/overview.css`、`web/pages/wordbank.css`）：统一全站导航栏、毛玻璃侧栏/顶栏、苹果系统蓝主题、弹簧缓动与触感反馈，并隐藏 Netlify PR 预览底部被 CSP 拦截的灰条。
+- **GitHub Actions CI 门禁**（`.github/workflows/ci.yml`）：自动安装 `fonts-noto-cjk` 并执行格式检查、构建、全量单测与 Netlify 纯净包验证。
+- **本地验证结果**：格式检查、TypeScript + Vite 构建、**147 / 147 单元与集成测试**（含多公司流水线与安全/迭代/整改包用例）、Netlify 42 项资源核验、Playwright 桌面 + 360px 移动端回归全部通过。
+- **未验证边界**：四平台官方 API 仍为 `待联调`（0 付费调用），微信/支付宝商户号尚未接入，生产域名/局域网正式部署与 `main` 合并待确认。
+
 ## 2026-12-24 16:38 北京时间 · 会员权益、对公支付核销与 Bug 修复（`feat/brand-diagnosis-entry` 分支，PR #1 预览）
 
 在 `feat/brand-diagnosis-entry` 分支（不合并 `main`）追加会员与本地支付核销能力，并修复 3 处交互 Bug：
