@@ -567,3 +567,103 @@ test('competitorBenchmarks and file-backed SQLite persistence survive Store rest
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+import {
+  cancelBillingOrder,
+  confirmBillingOrder,
+  createBillingOrder,
+  getMembershipState,
+} from '../server/services/membership'
+import { formatYuanFromFen, membershipPlans, paymentChannels } from '../shared/membership'
+
+test('membership plans, offline contract orders, renewal, refund suspension, and restart persistence', () => {
+  assert.equal(membershipPlans.length, 3)
+  assert.equal(formatYuanFromFen(0), '待商务核定（¥0 演示）')
+  assert.equal(formatYuanFromFen(398000), '¥3980.00')
+  assert.equal(paymentChannels.find((c) => c.id === 'offline_contract')?.ready, true)
+  assert.equal(paymentChannels.find((c) => c.id === 'wechat_pending')?.ready, false)
+
+  const dir = mkdtempSync(join(tmpdir(), 'geo-member-'))
+  const dbPath = join(dir, 'member.sqlite')
+  let pid = ''
+  let ord1 = ''
+  let ord2 = ''
+  try {
+    const db1 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db1)
+      pid = createProject(db1, users.admin, {
+        name: '青岚会员测试',
+        brand: '青岚智造',
+        competitors: '星河物联，云松智控',
+      })
+      const ops = access(db1, users.operator, pid)
+      const client = access(db1, users.customer, pid)
+
+      // 默认试用版：10 题、1 竞品（已配 2 竞品应提示超出）
+      const initial = getMembershipState(client)
+      assert.equal(initial.membership.tier, 'trial')
+      assert.equal(initial.quota.competitorExceeded, true)
+
+      // 未接入的微信/支付宝渠道必须拦截
+      assert.throws(() =>
+        createBillingOrder(client, { tier: 'standard', months: 3, paymentChannel: 'wechat_pending' }),
+      )
+
+      // 创建标准版 3 个月对公订单
+      ord1 = createBillingOrder(client, {
+        tier: 'standard',
+        months: 3,
+        amountFen: 398000,
+        paymentChannel: 'offline_contract',
+        note: '首期季度试点',
+      })
+      assert.ok(ord1.startsWith('ORD'))
+
+      // 客户无权自行核销收款
+      assert.throws(() => confirmBillingOrder(client, { id: ord1, contractRef: 'HT-2026-001' }))
+
+      // 运营凭合同号核销开通 -> 标准版生效（50 题 / 3 竞品，不再超竞品上限）
+      confirmBillingOrder(ops, { id: ord1, contractRef: 'HT-2026-001' })
+      const afterFirst = getMembershipState(client)
+      assert.equal(afterFirst.membership.tier, 'standard')
+      assert.equal(afterFirst.membership.status, 'active')
+      assert.equal(afterFirst.membership.questionLimit, 50)
+      assert.equal(afterFirst.quota.competitorExceeded, false)
+      const firstExpiry = afterFirst.membership.expiresAt!
+
+      // 同档位续费 1 个月 -> 到期时间顺延
+      ord2 = createBillingOrder(ops, {
+        tier: 'standard',
+        months: 1,
+        amountFen: 150000,
+        paymentChannel: 'offline_contract',
+      })
+      confirmBillingOrder(ops, { id: ord2, contractRef: 'HT-2026-002' })
+      const afterRenew = getMembershipState(ops)
+      assert.ok(afterRenew.membership.expiresAt! > firstExpiry)
+    } finally {
+      db1.close()
+    }
+
+    // 重启打开同一文件，验证会员权益与订单 100% 持久保留，并验证全部退款后会员暂停
+    const db2 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db2)
+      const ops = access(db2, users.operator, pid)
+      const reloaded = getMembershipState(ops)
+      assert.equal(reloaded.membership.tier, 'standard')
+      assert.equal(reloaded.orders.length, 2)
+      assert.equal(reloaded.orders[0].status, 'paid')
+
+      cancelBillingOrder(ops, { id: ord1, reason: '测试退款1' })
+      cancelBillingOrder(ops, { id: ord2, reason: '测试退款2' })
+      const afterRefund = getMembershipState(ops)
+      assert.equal(afterRefund.membership.status, 'suspended')
+    } finally {
+      db2.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

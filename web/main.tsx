@@ -297,7 +297,7 @@ function App() {
       null,
       '',
       role
-        ? '/demo' + (session?.demo ? location.hash : '')
+        ? '/demo' + (location.hash || '')
         : '/' + (location.hash.includes('share-') ? location.hash : ''),
     )
     close()

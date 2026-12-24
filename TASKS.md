@@ -93,6 +93,15 @@
 - [x] 客户官网 GEO 可读性与结构化 6 项离线自检 + 历史持久化。
 - [x] 咨询线索跟进状态流转持久化 + 跨 SQLite 关闭重启持久化测试。
 - [x] 完整 `npm run verify`（140 项单测 + 38 项桌面/360px E2E）与 `npm run build:netlify`（42 项资源核验）通过。
-- [ ] 待确认是否合并回 `main` 并推送更新 Netlify 线上演示；四平台真实 API 联调与正式云服务器部署仍待授权。
+- [x] 已开启草稿 PR #1（不合并 `main`）触发 Netlify 分支独立线上预览并实测整页刷新持久化通过。
+
+## 2026-12-24 16:38 北京时间 · 会员权益、对公支付核销与 Bug 修复（`feat/brand-diagnosis-entry`）
+
+- [x] 迁移 `015_membership_orders.sql`：新增 `project_memberships` 与 `billing_orders` 表。
+- [x] 会员三档配额看板（试用/标准/旗舰）+ 对公合同订单创建、运营核销开通/续期、退款作废暂停，拦截未接入的微信/支付宝扣款。
+- [x] 修复 3 处 Bug：切换企业时表单默认值未同步（`DiagnosisTiers` / `DiagnosisOpsTools`）及演示登录丢 hash（`web/main.tsx`）。
+- [x] 完整 `npm run verify`（141 项单测含跨重启持久化 + 38 项桌面/360px E2E）与 `npm run build:netlify` 通过。
+- [ ] 微信/支付宝商户号接入、正式报价定档、四平台真实 API 联调，以及经用户确认后是否合并 PR #1 到 `main`。
+
 
 

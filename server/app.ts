@@ -11,6 +11,7 @@ import {
   listSamplingDrafts,
   listWebsiteAudits,
 } from './services/diagnosis-hub'
+import { getMembershipState } from './services/membership'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
 import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
@@ -244,6 +245,10 @@ export async function buildApp(live: Store, demo?: Store) {
   app.get(base + '/sampling-drafts', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => listSamplingDrafts(ctx), true)
+  })
+  app.get(base + '/membership', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => getMembershipState(ctx), true)
   })
   app.get(base + '/daily/:id', async (req, res) => {
     const bytes = readPackage(context(req), (req.params as { id: string }).id)

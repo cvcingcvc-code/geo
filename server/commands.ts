@@ -63,6 +63,7 @@ import {
   submitLead,
   updateLeadStatus,
 } from './services/diagnosis-hub'
+import { cancelBillingOrder, confirmBillingOrder, createBillingOrder } from './services/membership'
 import { z } from 'zod'
 
 const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
@@ -118,6 +119,9 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   保存官网体检: saveWebsiteAudit,
   保存采样草稿: saveSamplingDraft,
   删除采样草稿: deleteSamplingDraft,
+  创建会员订单: createBillingOrder,
+  确认收款开通: confirmBillingOrder,
+  取消或作废订单: cancelBillingOrder,
   更新档案: saveProject,
   移除成员: revoke,
 }

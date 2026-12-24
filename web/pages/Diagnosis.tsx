@@ -330,7 +330,7 @@ export function Diagnosis() {
             }}
           >
             <FileBarChart2 size={14} />
-            服务规格
+            会员与支付
           </button>
           <button
             type="button"

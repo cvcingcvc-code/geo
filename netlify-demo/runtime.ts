@@ -9,6 +9,7 @@ import {
   listSamplingDrafts,
   listWebsiteAudits,
 } from '../server/services/diagnosis-hub'
+import { getMembershipState } from '../server/services/membership'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from '../server/services/delivery-book'
 import initSqlJs from 'sql.js'
 import { gunzipSync } from 'fflate'
@@ -219,6 +220,7 @@ async function api(db: NodeStore, req: Request) {
   if (read && op === 'leads' && !id) return json(listLeads(ctx))
   if (read && op === 'website-audits' && !id) return json(listWebsiteAudits(ctx))
   if (read && op === 'sampling-drafts' && !id) return json(listSamplingDrafts(ctx))
+  if (read && op === 'membership' && !id) return json(getMembershipState(ctx))
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
     case 'expenses':

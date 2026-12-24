@@ -1,5 +1,14 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-24 16:38 北京时间 · 会员权益、对公支付核销与 Bug 修复（`feat/brand-diagnosis-entry` 分支，PR #1 预览）
+
+在 `feat/brand-diagnosis-entry` 分支（不合并 `main`）追加会员与本地支付核销能力，并修复 3 处交互 Bug：
+
+- **会员与对公支付核销**（迁移 `015_membership_orders.sql`、`shared/membership.ts`、`server/services/membership.ts`）：支持试用版 / 标准版 / 旗舰版配额看板（实时对照已用独立题数与竞品数）、1/3/12/24 月周期创建本地对公合同订单、运营凭合同号/流水号核销开通与同档位续期顺延、取消/退款作废自动暂停会员；微信支付与支付宝如实标注「待接入商户号」并拦截未授权扣款。
+- **已修复 3 处 Bug**：1）`DiagnosisTiers.tsx` 切换企业时默认企业名未同步；2）`DiagnosisOpsTools.tsx` 切换企业时默认题号与官网 URL 未同步；3）`web/main.tsx` 演示身份登录切换时丢弃 `location.hash` 导致 `#page=diagnosis` 深链失效。
+- **本地验证结果**：完整 `npm run verify` 与 `npm run build:netlify` 全绿——**141 / 141 单元、集成与跨重启持久化测试**、**38 / 38 桌面与 360px 端到端测试**、Netlify 42 项资源核验通过。
+- **未验证边界**：微信支付/支付宝商户号尚未接入，四平台官方 API 仍为 `待联调`，`main` 分支保持未合并。
+
 ## 2026-12-24 16:18 北京时间 · 核心交付提效与数据持久化（`feat/brand-diagnosis-entry` 本地分支）
 
 在 `feat/brand-diagnosis-entry` 分支（基于已推送 `main` @ `232bd1e`，本次提交暂留本地未合并/未推送）新增 4 项核心能力与 SQLite 持久化（迁移 `014_core_persistence.sql`）：

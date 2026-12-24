@@ -38,6 +38,8 @@ export function DiagnosisOpsTools() {
   }
 
   useEffect(() => {
+    setQid(questions[0]?.qid || 'Q001')
+    setAuditUrl(project?.website || 'https://')
     loadPersisted()
   }, [pid, ops])
 
