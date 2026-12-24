@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   CheckCircle2,
+  Code2,
+  Copy,
+  Download,
   GitCompareArrows,
   Layers,
   Sparkles,
@@ -11,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { DiagnosisIterations } from '../../server/services/diagnosis-hub'
 import { entries, type Entry } from '../../shared/coverage'
+import { buildGapRemediationKit } from '../../shared/geo-remediation'
 import { fmt, request, useApp } from '../api'
 import { Button, Tag } from '../components/UI'
 
@@ -18,11 +22,13 @@ export function DiagnosisIterationPanel(props: {
   selectedRid: string
   onSelectRound: (rid: string) => void
 }) {
-  const { state, go } = useApp()
+  const { state, go, notify } = useApp()
   const pid = state?.project.id
   const [entry, setEntry] = useState<Entry | ''>('')
   const [data, setData] = useState<DiagnosisIterations | null>(null)
   const [loading, setLoading] = useState(false)
+  const [showKit, setShowKit] = useState(false)
+  const [kitTab, setKitTab] = useState<'faq' | 'schema'>('faq')
 
   useEffect(() => {
     if (!pid) {
@@ -46,6 +52,41 @@ export function DiagnosisIterationPanel(props: {
       cancelled = true
     }
   }, [pid, entry])
+
+  const remediationKit = useMemo(() => {
+    if (!data) return null
+    const targetItems = [
+      ...data.lostItems.map((item) => ({ ...item, priority: 'P0' as const })),
+      ...data.persistentGaps.map((item) => ({ ...item, priority: 'P1' as const })),
+    ]
+    if (targetItems.length === 0) return null
+    return buildGapRemediationKit({
+      brand: state?.project.brand || state?.project.name || '目标品牌',
+      website: state?.project.website || '',
+      items: targetItems,
+    })
+  }, [data, state?.project.brand, state?.project.name, state?.project.website])
+
+  async function copyKitText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      notify(`已复制 ${label}`)
+    } catch {
+      notify('当前浏览器限制自动复制，请手动选中文本框复制')
+    }
+  }
+
+  function downloadKitHtml() {
+    if (!remediationKit) return
+    const blob = new Blob([remediationKit.htmlSnippet], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `GEO-remediation-faq-${remediationKit.brand.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}.html`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    notify('已下载官网整改 FAQ + Schema 模板页 (.html)')
+  }
 
   if (!pid || (!loading && (!data || data.timeline.length === 0))) return null
 
@@ -295,9 +336,22 @@ export function DiagnosisIterationPanel(props: {
                   <h4>
                     <Sparkles size={15} /> 下一轮迭代优化清单
                   </h4>
-                  <Button className="small" onClick={() => go('content')}>
-                    去内容中心推进优化
-                  </Button>
+                  <div className="actions">
+                    {remediationKit && (
+                      <Button
+                        className={`small ${showKit ? '' : 'primary'}`}
+                        onClick={() => setShowKit((v) => !v)}
+                      >
+                        <Code2 size={14} />
+                        {showKit
+                          ? '收起整改模板包'
+                          : `一键生成整改 FAQ + Schema（${remediationKit.questionCount} 题）`}
+                      </Button>
+                    )}
+                    <Button className="small" onClick={() => go('content')}>
+                      去内容中心推进优化
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="diag-iter-diff-grid">
@@ -349,6 +403,59 @@ export function DiagnosisIterationPanel(props: {
                     </div>
                   )}
                 </div>
+
+                {showKit && remediationKit && (
+                  <div className="diag-kit-box" aria-label="官网整改 FAQ 与 Schema 模板包">
+                    <div className="diag-kit-head">
+                      <div className="diag-iter-entry-tabs" role="tablist">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={kitTab === 'faq'}
+                          className={kitTab === 'faq' ? 'active' : ''}
+                          onClick={() => setKitTab('faq')}
+                        >
+                          FAQ 文案框架 (Markdown)
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={kitTab === 'schema'}
+                          className={kitTab === 'schema' ? 'active' : ''}
+                          onClick={() => setKitTab('schema')}
+                        >
+                          JSON-LD Schema 代码
+                        </button>
+                      </div>
+                      <div className="actions">
+                        <Button
+                          className="small"
+                          onClick={() =>
+                            void copyKitText(
+                              kitTab === 'faq' ? remediationKit.faqMarkdown : remediationKit.jsonLdScript,
+                              kitTab === 'faq' ? 'FAQ 文案框架' : 'JSON-LD Schema 代码',
+                            )
+                          }
+                        >
+                          <Copy size={14} />
+                          复制当前内容
+                        </Button>
+                        <Button className="small primary" onClick={downloadKitHtml}>
+                          <Download size={14} />
+                          下载可发布整改页 (.html)
+                        </Button>
+                      </div>
+                    </div>
+                    <pre className="diag-kit-pre">
+                      {kitTab === 'faq' ? remediationKit.faqMarkdown : remediationKit.jsonLdScript}
+                    </pre>
+                    <ol className="diag-kit-steps">
+                      {remediationKit.checklist.map((s) => (
+                        <li key={s}>{s}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
             )}
           </>

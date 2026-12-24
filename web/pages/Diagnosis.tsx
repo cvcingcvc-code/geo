@@ -43,6 +43,7 @@ import {
   nextCellState,
   type DiagnosisCandidateQuestion,
 } from '../../shared/diagnosis'
+import { buildExecutiveBriefHtml } from '../../shared/geo-remediation'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
 import { DiagnosisLandingExtras } from './DiagnosisLandingExtras'
@@ -226,6 +227,28 @@ export function Diagnosis() {
     } catch {
       notify('当前浏览器限制自动复制，请手动选中文本框复制')
     }
+  }
+
+  function handleDownloadExecutiveBrief() {
+    const cleanBrand = brand.trim() || '示例品牌'
+    const industryLabel = diagnosisIndustryOptions.find((x) => x.key === industry)?.label || '通用模板'
+    const html = buildExecutiveBriefHtml({
+      brand: cleanBrand,
+      industryLabel,
+      region,
+      website,
+      selectedQuestions,
+      naturalCount: selectedNaturalCount,
+      brandCheckCount: selectedBrandCount,
+    })
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `GEO-executive-brief-${cleanBrand.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}.html`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    notify('已导出可打印老板简报（浏览器打开点右上角即可另存 A4 PDF）')
   }
 
   async function handleCreateProject() {
@@ -854,10 +877,16 @@ export function Diagnosis() {
                     <h3 style={{ fontSize: 14 }}>一页纸诊断执行单（可直接发给老板或客户）</h3>
                     <small>自动汇总本轮冻结口径、计划格数、补证清单与未授权拦截说明。</small>
                   </div>
-                  <Button className="small" onClick={() => void handleCopyBrief()}>
-                    <ClipboardCopy size={14} />
-                    复制执行单
-                  </Button>
+                  <div className="actions">
+                    <Button className="small primary" onClick={handleDownloadExecutiveBrief}>
+                      <Download size={14} />
+                      导出老板简报 (HTML/PDF)
+                    </Button>
+                    <Button className="small" onClick={() => void handleCopyBrief()}>
+                      <ClipboardCopy size={14} />
+                      复制执行单
+                    </Button>
+                  </div>
                 </div>
                 <pre className="diag-brief-pre">{briefText}</pre>
               </div>

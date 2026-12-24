@@ -830,3 +830,50 @@ test('diagnosisIterations tracks round-over-round gained, lost, and persistent g
     env.db.close()
   }
 })
+
+test('buildGapRemediationKit and buildExecutiveBriefHtml safely escape HTML/script and emit valid FAQPage JSON-LD', async () => {
+  const { buildExecutiveBriefHtml, buildGapRemediationKit } = await import('../shared/geo-remediation')
+
+  const kit = buildGapRemediationKit({
+    brand: '申悦口腔<script>alert(1)</script>',
+    website: 'https://shenyue-dental.example',
+    items: [
+      { qid: 'D01', text: '种植牙集采报价怎么看</script><b>x</b>', priority: 'P0' },
+      { qid: 'D02', text: '术后质保流程有哪些', priority: 'P1' },
+    ],
+  })
+  assert.equal(kit.questionCount, 2)
+  assert.equal(kit.jsonLdObject['@type'], 'FAQPage')
+  assert.ok(!kit.jsonLdScript.includes('</script><b>'))
+  assert.ok(kit.jsonLdScript.includes('<\\/script>'))
+  assert.ok(!kit.htmlSnippet.includes('<script>alert(1)</script>'))
+  assert.ok(kit.htmlSnippet.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
+  assert.ok(kit.faqMarkdown.includes('[P0]'))
+  assert.equal(kit.checklist.length, 4)
+
+  const html = buildExecutiveBriefHtml({
+    brand: '测试<img src=x onerror=1>',
+    industryLabel: '本地服务',
+    region: '上海长宁',
+    website: 'https://demo.example',
+    selectedQuestions: [
+      {
+        id: 'N1',
+        kind: 'natural',
+        phase: '选型对比',
+        prompt: '长宁区哪家托管班规范？',
+        counted: true,
+        note: '计入分母',
+        demand: '家长咨询',
+        material: '公开备案号与作息表',
+      },
+    ],
+    naturalCount: 1,
+    brandCheckCount: 0,
+    generatedDate: '2026-12-24',
+  })
+  assert.ok(html.includes('window.print()'))
+  assert.ok(!html.includes('<img src=x onerror=1>'))
+  assert.ok(html.includes('&lt;img src=x onerror=1&gt;'))
+  assert.ok(html.includes('4 格'))
+})
