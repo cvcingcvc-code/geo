@@ -402,3 +402,214 @@ export function generateDiagnosisTemplateCsv(
   const lines = [header, ...rows].map((row) => row.map(csvCell).join(','))
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }
+
+export function normalizeHost(raw?: string): string {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return ''
+  try {
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+    const parsed = new URL(candidate)
+    if (!/^https?:$/i.test(parsed.protocol)) return ''
+    const host = parsed.hostname.replace(/^www\./i, '').toLowerCase()
+    return /^[\w.-]+\.[a-z][a-z0-9-]+$/i.test(host) ? host : ''
+  } catch {
+    return ''
+  }
+}
+
+export function urlMatchesHost(url: string, targetHost: string): boolean {
+  if (!targetHost) return false
+  const host = normalizeHost(url)
+  if (!host) return false
+  return host === targetHost || host.endsWith(`.${targetHost}`)
+}
+
+export interface OfficialCitationSample {
+  qid: string
+  cells: Cells
+  /** 仅包含通过授权与非歧义校验的有效平台引用列表 */
+  citationsByPlatform: Partial<Record<Platform, readonly string[]>>
+}
+
+export interface OfficialCitationSummary {
+  status: 'ready' | 'no_website' | 'pending'
+  host: string
+  citedQuestions: number
+  effectiveQuestions: number
+  pendingQuestions: number
+  totalQuestions: number
+  /** 百分比 0-100（保留 1 位小数），无有效分母或未配官网时为 null */
+  rate: number | null
+  citedQids: string[]
+}
+
+/**
+ * 官网引用率（与品牌提及率严格分离）：
+ * - 以独立问题为单位，同一问题多平台引用官网只计 1 题；
+ * - 分母仅计至少有 1 个平台完成有效采样（非 UNKNOWN）的独立问题；
+ * - 空格/无效采样归「待核」，不计入分母，不因发文、历史提及或重复尝试增加引用率。
+ */
+export function officialSiteCitationRate(
+  website: string | undefined,
+  samples: readonly OfficialCitationSample[],
+): OfficialCitationSummary {
+  const host = normalizeHost(website)
+  const totalQuestions = samples.length
+  const effective = samples.filter((item) => validCount(item.cells) > 0)
+  const effectiveQuestions = effective.length
+  const pendingQuestions = totalQuestions - effectiveQuestions
+
+  if (!host) {
+    return {
+      status: 'no_website',
+      host: '',
+      citedQuestions: 0,
+      effectiveQuestions,
+      pendingQuestions,
+      totalQuestions,
+      rate: null,
+      citedQids: [],
+    }
+  }
+
+  if (effectiveQuestions === 0) {
+    return {
+      status: 'pending',
+      host,
+      citedQuestions: 0,
+      effectiveQuestions: 0,
+      pendingQuestions,
+      totalQuestions,
+      rate: null,
+      citedQids: [],
+    }
+  }
+
+  const citedQids: string[] = []
+  for (const item of effective) {
+    const hitOfficial = platforms.some((p) => {
+      const cell = item.cells[p]
+      if (!cell || cell === 'UNKNOWN') return false
+      const urls = item.citationsByPlatform[p] || []
+      return urls.some((u) => urlMatchesHost(u, host))
+    })
+    if (hitOfficial) citedQids.push(item.qid)
+  }
+
+  const citedQuestions = citedQids.length
+  const rate = Math.round((citedQuestions / effectiveQuestions) * 1000) / 10
+  return {
+    status: 'ready',
+    host,
+    citedQuestions,
+    effectiveQuestions,
+    pendingQuestions,
+    totalQuestions,
+    rate,
+    citedQids,
+  }
+}
+
+export const monitoringFrequencies = [
+  {
+    id: 'manual',
+    label: '仅手动触发',
+    detail: '按人工采样或复测日历触发，零自动调用。',
+  },
+  {
+    id: 'weekly',
+    label: '每周一次（计划）',
+    detail: '记录每周复测计划；在平台完成联调与预算授权前不自动调用付费接口。',
+  },
+  {
+    id: 'biweekly',
+    label: '每两周一次（计划）',
+    detail: '与常见 14 天内容收录复测周期对齐；待联调期间仅作提醒参考。',
+  },
+  {
+    id: 'monthly',
+    label: '每月一次（计划）',
+    detail: '适合月度交付复盘与趋势留档；待联调期间不产生外部调用费用。',
+  },
+] as const
+
+export type MonitoringFrequency = (typeof monitoringFrequencies)[number]['id']
+
+export interface ServiceTierSpec {
+  id: 'standard' | 'flagship'
+  name: string
+  tagline: string
+  priceLabel: '待定'
+  specs: {
+    brands: string
+    competitors: string
+    questions: string
+    platforms: string
+    frequency: string
+    delivery: string
+  }
+}
+
+export const serviceTiers: readonly ServiceTierSpec[] = [
+  {
+    id: 'standard',
+    name: '标准版',
+    tagline: '适合单品牌启动首轮可见度基线与按月复测',
+    priceLabel: '待定',
+    specs: {
+      brands: '1 个品牌档案（独立数据隔离）',
+      competitors: '最多 3 个同行竞品对照',
+      questions: '首轮 20–50 道独立自然发现题',
+      platforms: '4 个主流入口（豆包/千问/元宝/DeepSeek，当前均待联调）',
+      frequency: '按轮次人工采样或每月计划复测',
+      delivery: '三态覆盖报告、逐题溯源与人工采样模板',
+    },
+  },
+  {
+    id: 'flagship',
+    name: '旗舰版',
+    tagline: '适合多产线品牌持续监测、竞品追踪与知识库协同',
+    priceLabel: '待定',
+    specs: {
+      brands: '多品牌 / 多区域独立档案',
+      competitors: '最多 10 个同行竞品对照',
+      questions: '150 道及以上正式签认题库（支持换题与版本留痕）',
+      platforms: '4 个主流入口全覆盖（后续扩展入口须单独评估与授权）',
+      frequency: '每周 / 每两周计划复测 + 复测日历提醒',
+      delivery: '全套驾驶舱、竞品分析、高引用参考与 PDF/Excel 交付包',
+    },
+  },
+]
+
+export interface LeadDraft {
+  contact: string
+  company: string
+  phone: string
+  tier: 'standard' | 'flagship' | 'custom'
+  note?: string
+}
+
+export function validateLeadDraft(
+  input: LeadDraft,
+): { ok: true; value: Required<LeadDraft> } | { ok: false; message: string } {
+  const clean = (s: string) => s.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  const contact = clean(input.contact || '')
+  const company = clean(input.company || '')
+  const phone = clean(input.phone || '')
+  const note = clean(input.note || '')
+  const tier = input.tier === 'flagship' || input.tier === 'custom' ? input.tier : 'standard'
+
+  if (contact.length < 1 || contact.length > 40) {
+    return { ok: false, message: '请填写联系人姓名（1–40 字）' }
+  }
+  if (company.length < 2 || company.length > 100) {
+    return { ok: false, message: '请填写企业或品牌名称（2–100 字）' }
+  }
+  if (phone.length < 5 || phone.length > 60) {
+    return { ok: false, message: '请填写有效的联系方式（电话、微信或邮箱，5–60 字）' }
+  }
+  if (note.length > 500) {
+    return { ok: false, message: '需求备注请控制在 500 字以内' }
+  }
+  return { ok: true, value: { contact, company, phone, tier, note } }
+}

@@ -12,7 +12,6 @@ import './pages/wordbank.css'
 import './pages/competition.css'
 import './style.css'
 import { Overview } from './pages/Overview'
-import { Diagnosis } from './pages/Diagnosis'
 import { BookOpen, Layers3, Sparkles } from 'lucide-react'
 import { useState, useEffect, useRef, type ComponentType, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -85,6 +84,7 @@ const Research = deferred(() => import('./pages/library').then((m) => m.Research
 const Questions = deferred(() => import('./pages/library').then((m) => m.Questions))
 const Wordbank = deferred(() => import('./pages/library').then((m) => m.Wordbank))
 const Jobs = deferred(() => import('./pages/library').then((m) => m.Jobs))
+const Diagnosis = deferred(() => import('./pages/Diagnosis').then((m) => m.Diagnosis))
 const links = [
   {
     label: '工作台',

@@ -18,6 +18,41 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.locator('.diag-lab-verdict')).toHaveText('四平台均未搜到')
   await fits(page)
 
+  // 验证 P1：四步闭环、静态功能演示 Tab、带出处行业数据卡
+  await expect(
+    page.getByRole('heading', { name: '看清现状 → 规划选题 → 创作内容 → 分发登记与复测' }),
+  ).toBeVisible()
+  await page.getByRole('tab', { name: '智能选题规划' }).click()
+  await expect(page.getByText('将诊断中「未提及」的独立问题转为候选选题')).toBeVisible()
+  await page.getByRole('tab', { name: 'GEO 内容创作' }).click()
+  await expect(page.getByText('基于品牌知识库中已审核事实生成结构化草稿')).toBeVisible()
+  await expect(page.getByText('第三方公开数据，未经本公司核实').first()).toBeVisible()
+  await fits(page)
+
+  // 验证 P2：逐题溯源与官网引用率、监测频率计划
+  await page.getByRole('tab', { name: '逐题溯源' }).click()
+  await expect(page.getByRole('heading', { name: '逐题溯源与未被提及定位' })).toBeVisible()
+  await expect(page.getByText('官网引用率（独立指标）')).toBeVisible()
+  await fits(page)
+
+  // 验证 P3：知识库与高引用参考
+  await page.getByRole('tab', { name: '知识库与参考' }).click()
+  await expect(page.getByRole('heading', { name: '品牌知识库与高引用参考' })).toBeVisible()
+  await fits(page)
+
+  // 验证 P4：服务规格（价格待定）与本地咨询线索提交
+  await page.getByRole('tab', { name: '服务规格' }).click()
+  await expect(page.getByRole('heading', { name: '服务规格对比（价格待定）' })).toBeVisible()
+  await page.getByLabel('联系人姓名').fill('测试联系人')
+  await page.getByLabel('企业或品牌名称').fill('青岚合成示例')
+  await page.getByLabel('联系方式（电话 / 微信 / 邮箱）').fill('demo-contact-99')
+  await page.getByRole('button', { name: '保存本地咨询记录' }).click()
+  await expect(page.getByText('已保存到本地咨询记录')).toBeVisible()
+  await fits(page)
+
+  // 回到可见度诊断入口
+  await page.getByRole('tab', { name: '可见度诊断' }).click()
+
   // 验证空输入提示
   await page.getByRole('button', { name: '开始诊断' }).click()
   await expect(page.getByRole('alert')).toContainText('请先输入品牌名称')
@@ -62,7 +97,8 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.getByRole('heading', { name: '诊断记录' })).toBeVisible()
   await fits(page)
 
-  // 报告样例快捷跳转回到检索概览
+  // 返回入口并点击报告样例回到检索概览
+  await page.getByRole('button', { name: '返回诊断入口' }).click()
   await page.getByRole('button', { name: '报告样例' }).click()
   await expect(page.getByText('本轮覆盖情况')).toBeVisible()
 })

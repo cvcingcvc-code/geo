@@ -45,9 +45,12 @@ import {
 } from '../../shared/diagnosis'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
+import { DiagnosisLandingExtras } from './DiagnosisLandingExtras'
+import { DiagnosisTiersView } from './DiagnosisTiers'
+import { DiagnosisTraceView } from './DiagnosisTrace'
 import './diagnosis.css'
 
-type DiagView = 'landing' | 'wizard' | 'records'
+type DiagView = 'landing' | 'wizard' | 'trace' | 'knowledge' | 'tiers' | 'records'
 
 const platformIcons: Record<Platform, ComponentType<{ size?: number }>> = {
   doubao: MessageSquareText,
@@ -266,8 +269,8 @@ export function Diagnosis() {
           <button
             type="button"
             role="tab"
-            aria-selected={view === 'landing'}
-            className={view === 'landing' ? 'active' : ''}
+            aria-selected={view === 'landing' || view === 'wizard'}
+            className={view === 'landing' || view === 'wizard' ? 'active' : ''}
             onClick={() => {
               setError('')
               setView('landing')
@@ -275,6 +278,45 @@ export function Diagnosis() {
           >
             <Sparkles size={14} />
             可见度诊断
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'trace'}
+            className={view === 'trace' ? 'active' : ''}
+            onClick={() => {
+              setError('')
+              setView('trace')
+            }}
+          >
+            <ScanSearch size={14} />
+            逐题溯源
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'knowledge'}
+            className={view === 'knowledge' ? 'active' : ''}
+            onClick={() => {
+              setError('')
+              setView('knowledge')
+            }}
+          >
+            <Layers size={14} />
+            知识库与参考
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === 'tiers'}
+            className={view === 'tiers' ? 'active' : ''}
+            onClick={() => {
+              setError('')
+              setView('tiers')
+            }}
+          >
+            <FileBarChart2 size={14} />
+            服务规格
           </button>
           <button
             type="button"
@@ -288,10 +330,6 @@ export function Diagnosis() {
           >
             <History size={14} />
             诊断记录
-          </button>
-          <button type="button" onClick={() => go('home')}>
-            <FileBarChart2 size={14} />
-            报告样例
           </button>
         </div>
       </div>
@@ -529,8 +567,14 @@ export function Diagnosis() {
               </div>
             </div>
           </section>
+
+          <DiagnosisLandingExtras />
         </>
       )}
+
+      {view === 'trace' && <DiagnosisTraceView mode="trace" />}
+      {view === 'knowledge' && <DiagnosisTraceView mode="knowledge" />}
+      {view === 'tiers' && <DiagnosisTiersView />}
 
       {view === 'wizard' && (
         <section className="diag-panel" aria-label="三步诊断向导">

@@ -4,6 +4,7 @@ import { portfolio, exportPortfolio } from './services/portfolio'
 import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
+import { diagnosisTrace, listLeads } from './services/diagnosis-hub'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
 import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
@@ -217,6 +218,14 @@ export async function buildApp(live: Store, demo?: Store) {
   app.get(base + '/cockpit/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => cockpit(ctx, (req.params as { id: string }).id), true)
+  })
+  app.get(base + '/diagnosis-trace/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => diagnosisTrace(ctx, (req.params as { id: string }).id), true)
+  })
+  app.get(base + '/leads', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => listLeads(ctx), true)
   })
   app.get(base + '/daily/:id', async (req, res) => {
     const bytes = readPackage(context(req), (req.params as { id: string }).id)

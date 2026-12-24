@@ -1023,3 +1023,734 @@
     align-items: stretch;
   }
 }
+
+/* ---- P1: 四步闭环、静态演示 Tab、行业趋势数据卡 ---- */
+.diag-view-switch {
+  flex-wrap: wrap;
+}
+
+.diag-section {
+  max-width: 1020px;
+  margin: 0 auto 28px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--diag-line);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+}
+
+.diag-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.diag-section-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  margin-bottom: 6px;
+}
+
+.diag-section-head h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  color: #0f172a;
+}
+
+.diag-section-head p {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.diag-disclaimer-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.diag-loop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diag-loop-card {
+  text-align: left;
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease,
+    background 0.15s ease;
+}
+
+.diag-loop-card:hover {
+  border-color: #93c5fd;
+  background: #fff;
+  transform: translateY(-2px);
+}
+
+.diag-loop-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.diag-loop-no {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2563eb;
+  background: #eff6ff;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.diag-loop-arrow {
+  color: #94a3b8;
+}
+
+.diag-loop-card strong {
+  font-size: 15px;
+  color: #0f172a;
+}
+
+.diag-loop-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+  flex: 1;
+}
+
+.diag-loop-metric {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e3a8a;
+  background: #eff6ff;
+  border-radius: 8px;
+  padding: 5px 8px;
+}
+
+.diag-demo-tabs {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.diag-demo-tabs button {
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.diag-demo-tabs button.active {
+  background: #0f172a;
+  color: #fff;
+}
+
+.diag-demo-panel {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.diag-demo-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #475569;
+}
+
+.diag-demo-summary {
+  margin: 0;
+  font-size: 14px;
+  color: #1e293b;
+  line-height: 1.6;
+}
+
+.diag-demo-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.diag-demo-kpi {
+  background: #fff;
+  border: 1px solid var(--diag-line);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diag-demo-kpi small {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.diag-demo-kpi strong {
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.diag-demo-kpi span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.diag-demo-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.55;
+}
+
+.diag-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diag-stat-card {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diag-stat-metric {
+  font-size: 24px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+}
+
+.diag-stat-card h3 {
+  margin: 0;
+  font-size: 14px;
+  color: #1e293b;
+}
+
+.diag-stat-card p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.55;
+  flex: 1;
+}
+
+.diag-stat-source {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--diag-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: #475569;
+}
+
+.diag-stat-unverified {
+  color: #b45309;
+}
+
+/* ---- P2 & P3: 逐题溯源、官网引用率、知识库与高引用参考 ---- */
+.diag-round-select {
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  background: #fff;
+  color: #0f172a;
+  max-width: 100%;
+}
+
+.diag-trace-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.diag-trace-kpi {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.diag-trace-kpi.highlight {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.diag-trace-kpi small {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.diag-trace-kpi strong {
+  font-size: 22px;
+  color: #0f172a;
+}
+
+.diag-trace-kpi span {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.45;
+}
+
+.diag-schedule-box {
+  margin-top: 16px;
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diag-schedule-controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.diag-schedule-controls select,
+.diag-schedule-controls input {
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+  background: #fff;
+  color: #0f172a;
+}
+
+.diag-schedule-controls input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.diag-trace-toolbar {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.diag-filter-pills {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.diag-filter-pills button {
+  border: 1px solid var(--diag-line);
+  background: #fff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.diag-filter-pills button.active {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+
+.diag-trace-list {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diag-trace-card {
+  border: 1px solid var(--diag-line);
+  border-radius: 14px;
+  padding: 16px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diag-trace-card.NOT_FOUND {
+  border-left: 4px solid #dc2626;
+}
+
+.diag-trace-card.FOUND {
+  border-left: 4px solid #16a34a;
+}
+
+.diag-trace-card.PENDING {
+  border-left: 4px solid #d97706;
+}
+
+.diag-trace-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.diag-trace-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.diag-trace-qtext {
+  margin: 0 0 4px;
+  font-size: 15px;
+  color: #0f172a;
+}
+
+.diag-trace-cells {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.diag-cell-chip {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--diag-line);
+  background: #f8fafc;
+  color: #334155;
+}
+
+.diag-cell-chip.HIT {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+
+.diag-cell-chip.MISS {
+  background: #fee2e2;
+  border-color: #fca5a5;
+  color: #991b1b;
+}
+
+.diag-trace-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.diag-trace-detail-item {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.55;
+}
+
+.diag-trace-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.diag-trace-detail-item p {
+  margin: 0 0 6px;
+}
+
+.diag-trace-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #64748b;
+  word-break: break-all;
+}
+
+.diag-trace-links a {
+  color: #2563eb;
+  text-decoration: underline;
+}
+
+.diag-subblock {
+  margin-top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diag-kb-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.diag-kb-card {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.diag-kb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.diag-kb-id {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #64748b;
+}
+
+.diag-kb-claim {
+  margin: 0;
+  font-size: 13px;
+  color: #0f172a;
+  line-height: 1.55;
+}
+
+.diag-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.diag-ref-row {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.diag-ref-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.diag-ref-url {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #2563eb;
+  word-break: break-all;
+  margin-bottom: 4px;
+}
+
+/* ---- P4: 服务规格与本地咨询线索 ---- */
+.diag-tier-grid {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.diag-tier-card {
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.diag-tier-card.flagship {
+  background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+  border-color: #93c5fd;
+}
+
+.diag-tier-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.diag-tier-head h3 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  color: #0f172a;
+}
+
+.diag-tier-head p {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.diag-tier-price {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.diag-tier-price span {
+  display: block;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.diag-tier-price strong {
+  font-size: 20px;
+  color: #0f172a;
+}
+
+.diag-tier-specs {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.diag-tier-specs div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 13px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--diag-line);
+}
+
+.diag-tier-specs dt {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.diag-tier-specs dd {
+  margin: 0;
+  color: #0f172a;
+}
+
+.diag-lead-box {
+  margin-top: 20px;
+  background: #f8fafc;
+  border: 1px solid var(--diag-line);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diag-lead-note {
+  margin: 0;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.55;
+}
+
+.diag-lead-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diag-lead-form textarea {
+  width: 100%;
+  border: 1px solid var(--diag-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+@media (max-width: 900px) {
+  .diag-loop-grid,
+  .diag-stats-grid,
+  .diag-trace-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .diag-trace-details,
+  .diag-kb-list,
+  .diag-tier-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .diag-section {
+    padding: 16px;
+  }
+  .diag-loop-grid,
+  .diag-stats-grid,
+  .diag-demo-kpis,
+  .diag-trace-kpis {
+    grid-template-columns: 1fr;
+  }
+  .diag-schedule-controls {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .diag-schedule-controls input {
+    min-width: 0;
+  }
+  .diag-tier-specs div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

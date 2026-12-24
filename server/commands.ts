@@ -54,6 +54,7 @@ import { addQuestion, questions, counts, trial, transition, importCSV, extract }
 import { type Ctx, memberList, revoke, audit } from './auth'
 import { ensure, json } from './db'
 import { project, saveProject } from './services/enterprise'
+import { getDiagnosisSchedule, saveDiagnosisSchedule, submitLead } from './services/diagnosis-hub'
 import { z } from 'zod'
 
 const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
@@ -103,6 +104,8 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   反馈异议: feedback,
   处理异议: resolveFeedback,
   保存授权: saveRule,
+  保存监测频率: saveDiagnosisSchedule,
+  提交咨询线索: submitLead,
   更新档案: saveProject,
   移除成员: revoke,
 }
@@ -185,6 +188,7 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
     materials: materials(ctx),
     facts: facts(ctx),
     research: researchReport(ctx),
+    diagnosisSchedule: getDiagnosisSchedule(ctx),
     project: project(ctx),
     role: ctx.role,
     members: memberList(ctx),
