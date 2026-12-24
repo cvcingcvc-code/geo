@@ -1,5 +1,13 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-24 21:18 北京时间 · 迎检收尾全量复验、文档口径对齐与 CI 零告警升级（`feat/brand-diagnosis-entry` 分支）
+
+在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成迎检前最终收尾与全量复验：
+
+- **CI 零告警与文档入口对齐**：`.github/workflows/ci.yml` 升级至 `actions/checkout@v7` 与 `actions/setup-node@v7`（消除 Node 20 弃用告警）；`docs/NETLIFY.md` 补充品牌诊断中心入口；`DELIVERY_REPORT.md`、`TEST_REPORT.md`、`NEXT_STEPS.md` 顶部统一回填迎检完结版实测数据与边界说明。
+- **本地全量验证结果（Node `v24.24.0`）**：`npm audit` 0 漏洞；`npm run format:check`、`npm run build`（主包 `462.81 kB`）通过；**147 / 147 项**单元与集成测试通过；**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试通过；`npm run build:netlify`（版本 `e92ab960a248f090c777`，42 项资源与 6 张新表零残留巡检）通过；`demo:export` + `delivery:check`、`demo:showcase` 及 3000 端口隔离库 `smoke` 冒烟全部通过，无残留后台进程。
+- **未验证边界**：四平台官方 API 仍为 `待联调`（0 付费调用），微信/支付宝商户号尚未接入，生产域名部署与是否合入 `main` 待最终拍板。
+
 ## 2026-12-24 20:45 北京时间 · 真实多行业案例、安全加固、多公司流水线、数据迭代、macOS UI 与 CI（`feat/brand-diagnosis-entry` 分支，PR #1 预览）
 
 在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成以下增量能力与验证：

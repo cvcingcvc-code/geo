@@ -113,6 +113,14 @@
 - [x] 补充 `.github/workflows/ci.yml`（含 `fonts-noto-cjk` 中文 PDF 字体支持）自动化门禁。
 - [ ] 确认预览效果后合并 PR #1 到 `main`、按局域网/云服务器正式部署，并按需联调四平台真实 API 与在线支付商户号。
 
+## 2026-12-24 21:18 北京时间 · 迎检收尾完结复验（`feat/brand-diagnosis-entry`）
+
+- [x] CI 升级至 `actions/checkout@v7` 与 `actions/setup-node@v7`，消除 Node 20 弃用告警。
+- [x] 全仓文档（`DELIVERY_REPORT.md`、`TEST_REPORT.md`、`NEXT_STEPS.md`、`docs/NETLIFY.md`、`PROJECT_STATUS.md`）迎检口径与实测数字大一统。
+- [x] 全量本地回归通过：`npm audit` 0 漏洞、`npm run build`（主包 `462.81 kB`）、147/147 单元与集成测试、38/38 桌面与 360px 端到端测试、`npm run build:netlify` 42 项资源核验。
+- [x] 离线兜底包与冒烟通过：`demo:export` + `delivery:check` 150 题一致性复算、`demo:showcase` 4 份周期包、隔离库 3000 端口 `smoke` 冒烟验证。
+- [ ] 待负责人确认演示效果后决定是否合入 `main`、执行正式部署及外部 API / 商户号联调。
+
 
 
 
