@@ -169,6 +169,12 @@ async function checkDatabase(files) {
       'receipts',
       'settlements',
       'releases',
+      'diagnosis_schedules',
+      'consultation_leads',
+      'website_audits',
+      'sampling_drafts',
+      'project_memberships',
+      'billing_orders',
     ])
       assert.equal(count(table), 0, table)
     assert.equal(count('rounds'), 2)

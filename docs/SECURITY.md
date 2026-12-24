@@ -48,3 +48,17 @@
 4. **工程与运营**在目标配置中做还原演练、容量测试、限流验证、告警与故障处理。SQLite 单机写入、容器临时卷和本地浏览器通过均不能证明生产可用性。需验证真实网络、供应商真实响应、变更后的锁文件与生产镜像。核查 npm 对 esbuild 安装脚本的提示，不应直接放开所有第三方脚本。
 
 以上是建议的职责分工，尚未在实际组织和生产平台执行。
+
+## 2026 年 12 月 24 日 · `feat/brand-diagnosis-entry` 增量安全与合规复核
+
+**NO BLOCKER FOUND（本地与离线验证范围）** · **PRODUCTION / REAL API NOT VERIFIED**（未接入线上支付商户号、第三方大模型真实接口或生产域名）。
+
+- **依赖与静态代码扫描**：`npm audit --json` 返回 0 个已知漏洞；新增页面、服务与静态报告生成脚本无 `dangerouslySetInnerHTML`、`innerHTML`、`eval`、`javascript:` 或 SQL 字符串拼接；全部新增数据库读写使用参数化 `?` 占位并强制 `WHERE pid=?` 项目隔离；公开案例外链均做 HTML 转义并启用 `rel="noreferrer noopener"`。
+- **输入边界与防泄密加固**（[sampling-assist.ts](../shared/sampling-assist.ts)、[diagnosis-hub.ts](../server/services/diagnosis-hub.ts)、[membership.ts](../server/services/membership.ts)）：
+  - 统一拦截 `Bearer`、API Key（`sk-` / `ghp_` / `api_key=` / `access_token=` / `secret_key=` / `sessionid=`）与 PEM 私钥文本进入留资备注、采样草稿、官网自检备注及对公合同订单字段。
+  - 在 `demo` 演示空间禁止录入 11 位中国大陆真实手机号，防止演示库残留个人敏感信息（PII）。
+  - 官网 GEO 自检严格拒绝 `localhost`、`127.*`、`10.*`、`192.168.*`、`169.254.*`、`172.16-31.*`、`.local`、`.internal` 等内网/本机地址，防止内网资产信息泄露或 SSRF 铺垫。
+  - 微信/支付宝在线商户号未接入前，后端强制拒绝非 `offline_contract` 通道下单；对公确认收款、取消与退款严格要求 `operations` 权限，仅按当前项目隔离核销。
+- **Netlify 静态演示包零残留校验**（[check-netlify.mjs](../scripts/check-netlify.mjs)）：已将 `diagnosis_schedules`、`consultation_leads`、`website_audits`、`sampling_drafts`、`project_memberships`、`billing_orders` 共 6 张新表纳入 0 行纯净度核验。
+- **自动化回归**：运行格式化、类型检查、`npm run build:netlify`（42 项资源通过）、29 项安全/权限/隐私/限流/备份/诊断单元测试（含跨项目 IDOR 越权拦截新增用例）以及 Playwright 桌面 + 360px 移动端 `privacy.spec.ts` / `diagnosis.spec.ts`（4/4 通过）。
+

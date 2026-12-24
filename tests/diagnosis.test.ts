@@ -684,3 +684,70 @@ test('realIndustryCases cover 4 non-dining verticals with valid https article UR
     }
   }
 })
+
+test('security and compliance guards block secrets, demo PII mobiles, intranet URLs, and cross-project IDOR', () => {
+  const env = setup()
+  try {
+    const { operator, client, other } = env
+
+    // 1. 演示空间禁止录入真实 11 位中国大陆手机号
+    assert.throws(() =>
+      submitLead(client, {
+        contact: '张经理',
+        company: '示例企业',
+        phone: '13812345678',
+        tier: 'standard',
+      }),
+    )
+
+    // 2. 禁止在采样草稿、官网自检、线索或订单中提交密钥/Bearer Token
+    assert.throws(() =>
+      saveSamplingDraft(operator, {
+        qid: 'S1',
+        platform: 'doubao',
+        rawText: 'Authorization: Bearer secret-token-value-12345',
+      }),
+    )
+    assert.throws(() =>
+      createBillingOrder(operator, {
+        tier: 'standard',
+        months: 1,
+        note: 'api_key=super_secret_999',
+      }),
+    )
+
+    // 3. 官网自检禁止填写本机或内网地址
+    assert.throws(() =>
+      saveWebsiteAudit(operator, {
+        url: 'http://127.0.0.1:3000/internal',
+        content: '内部调试页面正文，长度超过十个字符。',
+      }),
+    )
+    assert.throws(() =>
+      saveWebsiteAudit(operator, {
+        url: 'http://192.168.1.10/admin',
+        content: '内网管理后台正文，长度超过十个字符。',
+      }),
+    )
+
+    // 4. 跨项目 IDOR 严格隔离：项目 B 的运营无法读取或修改项目 A 的线索、订单、草稿
+    const leadId = submitLead(client, {
+      contact: '合法示例人',
+      company: '示例企业',
+      phone: 'demo-wx-001',
+      tier: 'standard',
+    })
+    const ordId = createBillingOrder(client, {
+      tier: 'standard',
+      months: 3,
+      paymentChannel: 'offline_contract',
+    })
+    assert.throws(() => updateLeadStatus(other, { id: leadId, status: 'won', followNote: '跨项目越权' }))
+    assert.throws(() => confirmBillingOrder(other, { id: ordId, contractRef: 'HT-IDOR-01' }))
+    assert.throws(() => cancelBillingOrder(other, { id: ordId, reason: '跨项目取消' }))
+    assert.equal(listLeads(other).length, 0)
+    assert.equal(getMembershipState(other).orders.length, 0)
+  } finally {
+    env.db.close()
+  }
+})

@@ -12,6 +12,7 @@ import {
   type PaymentChannel,
 } from '../../shared/membership'
 import { list } from '../../shared/project'
+import { containsSecretPattern } from '../../shared/sampling-assist'
 import { project } from './enterprise'
 
 export interface ProjectMembershipRecord {
@@ -132,6 +133,7 @@ export function createBillingOrder(ctx: Ctx, body: unknown): string {
 
   const id = uid('ORD')
   const cleanNote = parsed.note.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  ensure(!containsSecretPattern(cleanNote), '订单备注不得包含密钥、令牌或私钥等敏感凭据', 400)
   ctx.db.run(
     `INSERT INTO billing_orders(id, pid, tier, months, amount_fen, currency, payment_channel, status, contract_ref, note, created_by, created_at)
      VALUES(?,?,?,?,?,'CNY',?,'pending_payment','',?,?,?)`,
@@ -174,6 +176,7 @@ export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
 
   const cleanRef = parsed.contractRef.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
   ensure(cleanRef.length >= 2, '请填写有效的合同编号或银行流水号', 400)
+  ensure(!containsSecretPattern(cleanRef), '合同编号或流水号不得包含密钥、令牌或私钥等敏感凭据', 400)
 
   const now = Date.now()
   const finalAmount = parsed.amountFen ?? order.amount_fen
@@ -250,6 +253,7 @@ export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
 
   const nextStatus: OrderStatus = order.status === 'paid' ? 'refunded' : 'cancelled'
   const cleanReason = parsed.reason.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
+  ensure(!containsSecretPattern(cleanReason), '取消或退款原因不得包含密钥、令牌或私钥等敏感凭据', 400)
   const nextNote = cleanReason ? `${order.note ? `${order.note} | ` : ''}${cleanReason}` : order.note
   ctx.db.run(
     'UPDATE billing_orders SET status=?, note=? WHERE pid=? AND id=?',

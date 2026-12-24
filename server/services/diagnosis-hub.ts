@@ -14,6 +14,9 @@ import {
 import {
   auditWebsiteGeoReadiness,
   classifySentiment,
+  containsRealCnMobile,
+  containsSecretPattern,
+  isPrivateOrLocalUrl,
   parseRawAnswer,
   type LeadStatus,
   type WebsiteAuditCheckItem,
@@ -86,6 +89,11 @@ export function submitLead(ctx: Ctx, body: unknown): string {
     .parse(body)
   const checked = validateLeadDraft(raw)
   ensure(checked.ok, checked.ok ? '' : checked.message, 400)
+  const combined = `${checked.value.contact} ${checked.value.company} ${checked.value.phone} ${checked.value.note}`
+  ensure(!containsSecretPattern(combined), '请勿提交令牌、密钥或私钥等敏感凭据', 400)
+  if (ctx.db.realm === 'demo') {
+    ensure(!containsRealCnMobile(combined), '演示空间请勿录入个人真实手机号，请改用示例联系方式', 400)
+  }
   const id = uid('LEAD')
   const now = Date.now()
   ctx.db.run(
@@ -433,8 +441,13 @@ export function saveWebsiteAudit(ctx: Ctx, body: unknown): string {
     })
     .parse(body)
   ensure(
-    /^https?:\/\/\S+$/i.test(parsed.url.trim()),
-    '请填写以 http:// 或 https:// 开头的官网页面地址',
+    /^https?:\/\/\S+$/i.test(parsed.url.trim()) && !isPrivateOrLocalUrl(parsed.url.trim()),
+    '请填写公开可访问的 http:// 或 https:// 官网页面地址，禁止填写本机或内网地址',
+    400,
+  )
+  ensure(
+    !containsSecretPattern(`${parsed.url} ${parsed.content}`),
+    '请先脱敏，移除正文中的密钥、令牌或会话凭据后再提交',
     400,
   )
   const p = project(ctx)
@@ -509,6 +522,7 @@ export function saveSamplingDraft(ctx: Ctx, body: unknown): string {
       rawText: z.string().min(1).max(30000),
     })
     .parse(body)
+  ensure(!containsSecretPattern(parsed.rawText), '请先脱敏，移除粘贴文本中的密钥、令牌或会话凭据', 400)
   const p = project(ctx)
   const result = parseRawAnswer(parsed.rawText, {
     brand: p.brand || p.name,

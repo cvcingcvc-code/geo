@@ -348,3 +348,39 @@ export function auditWebsiteGeoReadiness(input: {
     items,
   }
 }
+
+const secretPattern =
+  /(?:Bearer\s+\S+|(?:api[_-]?key|access_token|secret[_-]?key|sessionid)\s*[:=]\s*\S+|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{20,}|-----BEGIN [^-\n]*PRIVATE KEY-----)/i
+
+export function containsSecretPattern(text: string): boolean {
+  return secretPattern.test(text || '')
+}
+
+export function containsRealCnMobile(text: string): boolean {
+  return /(?<!\d)1[3-9]\d{9}(?!\d)/.test(text || '')
+}
+
+export function isPrivateOrLocalUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl.trim())
+    if (!/^https?:$/i.test(u.protocol)) return true
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    if (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(?:1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
