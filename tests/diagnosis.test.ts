@@ -667,3 +667,20 @@ test('membership plans, offline contract orders, renewal, refund suspension, and
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+import { realCasesDisclaimer, realCasesVerifiedDate, realIndustryCases } from '../shared/real-cases'
+
+test('realIndustryCases cover 4 non-dining verticals with valid https article URLs and disclaimers', () => {
+  assert.equal(realIndustryCases.length, 4)
+  assert.match(realCasesVerifiedDate, /^\d{4}-\d{2}-\d{2}$/)
+  assert.ok(realCasesDisclaimer.includes('公开搜索引擎'))
+  for (const item of realIndustryCases) {
+    assert.ok(item.articles.length >= 4)
+    const seen = new Set<string>()
+    for (const art of item.articles) {
+      assert.match(art.url, /^https:\/\//)
+      assert.ok(!seen.has(art.url), `duplicate article url in ${item.id}`)
+      seen.add(art.url)
+    }
+  }
+})

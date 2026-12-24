@@ -27,6 +27,11 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await page.getByRole('tab', { name: 'GEO 内容创作' }).click()
   await expect(page.getByText('基于品牌知识库中已审核事实生成结构化草稿')).toBeVisible()
   await expect(page.getByText('第三方公开数据，未经本公司核实').first()).toBeVisible()
+
+  // 验证多行业真实公开信源案例（4 大类实时切换 + 真实可点击外链）
+  await expect(page.getByText('上海长宁泰尼汉托育有限公司')).toBeVisible()
+  await page.getByRole('tab', { name: 'B2B 企业财税' }).click()
+  await expect(page.getByText('上海财税公司哪家好？代理记账怎么选不踩坑')).toBeVisible()
   await fits(page)
 
   // 验证 P2：逐题溯源与官网引用率、竞品深度对比与口碑倾向

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowRight, Compass, Info, Layers, Sparkles } from 'lucide-react'
+import { ArrowRight, Compass, ExternalLink, Globe, Info, Layers, Sparkles } from 'lucide-react'
 import {
   buildLoopSummary,
   demoShowcaseTabs,
@@ -8,12 +8,21 @@ import {
   thirdPartyDisclaimer,
   type DemoTabId,
 } from '../../shared/industry-stats'
+import {
+  realCasesDisclaimer,
+  realCasesVerifiedDate,
+  realIndustryCases,
+  type RealIndustryCase,
+} from '../../shared/real-cases'
 import { useApp } from '../api'
-import { Tag } from '../components/UI'
+import { Button, Tag } from '../components/UI'
 
-export function DiagnosisLandingExtras() {
+export function DiagnosisLandingExtras(props: { onTryCase?: (item: RealIndustryCase) => void }) {
   const { state, go } = useApp()
   const [demoTab, setDemoTab] = useState<DemoTabId>('diagnosis')
+  const [caseId, setCaseId] = useState<RealIndustryCase['id']>('changning-tutoring')
+
+  const activeCase = realIndustryCases.find((c) => c.id === caseId) ?? realIndustryCases[0]
 
   const loopSteps = buildLoopSummary(
     state
@@ -138,6 +147,78 @@ export function DiagnosisLandingExtras() {
               </div>
             </article>
           ))}
+        </div>
+      </section>
+
+      {/* 真实公开数据多行业案例（带可点击上榜原文链接 + 一键带入诊断） */}
+      <section className="diag-section" aria-label="多行业真实公开信源案例">
+        <div className="diag-section-head">
+          <div>
+            <span className="diag-section-eyebrow">
+              <Globe size={14} />
+              多行业真实上榜信源案例（{realCasesVerifiedDate} 公开实测）
+            </span>
+            <h2>除餐饮外 4 大高频行业：为什么有的机构上榜、有的隐身？</h2>
+            <p className="diag-disclaimer-line">
+              <Info size={13} aria-hidden="true" />
+              {realCasesDisclaimer}
+            </p>
+          </div>
+          <div className="diag-demo-tabs" role="tablist" aria-label="切换真实行业案例">
+            {realIndustryCases.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={activeCase.id === item.id}
+                className={activeCase.id === item.id ? 'active' : ''}
+                onClick={() => setCaseId(item.id)}
+              >
+                {item.category}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="diag-demo-panel" role="tabpanel">
+          <div className="diag-case-top">
+            <div>
+              <div className="diag-trace-badges">
+                <Tag tone="ok">实测原问：{activeCase.query}</Tag>
+                <Tag tone="warn">核验日期：{realCasesVerifiedDate}</Tag>
+              </div>
+              <p className="diag-demo-summary" style={{ marginTop: 8 }}>
+                <strong>未上榜/缺口诊断（{activeCase.sampleBrand}）：</strong>
+                {activeCase.unrankedInsight}
+              </p>
+              <p className="diag-demo-summary" style={{ marginTop: 4, color: '#475569' }}>
+                <strong>上榜内容共性骨架：</strong>
+                {activeCase.winningPattern}
+              </p>
+            </div>
+            {props.onTryCase && (
+              <Button className="primary small" onClick={() => props.onTryCase?.(activeCase)}>
+                用此案例体验诊断
+                <ArrowRight size={14} />
+              </Button>
+            )}
+          </div>
+
+          <div className="diag-ref-list">
+            {activeCase.articles.map((art) => (
+              <div key={art.url} className="diag-ref-row">
+                <div className="diag-ref-host">
+                  <strong>{art.title}</strong>
+                  <Tag tone="ok">{art.source}</Tag>
+                  <span className="diag-kb-id">{art.publishedAt}</span>
+                </div>
+                <a href={art.url} target="_blank" rel="noreferrer noopener" className="diag-ref-url">
+                  {art.url}
+                  <ExternalLink size={12} aria-hidden="true" />
+                </a>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
     </>

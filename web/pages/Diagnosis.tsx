@@ -582,7 +582,19 @@ export function Diagnosis() {
             </div>
           </section>
 
-          <DiagnosisLandingExtras />
+          <DiagnosisLandingExtras
+            onTryCase={(item) => {
+              setBrand(item.sampleBrand)
+              setIndustry(item.industryKey)
+              setRegion(item.region)
+              setError('')
+              setSelectedIds({})
+              setCustomQuestions([])
+              setCustomPrompt('')
+              setStep(1)
+              setView('wizard')
+            }}
+          />
         </>
       )}
 
