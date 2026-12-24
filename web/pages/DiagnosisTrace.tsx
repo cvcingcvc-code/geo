@@ -19,6 +19,7 @@ import { entries, platforms, platformNames, results, verdicts, type Cell } from 
 import { monitoringFrequencies, type MonitoringFrequency } from '../../shared/diagnosis'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
+import { DiagnosisIterationPanel } from './DiagnosisIteration'
 
 type FilterMode = 'all' | 'gaps' | 'official'
 
@@ -288,6 +289,8 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
           </Button>
         </div>
       </div>
+
+      {rounds.length > 0 && <DiagnosisIterationPanel selectedRid={rid} onSelectRound={setRid} />}
 
       {rounds.length === 0 ? (
         <Alert kind="info">

@@ -4,6 +4,7 @@ import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
 import {
   competitorBenchmarks,
+  diagnosisIterations,
   diagnosisTrace,
   listLeads,
   listSamplingDrafts,
@@ -221,6 +222,8 @@ async function api(db: NodeStore, req: Request) {
   if (read && op === 'website-audits' && !id) return json(listWebsiteAudits(ctx))
   if (read && op === 'sampling-drafts' && !id) return json(listSamplingDrafts(ctx))
   if (read && op === 'membership' && !id) return json(getMembershipState(ctx))
+  if (read && op === 'diagnosis-iterations' && !id)
+    return json(diagnosisIterations(ctx, url.searchParams.get('entry') || undefined))
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
     case 'expenses':

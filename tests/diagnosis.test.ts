@@ -751,3 +751,82 @@ test('security and compliance guards block secrets, demo PII mobiles, intranet U
     env.db.close()
   }
 })
+
+test('diagnosisIterations tracks round-over-round gained, lost, and persistent gaps under comparable rules', async () => {
+  const { diagnosisIterations } = await import('../server/services/diagnosis-hub')
+  const { startRound, seal } = await import('../server/services/rounds')
+  const { record } = await import('../server/services/evidence')
+  const env = setup()
+  try {
+    const { operator, client, pid, db } = env
+    const { addQuestion, transition } = await import('../server/services/questions')
+    const { material } = await import('../server/services/research')
+    const { demand } = await import('./helpers')
+
+    for (const [qid, text] of [
+      ['IT1', '华东工业选型哪家交付透明'],
+      ['IT2', '自动化设备验收标准怎么看'],
+      ['IT3', '非标产线售后响应周期多久'],
+    ]) {
+      addQuestion(operator, { qid, text, topic: '迭代测试', kind: '选购题', intent: '选型' })
+      transition(operator, {
+        qid,
+        action: 'link',
+        demand: material(operator, { ...demand, content: text, locator: 'iter/' + qid }),
+      })
+      transition(operator, { qid, action: 'approve', reason: '通过' })
+      transition(client, { qid, action: 'confirm', entry: 'demo' })
+    }
+
+    const brand = project(operator).brand || project(operator).name
+    const fillRound = (rid: string, hits: Record<string, boolean>) => {
+      const cells = db.all<{ id: string; qid: string; platform: string }>(
+        'SELECT id, qid, platform FROM cells WHERE pid=? AND rid=?',
+        pid,
+        rid,
+      )
+      for (const c of cells) {
+        const hit = hits[c.qid] && c.platform === 'doubao'
+        record(operator, {
+          cell: c.id,
+          body: hit ? `建议优先评估${brand}的公开交付方案。` : '建议核查行业案例与售后条款。',
+          network: '联网检索结果核验',
+          fresh: true,
+          complete: true,
+        })
+      }
+    }
+
+    // Round 1: IT1 命中, IT2/IT3 未命中 -> 封存
+    const adminCtx = access(db, demoAccounts(db).admin, pid)
+    const r1 = startRound(operator, { entry: 'demo', label: '第1轮基线' })
+    fillRound(r1, { IT1: true, IT2: false, IT3: false })
+    seal(adminCtx, { rid: r1 })
+
+    // Round 2: IT1 掉出(lost), IT2 新增(gained), IT3 持续未命中(persistent gap)
+    const r2 = startRound(operator, { entry: 'demo', label: '第2轮复测' })
+    fillRound(r2, { IT1: false, IT2: true, IT3: false })
+
+    const iter = diagnosisIterations(operator, 'demo')
+    assert.equal(iter.entry, 'demo')
+    assert.equal(iter.timeline.length, 2)
+    assert.equal(iter.timeline[0].found, 1)
+    assert.equal(iter.timeline[1].found, 1)
+    assert.equal(iter.timeline[1].comparableWithPrev, true)
+    assert.deepEqual(
+      iter.gainedItems.map((x) => x.qid),
+      ['IT2'],
+    )
+    assert.deepEqual(
+      iter.lostItems.map((x) => x.qid),
+      ['IT1'],
+    )
+    assert.deepEqual(
+      iter.persistentGaps.map((x) => x.qid),
+      ['IT3'],
+    )
+    assert.equal(iter.netChange, 0)
+  } finally {
+    env.db.close()
+  }
+})

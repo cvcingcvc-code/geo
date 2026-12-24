@@ -6,6 +6,7 @@ import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
 import {
   competitorBenchmarks,
+  diagnosisIterations,
   diagnosisTrace,
   listLeads,
   listSamplingDrafts,
@@ -225,6 +226,11 @@ export async function buildApp(live: Store, demo?: Store) {
   app.get(base + '/cockpit/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => cockpit(ctx, (req.params as { id: string }).id), true)
+  })
+  app.get(base + '/diagnosis-iterations', async (req) => {
+    const ctx = context(req)
+    const entry = (req.query as { entry?: string })?.entry
+    return ctx.db.transaction(() => diagnosisIterations(ctx, entry), true)
   })
   app.get(base + '/diagnosis-trace/:id', async (req) => {
     const ctx = context(req)

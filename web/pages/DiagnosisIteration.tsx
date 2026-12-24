@@ -1,0 +1,359 @@
+import { useEffect, useState } from 'react'
+import {
+  AlertTriangle,
+  ArrowDownRight,
+  ArrowUpRight,
+  CheckCircle2,
+  GitCompareArrows,
+  Layers,
+  Sparkles,
+  TrendingUp,
+} from 'lucide-react'
+import type { DiagnosisIterations } from '../../server/services/diagnosis-hub'
+import { entries, type Entry } from '../../shared/coverage'
+import { fmt, request, useApp } from '../api'
+import { Button, Tag } from '../components/UI'
+
+export function DiagnosisIterationPanel(props: {
+  selectedRid: string
+  onSelectRound: (rid: string) => void
+}) {
+  const { state, go } = useApp()
+  const pid = state?.project.id
+  const [entry, setEntry] = useState<Entry | ''>('')
+  const [data, setData] = useState<DiagnosisIterations | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!pid) {
+      setData(null)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    const qs = entry ? `?entry=${encodeURIComponent(entry)}` : ''
+    request<DiagnosisIterations>(`/projects/${pid}/diagnosis-iterations${qs}`)
+      .then((res) => {
+        if (!cancelled) setData(res)
+      })
+      .catch(() => {
+        if (!cancelled) setData(null)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [pid, entry])
+
+  if (!pid || (!loading && (!data || data.timeline.length === 0))) return null
+
+  const timeline = data?.timeline || []
+  const latest = timeline[timeline.length - 1]
+  const chartWidth = 640
+  const chartHeight = 168
+  const padX = 44
+  const padTop = 22
+  const padBottom = 34
+  const plotW = chartWidth - padX * 2
+  const plotH = chartHeight - padTop - padBottom
+
+  const points = timeline.map((pt, idx) => {
+    const x = timeline.length === 1 ? padX + plotW / 2 : padX + (idx / (timeline.length - 1)) * plotW
+    const pct = pt.hitRate ?? 0
+    const y = padTop + plotH - (pct / 100) * plotH
+    return { ...pt, x, y, pct }
+  })
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ')
+  const areaPath =
+    points.length > 0
+      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
+      : ''
+
+  const netTone =
+    data?.netChange === null || data?.netChange === undefined
+      ? 'neutral'
+      : data.netChange > 0
+        ? 'good'
+        : data.netChange < 0
+          ? 'danger'
+          : 'neutral'
+
+  return (
+    <section className="diag-iter-card" aria-label="多轮数据与迭代闭环">
+      <div className="diag-iter-head">
+        <div>
+          <span className="diag-iter-kicker">
+            <TrendingUp size={13} /> 数据与迭代 · 同入口可比口径
+          </span>
+          <h3>多轮覆盖率趋势与净增 / 流失追踪</h3>
+          <p className="diag-iter-sub">
+            严格复用 <code>shared/coverage.ts</code>{' '}
+            可比规则：仅在同冻结入口、同原问且四平台有效核验完整时计算净增/掉出，空白格归待核实，绝不跨入口拼接。
+          </p>
+        </div>
+
+        {data && data.entriesAvailable.length > 1 && (
+          <div className="diag-iter-entry-tabs" role="tablist" aria-label="切换监测入口">
+            {data.entriesAvailable.map((e) => (
+              <button
+                key={e}
+                type="button"
+                role="tab"
+                aria-selected={data.entry === e}
+                className={data.entry === e ? 'active' : ''}
+                onClick={() => setEntry(e)}
+              >
+                {entries[e]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {loading && !data ? (
+        <div className="diag-iter-loading">正在计算多轮可比趋势…</div>
+      ) : (
+        data && (
+          <>
+            {/* 4 张核心迭代 KPI */}
+            <div className="diag-iter-kpis">
+              <div className={`diag-iter-kpi tone-${netTone}`}>
+                <span className="diag-iter-kpi-label">
+                  <GitCompareArrows size={14} /> 较上轮净变化
+                </span>
+                <strong className="diag-iter-kpi-val">
+                  {data.netChange === null
+                    ? '不可比'
+                    : data.netChange > 0
+                      ? `+${data.netChange}`
+                      : String(data.netChange)}
+                </strong>
+                <span className="diag-iter-kpi-note">
+                  {latest?.comparableWithPrev
+                    ? `共 ${latest.comparable} 道可比独立题`
+                    : timeline.length < 2
+                      ? '当前仅 1 轮基线，待下轮复测对比'
+                      : '条件变化或未满 4 平台有效样本'}
+                </span>
+              </div>
+
+              <div className="diag-iter-kpi tone-good">
+                <span className="diag-iter-kpi-label">
+                  <ArrowUpRight size={14} /> 净新增上榜
+                </span>
+                <strong className="diag-iter-kpi-val">+{data.gainedItems.length}</strong>
+                <span className="diag-iter-kpi-note">
+                  稳定保持 {data.keptCount} 题 · 最新有效命中率{' '}
+                  {latest?.hitRate === null || latest?.hitRate === undefined ? '—' : `${latest.hitRate}%`}
+                </span>
+              </div>
+
+              <div
+                className={`diag-iter-kpi ${data.lostItems.length > 0 ? 'tone-danger' : 'tone-neutral'}`}
+              >
+                <span className="diag-iter-kpi-label">
+                  <ArrowDownRight size={14} /> 掉出 / 流失预警
+                </span>
+                <strong className="diag-iter-kpi-val">
+                  {data.lostItems.length > 0 ? `-${data.lostItems.length}` : '0'}
+                </strong>
+                <span className="diag-iter-kpi-note">
+                  {data.lostItems.length > 0 ? 'P0 优先止损：曾被搜到本轮掉出' : '暂无已上榜问题流失'}
+                </span>
+              </div>
+
+              <div className="diag-iter-kpi tone-amber">
+                <span className="diag-iter-kpi-label">
+                  <Layers size={14} /> 持续未搜到缺口
+                </span>
+                <strong className="diag-iter-kpi-val">{data.persistentGaps.length}</strong>
+                <span className="diag-iter-kpi-note">不可比 / 待核实 {data.incomparableCount} 题</span>
+              </div>
+            </div>
+
+            {/* SVG 迭代趋势图 */}
+            <div className="diag-iter-chart-wrap">
+              <div className="diag-iter-chart-bar">
+                <span className="diag-iter-chart-title">
+                  有效命中率迭代轨迹（{entries[data.entry]} · 共 {timeline.length} 轮）
+                </span>
+                <span className="diag-iter-chart-hint">点击节点可联动切换下方逐题溯源轮次</span>
+              </div>
+              <svg
+                className="diag-iter-svg"
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                role="img"
+                aria-label="多轮有效命中率趋势图"
+              >
+                <defs>
+                  <linearGradient id="diagIterArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.22" />
+                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0.01" />
+                  </linearGradient>
+                </defs>
+                {[0, 50, 100].map((tick) => {
+                  const y = padTop + plotH - (tick / 100) * plotH
+                  return (
+                    <g key={tick}>
+                      <line
+                        x1={padX}
+                        y1={y}
+                        x2={chartWidth - padX}
+                        y2={y}
+                        stroke="#e2e8f0"
+                        strokeDasharray={tick === 0 ? undefined : '4 4'}
+                        strokeWidth="1"
+                      />
+                      <text x={padX - 8} y={y + 4} textAnchor="end" fontSize="11" fill="#64748b">
+                        {tick}%
+                      </text>
+                    </g>
+                  )
+                })}
+                {points.length > 1 && <path d={areaPath} fill="url(#diagIterArea)" />}
+                {points.length > 1 && (
+                  <path
+                    d={linePath}
+                    fill="none"
+                    stroke="#2563eb"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+                {points.map((pt) => {
+                  const active = pt.rid === props.selectedRid
+                  return (
+                    <g
+                      key={pt.rid}
+                      className="diag-iter-node"
+                      onClick={() => props.onSelectRound(pt.rid)}
+                      style={{ cursor: 'pointer' }}
+                    >
+                      {active && <circle cx={pt.x} cy={pt.y} r="10" fill="#2563eb" fillOpacity="0.16" />}
+                      <circle
+                        cx={pt.x}
+                        cy={pt.y}
+                        r={active ? '5.5' : '4.5'}
+                        fill={active ? '#1d4ed8' : '#ffffff'}
+                        stroke="#2563eb"
+                        strokeWidth="2.5"
+                      />
+                      <text
+                        x={pt.x}
+                        y={Math.max(13, pt.y - 11)}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fontWeight="700"
+                        fill={active ? '#1d4ed8' : '#0f172a'}
+                      >
+                        {pt.hitRate === null ? '待核' : `${pt.hitRate}%`}
+                      </text>
+                      <text
+                        x={pt.x}
+                        y={chartHeight - 12}
+                        textAnchor="middle"
+                        fontSize="11"
+                        fill={active ? '#0f172a' : '#64748b'}
+                        fontWeight={active ? '600' : '400'}
+                      >
+                        {pt.label.length > 10 ? `${pt.label.slice(0, 10)}…` : pt.label}
+                      </text>
+                    </g>
+                  )
+                })}
+              </svg>
+              <div className="diag-iter-round-pills">
+                {timeline.map((pt) => (
+                  <button
+                    key={pt.rid}
+                    type="button"
+                    className={`diag-iter-pill ${pt.rid === props.selectedRid ? 'active' : ''}`}
+                    onClick={() => props.onSelectRound(pt.rid)}
+                  >
+                    <span className="diag-iter-pill-name">{pt.label}</span>
+                    <span className="diag-iter-pill-meta">
+                      命中 {pt.found}/{pt.total} · {fmt(pt.created).slice(0, 10)}
+                    </span>
+                    {pt.sealed && <Tag tone="ok">已封存</Tag>}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 下一轮迭代优化行动清单 */}
+            {(data.lostItems.length > 0 ||
+              data.persistentGaps.length > 0 ||
+              data.gainedItems.length > 0) && (
+              <div className="diag-iter-actions">
+                <div className="diag-iter-actions-head">
+                  <h4>
+                    <Sparkles size={15} /> 下一轮迭代优化清单
+                  </h4>
+                  <Button className="small" onClick={() => go('content')}>
+                    去内容中心推进优化
+                  </Button>
+                </div>
+
+                <div className="diag-iter-diff-grid">
+                  {data.lostItems.length > 0 && (
+                    <div className="diag-iter-diff-col tone-danger">
+                      <div className="diag-iter-diff-title">
+                        <AlertTriangle size={14} /> P0 掉出预警（{data.lostItems.length}）
+                      </div>
+                      <ul>
+                        {data.lostItems.slice(0, 5).map((item) => (
+                          <li key={item.qid}>
+                            <span className="diag-iter-qid">{item.qid}</span>
+                            <span>{item.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {data.persistentGaps.length > 0 && (
+                    <div className="diag-iter-diff-col tone-amber">
+                      <div className="diag-iter-diff-title">
+                        <Layers size={14} /> P1 持续缺口待补齐（{data.persistentGaps.length}）
+                      </div>
+                      <ul>
+                        {data.persistentGaps.slice(0, 5).map((item) => (
+                          <li key={item.qid}>
+                            <span className="diag-iter-qid">{item.qid}</span>
+                            <span>{item.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {data.gainedItems.length > 0 && (
+                    <div className="diag-iter-diff-col tone-good">
+                      <div className="diag-iter-diff-title">
+                        <CheckCircle2 size={14} /> 本轮净新增命中（{data.gainedItems.length}）
+                      </div>
+                      <ul>
+                        {data.gainedItems.slice(0, 5).map((item) => (
+                          <li key={item.qid}>
+                            <span className="diag-iter-qid">{item.qid}</span>
+                            <span>{item.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )
+      )}
+    </section>
+  )
+}

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { type Ctx, allow, operations } from '../auth'
 import { ensure, json, uid } from '../db'
 import { recommendation } from '../../shared/cockpit'
-import { platforms, validCount, type Platform } from '../../shared/coverage'
+import { entries, platforms, validCount, type Entry, type Platform } from '../../shared/coverage'
 import {
   normalizeHost,
   officialSiteCitationRate,
@@ -25,7 +25,7 @@ import { cleanBody } from '../../shared/monitor'
 import { competition } from './competition'
 import { forEachPermitted } from './cockpit'
 import { project } from './enterprise'
-import { readRows, round } from './rounds'
+import { dashboard, readRows, round } from './rounds'
 
 const frequencySchema = z.object({
   frequency: z.enum(['manual', 'weekly', 'biweekly', 'monthly']),
@@ -602,4 +602,125 @@ export function listSamplingDrafts(ctx: Ctx): SamplingDraftRecord[] {
     competitors: JSON.parse(row.competitors) as string[],
     updated: row.updated,
   }))
+}
+
+export interface IterationRoundPoint {
+  rid: string
+  label: string
+  entry: Entry
+  sealed: boolean
+  created: number
+  total: number
+  found: number
+  notFound: number
+  pending: number
+  effective: number
+  hitRate: number | null
+  gained: number
+  lost: number
+  kept: number
+  missed: number
+  incomparable: number
+  comparable: number
+  net: number | null
+  comparableWithPrev: boolean
+}
+
+export interface IterationDiffItem {
+  qid: string
+  text: string
+  topic: string
+}
+
+export interface DiagnosisIterations {
+  entry: Entry
+  entriesAvailable: Entry[]
+  timeline: IterationRoundPoint[]
+  latestRid: string | null
+  prevRid: string | null
+  gainedItems: IterationDiffItem[]
+  lostItems: IterationDiffItem[]
+  persistentGaps: IterationDiffItem[]
+  keptCount: number
+  incomparableCount: number
+  netChange: number | null
+}
+
+export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIterations {
+  const allRounds = ctx.db.all<{
+    id: string
+    label: string
+    entry: Entry
+    sealed: number
+    created: number
+  }>(
+    'SELECT id, label, entry, sealed, created FROM rounds WHERE pid=? ORDER BY created ASC, id ASC',
+    ctx.pid,
+  )
+
+  const entriesAvailable = [...new Set(allRounds.map((r) => r.entry))]
+  const requestedEntry =
+    entryParam && Object.hasOwn(entries, entryParam) ? (entryParam as Entry) : undefined
+  const activeEntry: Entry = requestedEntry || allRounds[allRounds.length - 1]?.entry || ('app' as Entry)
+
+  const entryRounds = allRounds.filter((r) => r.entry === activeEntry)
+  const timeline: IterationRoundPoint[] = []
+
+  let latestRows: ReturnType<typeof dashboard>['rows'] = []
+  let latestSummary: ReturnType<typeof dashboard>['summary'] | null = null
+
+  for (const r of entryRounds) {
+    const view = dashboard(ctx, activeEntry, r.id)
+    const s = view.summary
+    const effective = s.FOUND + s.NOT_FOUND
+    const hitRate = effective > 0 ? Math.round((s.FOUND / effective) * 1000) / 10 : null
+    timeline.push({
+      rid: r.id,
+      label: r.label,
+      entry: r.entry,
+      sealed: Boolean(r.sealed),
+      created: r.created,
+      total: s.total,
+      found: s.FOUND,
+      notFound: s.NOT_FOUND,
+      pending: s.PENDING,
+      effective,
+      hitRate,
+      gained: s.gained,
+      lost: s.lost,
+      kept: s.kept,
+      missed: s.missed,
+      incomparable: s.incomparable,
+      comparable: s.comparable,
+      net: s.net,
+      comparableWithPrev: s.comparable > 0,
+    })
+    latestRows = view.rows
+    latestSummary = s
+  }
+
+  const gainedItems: IterationDiffItem[] = []
+  const lostItems: IterationDiffItem[] = []
+  const persistentGaps: IterationDiffItem[] = []
+
+  for (const row of latestRows) {
+    const item = { qid: row.qid, text: row.text, topic: row.topic }
+    if (row.change === 'gained') gainedItems.push(item)
+    else if (row.change === 'lost') lostItems.push(item)
+    else if (row.change === 'missed') persistentGaps.push(item)
+  }
+
+  return {
+    entry: activeEntry,
+    entriesAvailable,
+    timeline,
+    latestRid: entryRounds[entryRounds.length - 1]?.id || null,
+    prevRid: entryRounds.length >= 2 ? entryRounds[entryRounds.length - 2].id : null,
+    gainedItems,
+    lostItems,
+    persistentGaps,
+    keptCount: latestSummary?.kept ?? 0,
+    incomparableCount: latestSummary?.incomparable ?? 0,
+    netChange: latestSummary?.net ?? null,
+  }
 }
