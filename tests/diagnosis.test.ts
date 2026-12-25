@@ -921,10 +921,11 @@ test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recom
   assert.ok(leadCheck)
   assert.equal(leadCheck!.status, 'warn')
 
-  // 分平台发稿渠道建议覆盖 4 核心平台，并能结合高频引用域名给出建议
+  // 分平台发稿渠道建议覆盖 4 核心平台，并能结合高频引用域名去重汇总后给出建议
   const channelRecs = buildPlatformChannelRecommendations({
     citedDomains: [
-      { domain: 'mp.weixin.qq.com', count: 6 },
+      { domain: 'mp.weixin.qq.com', count: 4 },
+      { domain: 'mp.weixin.qq.com', count: 2 },
       { domain: 'zhihu.com', count: 4 },
     ],
   })
@@ -932,7 +933,7 @@ test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recom
   assert.ok(
     channelRecs.some((r) => r.platform === 'yuanbao' && r.channels.some((c) => c.includes('公众号'))),
   )
-  assert.ok(channelRecs.some((r) => r.observedHint.includes('mp.weixin.qq.com')))
+  assert.ok(channelRecs.some((r) => r.observedHint.includes('mp.weixin.qq.com（6次）')))
 
   const kit = buildGapRemediationKit({
     brand: '青岚智造',

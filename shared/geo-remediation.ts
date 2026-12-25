@@ -57,7 +57,16 @@ function safeJsonLd(obj: unknown): string {
 export function buildPlatformChannelRecommendations(params?: {
   citedDomains?: CitedDomainSignal[]
 }): PlatformChannelRecommendation[] {
-  const domains = (params?.citedDomains || []).slice(0, 8)
+  const merged = new Map<string, number>()
+  for (const item of params?.citedDomains || []) {
+    const key = item.domain.trim().toLowerCase()
+    if (!key) continue
+    merged.set(key, (merged.get(key) || 0) + (item.count || 0))
+  }
+  const domains = [...merged.entries()]
+    .map(([domain, count]) => ({ domain, count }))
+    .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain))
+    .slice(0, 8)
   const topDomainText =
     domains.length > 0
       ? `本轮高频被引用域名参考：${domains
