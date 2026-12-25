@@ -142,6 +142,13 @@
 - [x] 整改包新增「分平台发稿与 30 天验证」标签页（结合高频引用域名）并同步写入 A4 老板简报 PDF。
 - [x] 完整 `npm run verify`（153/153 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
 
+## 2026-12-25 14:05 北京时间 · 业务闭环最后一公里增强（`feat/brand-diagnosis-entry`）
+
+- [x] 整改 FAQ、JSON-LD 与 3 渠道实证稿包（公众号 / 知乎 / 头条）自动锚定品牌知识库已审可公开事实（绝不虚构）。
+- [x] 上线发文前 5 维 GEO 质检与防违禁广告词拦截（`scoreDraftGeoQuality`）。
+- [x] 上线「5 步实战闭环体检看板」（`evaluateBusinessLoopHealth`），实时定位执行卡点并提供一键跳转。
+- [x] 完整 `npm run verify`（154/154 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
+
 
 
 

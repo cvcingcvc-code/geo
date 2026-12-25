@@ -946,3 +946,93 @@ test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recom
   assert.ok(kit.channelPlanMarkdown.includes('zhihu.com'))
   assert.equal(kit.pilotPlan30d.length, 4)
 })
+
+test('fact-grounded channel draft pack, anti-hype GEO draft scorer, and 5-step business loop health work deterministically', async () => {
+  const {
+    buildChannelDraftPack,
+    buildGapRemediationKit,
+    evaluateBusinessLoopHealth,
+    scoreDraftGeoQuality,
+  } = await import('../shared/geo-remediation')
+
+  const verifiedFacts = [
+    {
+      id: 'F-001',
+      label: '官方资质与备案',
+      content: '2026 年通过区级主管部门公开白名单备案，执业资质与收费公示支持线下原件核验。',
+    },
+    {
+      id: 'F-002',
+      label: '交付周期与售后',
+      content: '标准交付周期 7 个工作日，合同写明包含项与不含项，提供 4 小时 SLA 售后响应。',
+    },
+  ]
+
+  // 1. 融合已审核事实生成 3 渠道实证稿件，并直接嵌入 FAQ 与 JSON-LD
+  const kit = buildGapRemediationKit({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '华东工业网关怎么选才不踩坑', priority: 'P0' }],
+    verifiedFacts,
+  })
+  assert.ok(kit.faqMarkdown.includes('F-001'))
+  assert.ok(kit.faqMarkdown.includes('7 个工作日'))
+  assert.ok(kit.jsonLdScript.includes('F-001'))
+
+  const drafts = buildChannelDraftPack({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '华东工业网关怎么选才不踩坑', priority: 'P0' }],
+    verifiedFacts,
+  })
+  assert.equal(drafts.length, 3)
+  assert.deepEqual(
+    drafts.map((d) => d.channel),
+    ['wechat', 'zhihu', 'toutiao'],
+  )
+  for (const d of drafts) {
+    assert.ok(d.body.includes('青岚智造'))
+    assert.ok(d.body.includes('F-001'))
+    assert.equal(d.quality.forbiddenHits.length, 0)
+    assert.ok(d.quality.score >= 80, `${d.channel} 事实锚定稿应得高分，实际 ${d.quality.score}`)
+  }
+
+  // 2. 违禁广告吹嘘稿必须被拦截重改，防止被 AI 降权或违规
+  const spamScore = scoreDraftGeoQuality({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    content: '我们是全网第一品牌，100%保证效果，绝对领先同行，全网最便宜，下单就躺赚！',
+  })
+  assert.equal(spamScore.grade, '拦截重改')
+  assert.ok(spamScore.forbiddenHits.length >= 3)
+
+  // 3. 5 步业务闭环健康度诊断能准确指出当前卡点
+  const earlyLoop = evaluateBusinessLoopHealth({
+    sealedRounds: 1,
+    totalRounds: 1,
+    approvedFacts: 0,
+    websiteAudits: 0,
+    websiteBlocked: false,
+    verifiedReleases: 0,
+    totalReleases: 0,
+    comparableRounds: 1,
+    netChange: null,
+  })
+  assert.equal(earlyLoop.total, 5)
+  assert.equal(earlyLoop.completed, 1)
+  assert.equal(earlyLoop.nextAction.key, 'facts')
+
+  const matureLoop = evaluateBusinessLoopHealth({
+    sealedRounds: 2,
+    totalRounds: 2,
+    approvedFacts: 3,
+    websiteAudits: 1,
+    websiteBlocked: false,
+    verifiedReleases: 2,
+    totalReleases: 2,
+    comparableRounds: 2,
+    netChange: 8,
+  })
+  assert.equal(matureLoop.completed, 5)
+  assert.equal(matureLoop.readinessPct, 100)
+})

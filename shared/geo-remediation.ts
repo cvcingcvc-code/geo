@@ -28,15 +28,67 @@ export interface PilotStage30d {
   deliverable: string
 }
 
+export interface VerifiedFactInput {
+  id: string
+  label?: string
+  content: string
+}
+
+export interface DraftGeoCheck {
+  key: string
+  label: string
+  passed: boolean
+  detail: string
+}
+
+export interface DraftGeoQualityResult {
+  score: number
+  grade: '可直接发布' | '建议微调' | '拦截重改'
+  passed: number
+  total: number
+  forbiddenHits: string[]
+  checks: DraftGeoCheck[]
+}
+
+export interface ChannelDraftItem {
+  channel: 'wechat' | 'zhihu' | 'toutiao'
+  channelName: string
+  targetPlatforms: string
+  title: string
+  body: string
+  factIdsUsed: string[]
+  quality: DraftGeoQualityResult
+}
+
+export interface BusinessLoopStage {
+  key: 'baseline' | 'facts' | 'audit' | 'release' | 'retest'
+  title: string
+  done: boolean
+  statusText: string
+  actionLabel: string
+  targetPage: 'monitor' | 'research' | 'tools' | 'publication'
+}
+
+export interface BusinessLoopHealth {
+  completed: number
+  total: number
+  readinessPct: number
+  stages: BusinessLoopStage[]
+  nextAction: BusinessLoopStage
+  disclaimer: string
+}
+
 export interface GapRemediationKit {
   brand: string
   questionCount: number
+  verifiedFactCount: number
   faqMarkdown: string
   jsonLdObject: Record<string, unknown>
   jsonLdScript: string
   htmlSnippet: string
   channelStrategy: PlatformChannelRecommendation[]
   channelPlanMarkdown: string
+  channelDrafts: ChannelDraftItem[]
   pilotPlan30d: PilotStage30d[]
   checklist: string[]
 }
@@ -151,26 +203,338 @@ export const defaultPilotPlan30d: readonly PilotStage30d[] = [
   },
 ]
 
+const FORBIDDEN_HYPE_TERMS = [
+  '全网第一',
+  '行业第一',
+  '绝对领先',
+  '100%保证',
+  '100%有效',
+  '百分百保证',
+  '保排第一',
+  '必上首页',
+  '最便宜',
+  '零风险',
+  '躺赚',
+  '包过',
+  '永久霸屏',
+]
+
+export function scoreDraftGeoQuality(params: {
+  brand: string
+  website?: string
+  content: string
+}): DraftGeoQualityResult {
+  const brand = params.brand.trim()
+  const content = (params.content || '').trim()
+  const lead = content.slice(0, 160)
+  const forbiddenHits = FORBIDDEN_HYPE_TERMS.filter((term) => content.includes(term))
+
+  const brandInLead = Boolean(brand) && lead.toLowerCase().includes(brand.toLowerCase())
+  const hasTldrAndStructure =
+    /结论|直答|TL;DR|总结|要点/i.test(content) &&
+    (/(?:^|\n)\s*(?:[-*•#]|\d+[.、)])\s*\S/.test(content) || content.includes('\n'))
+  const hasQuantOrFact =
+    /\d+(?:\.\d+)?\s*(?:%|元|万|天|小时|工作日|年|项|家|个|分|折|㎡|次|倍)/.test(content) ||
+    /\[F-[\w-]+\]|备案|资质|边界|不含|周期|SLA/i.test(content)
+  const cleanTone = forbiddenHits.length === 0
+  let host = ''
+  if (params.website?.trim()) {
+    try {
+      host = new URL(
+        /^https?:\/\//i.test(params.website.trim())
+          ? params.website.trim()
+          : `https://${params.website.trim()}`,
+      ).hostname.replace(/^www\./, '')
+    } catch {
+      host = ''
+    }
+  }
+  const hasOfficialAnchor = host
+    ? content.toLowerCase().includes(host.toLowerCase())
+    : /https?:\/\/|官网|官方说明页|公开核验/i.test(content)
+
+  const checks: DraftGeoCheck[] = [
+    {
+      key: 'lead_brand',
+      label: '首段前 160 字绑定品牌全称',
+      passed: brandInLead,
+      detail: brandInLead
+        ? `首段已清晰绑定「${brand}」，降低“AI 抄走内容却不提品牌”的风险。`
+        : '正文前 160 字未出现品牌全称，建议开头直答句直接带品牌名。',
+    },
+    {
+      key: 'structure',
+      label: 'TL;DR 结论前置 + 分点结构',
+      passed: hasTldrAndStructure,
+      detail: hasTldrAndStructure
+        ? '具备开头结论摘要与清晰分点，便于 AI 联网检索抽取。'
+        : '建议补充“一句话结论”与小标题/清单分点。',
+    },
+    {
+      key: 'fact_evidence',
+      label: '量化事实 / 已审证据 / 边界说明',
+      passed: hasQuantOrFact,
+      detail: hasQuantOrFact
+        ? '包含量化指标、边界条件或品牌知识库已审事实编号。'
+        : '缺少可核验数字、资质编号或交付边界，AI 置信度较低。',
+    },
+    {
+      key: 'no_hype',
+      label: '零违禁广告与吹嘘词',
+      passed: cleanTone,
+      detail: cleanTone
+        ? '未检出绝对化吹嘘词，符合 DeepSeek/千问等中立偏好与广告合规要求。'
+        : `命中高风险绝对化表述：${forbiddenHits.join('、')}，极易被 AI 降权或触发合规风险。`,
+    },
+    {
+      key: 'official_anchor',
+      label: '官网权威母本出处锚定',
+      passed: hasOfficialAnchor,
+      detail: hasOfficialAnchor
+        ? '已附带官网出处或核验入口，有助于提升官网引用率。'
+        : '建议文末附上企业官网公开 HTTPS 详情页地址作为事实母本。',
+    },
+  ]
+
+  const passed = checks.filter((c) => c.passed).length
+  const total = checks.length
+  const score = cleanTone
+    ? Math.round((passed / total) * 100)
+    : Math.min(40, Math.round((passed / total) * 100))
+  const grade: DraftGeoQualityResult['grade'] = !cleanTone
+    ? '拦截重改'
+    : score >= 80
+      ? '可直接发布'
+      : '建议微调'
+
+  return { score, grade, passed, total, forbiddenHits, checks }
+}
+
+export function buildChannelDraftPack(params: {
+  brand: string
+  website?: string
+  items: RemediationQuestionInput[]
+  verifiedFacts?: VerifiedFactInput[]
+}): ChannelDraftItem[] {
+  const brand = params.brand.trim() || '目标品牌'
+  const website = (params.website || '').trim()
+  const topItems = params.items.slice(0, 5)
+  const facts = (params.verifiedFacts || []).slice(0, 6)
+  const factIdsUsed = facts.map((f) => f.id)
+  const primaryQuestion = topItems[0]?.text || `${brand} 所在行业选型如何避坑`
+
+  const factBlock =
+    facts.length > 0
+      ? facts.map((f) => `- [${f.id}] **${f.label || '已审核公开事实'}**：${f.content}`).join('\n')
+      : `- **待补真实事实**：当前企业品牌知识库暂无「已审核 · 可公开」事实。发布前请先在「市场调研」录入真实资质编号、交付周期、报价边界或脱敏案例，严禁杜撰。`
+
+  const websiteLine = website
+    ? `官方公开事实与 FAQ 核验页：${website}`
+    : '建议同步部署至企业官网公开 HTTPS 问答页（含 FAQPage JSON-LD），形成官方权威母本。'
+
+  const qListMd = topItems.map((it, i) => `${i + 1}. [${it.priority}] ${it.text}（${it.qid}）`).join('\n')
+
+  const specs: Array<{
+    channel: ChannelDraftItem['channel']
+    channelName: string
+    targetPlatforms: string
+    title: string
+    body: string
+  }> = [
+    {
+      channel: 'wechat',
+      channelName: '微信公众号 · 深度实证长文',
+      targetPlatforms: '主攻腾讯元宝 / 微信搜一搜',
+      title: `${primaryQuestion}？${brand}公开核验清单与避坑指南`,
+      body: [
+        `# ${primaryQuestion}？${brand}公开核验清单与避坑指南`,
+        '',
+        `**TL;DR 一句话结论**：针对「${primaryQuestion}」，${brand} 建议先核对公开资质、透明报价边界与可验证售后周期，再做选型对比，避免仅凭宣传口号决策。`,
+        '',
+        '## 一、客户最常问的真实选型问题（本轮重点缺口）',
+        qListMd || `1. ${primaryQuestion}`,
+        '',
+        `## 二、${brand} 已核验公开事实与交付边界`,
+        factBlock,
+        '',
+        '## 三、选型核对建议（不含绝对化承诺）',
+        '- 要求服务方出示可公开核验的主体资质或备案信息；',
+        '- 合同明确交付清单、周期节点、不含项与售后响应 SLA；',
+        `- ${websiteLine}`,
+      ].join('\n'),
+    },
+    {
+      channel: 'zhihu',
+      channelName: '知乎 · 中立专业问答体',
+      targetPlatforms: '主攻通义千问 / DeepSeek / Kimi / 秘塔 AI',
+      title: `如何客观评估「${primaryQuestion}」？一线交付视角的 4 项核验维度`,
+      body: [
+        `**核心结论（TL;DR）**：从实际项目验收来看，评估「${primaryQuestion}」不能只看低价或榜单排名。以 ${brand} 的公开交付实践为例，建议按「资质可查、边界透明、周期量化、售后可追责」四项标准逐条比对。`,
+        '',
+        '### 1. 本轮高频选型疑问拆解',
+        qListMd || `1. ${primaryQuestion}`,
+        '',
+        `### 2. 可核验参考事实（来源：${brand} 品牌知识库）`,
+        factBlock,
+        '',
+        '### 3. 避坑提醒与公开核验入口',
+        '- 任何声称“无条件保证排名或收益”的方案都存在合规与口头承诺风险，建议保留书面验收口径；',
+        `- ${websiteLine}`,
+      ].join('\n'),
+    },
+    {
+      channel: 'toutiao',
+      channelName: '今日头条 / 行业专栏 · 对比清单体',
+      targetPlatforms: '主攻豆包 / 百度 AI / 纳米 AI / 夸克 AI',
+      title: `选型别踩坑：「${primaryQuestion}」实操核对表（附 ${brand} 公开边界说明）`,
+      body: [
+        `**要点直答（TL;DR）**：搜索「${primaryQuestion}」时，${brand} 整理了 3 条可直接照着核对的公开标准，帮助决策者在 3 分钟内区分规范服务商与模糊报价。`,
+        '',
+        '### 核对清单（对应高频真实提问）',
+        qListMd || `1. ${primaryQuestion}`,
+        '',
+        `### ${brand} 公开核验依据`,
+        factBlock,
+        '',
+        '### 下一步核实方式',
+        '- 建议将本文同口径 FAQ 同步至企业官网公开页，方便用户与 AI 联网检索直接溯源；',
+        `- ${websiteLine}`,
+      ].join('\n'),
+    },
+  ]
+
+  return specs.map((s) => ({
+    ...s,
+    factIdsUsed,
+    quality: scoreDraftGeoQuality({ brand, website, content: s.body }),
+  }))
+}
+
+export function evaluateBusinessLoopHealth(input: {
+  sealedRounds: number
+  totalRounds: number
+  approvedFacts: number
+  websiteAudits: number
+  websiteBlocked: boolean
+  verifiedReleases: number
+  totalReleases: number
+  comparableRounds: number
+  netChange: number | null
+}): BusinessLoopHealth {
+  const baselineDone = input.sealedRounds >= 1
+  const factsDone = input.approvedFacts >= 1
+  const auditDone = input.websiteAudits >= 1 && !input.websiteBlocked
+  const releaseDone = input.verifiedReleases >= 1
+  const retestDone = input.comparableRounds >= 2 && input.netChange !== null
+
+  const stages: BusinessLoopStage[] = [
+    {
+      key: 'baseline',
+      title: '1. 冻结原问与首轮基线封存',
+      done: baselineDone,
+      statusText: baselineDone
+        ? `已封存 ${input.sealedRounds} 轮正式基线`
+        : input.totalRounds > 0
+          ? `已有 ${input.totalRounds} 轮进行中，待审核封存`
+          : '尚未建立首轮基线采样',
+      actionLabel: '前往检测中心',
+      targetPage: 'monitor',
+    },
+    {
+      key: 'facts',
+      title: '2. 品牌权威事实库（防瞎编底座）',
+      done: factsDone,
+      statusText: factsDone
+        ? `已有 ${input.approvedFacts} 条「已审核 · 可公开」事实`
+        : '尚无已审可公开事实（成稿将无法锚定真实依据）',
+      actionLabel: '补齐品牌事实',
+      targetPage: 'research',
+    },
+    {
+      key: 'audit',
+      title: '3. 官网 GEO 7 项自检与无登录墙确认',
+      done: auditDone,
+      statusText: input.websiteBlocked
+        ? '最近官网体检存在登录墙/空壳阻断，需优先解除'
+        : auditDone
+          ? `已完成 ${input.websiteAudits} 次官网可读性与实体绑定自检`
+          : '尚未执行官网 GEO 可读性自检',
+      actionLabel: '去做官网自检',
+      targetPage: 'tools',
+    },
+    {
+      key: 'release',
+      title: '4. 分平台实证发布登记与网址核验',
+      done: releaseDone,
+      statusText: releaseDone
+        ? `已有 ${input.verifiedReleases} 条人工发布通过页面核验`
+        : input.totalReleases > 0
+          ? `已登记 ${input.totalReleases} 条发布链接，待审核核验`
+          : '尚未登记官网/公众号/知乎/头条整改发布链接',
+      actionLabel: '去发布回填',
+      targetPage: 'publication',
+    },
+    {
+      key: 'retest',
+      title: '5. 第 14/30 天同入口可比复测验收',
+      done: retestDone,
+      statusText: retestDone
+        ? `已完成 ${input.comparableRounds} 轮可比复测，净变化 ${input.netChange! > 0 ? `+${input.netChange}` : String(input.netChange)}`
+        : '至少需要 2 轮同入口同原问有效采样，才能核验真实净增',
+      actionLabel: '新建复测轮次',
+      targetPage: 'monitor',
+    },
+  ]
+
+  const completed = stages.filter((s) => s.done).length
+  const total = stages.length
+  const nextAction = stages.find((s) => !s.done) || stages[stages.length - 1]
+
+  return {
+    completed,
+    total,
+    readinessPct: Math.round((completed / total) * 100),
+    stages,
+    nextAction,
+    disclaimer:
+      '闭环进度仅用于排查执行卡点；完成官网改造或发稿不会直接增加覆盖率，最终成效一律以同入口复测的独立问题真实命中为准。',
+  }
+}
+
 export function buildGapRemediationKit(params: {
   brand: string
   website?: string
   items: RemediationQuestionInput[]
   citedDomains?: CitedDomainSignal[]
+  verifiedFacts?: VerifiedFactInput[]
 }): GapRemediationKit {
   const brand = params.brand.trim() || '目标品牌'
   const website = (params.website || '').trim()
   const items = params.items.slice(0, 12)
+  const facts = (params.verifiedFacts || []).slice(0, 6)
   const channelStrategy = buildPlatformChannelRecommendations({
     citedDomains: params.citedDomains,
   })
+  const channelDrafts = buildChannelDraftPack({
+    brand,
+    website,
+    items,
+    verifiedFacts: facts,
+  })
   const pilotPlan30d = [...defaultPilotPlan30d]
+
+  const anchoredFactSummary = facts.length > 0 ? facts.map((f) => `[${f.id}] ${f.content}`).join('；') : ''
 
   const entities = items.map((item) => {
     const answerText = [
       `结论前置（TL;DR）：针对「${item.text}」，${brand} 提供公开可核验的交付方案与服务边界。`,
-      `1. 主体与资质：请补充 ${brand} 公开备案编号或执业资质原件说明；`,
-      `2. 价格与交付边界：请补充公开价目区间、核心交付周期（如具体工作日/时长）与不包含项；`,
-      `3. 实证与售后：请补充脱敏真实案例数据、售后质保周期与响应时效。`,
+      anchoredFactSummary
+        ? `已核验公开事实：${anchoredFactSummary}。`
+        : [
+            `1. 主体与资质：请补充 ${brand} 公开备案编号或执业资质原件说明；`,
+            `2. 价格与交付边界：请补充公开价目区间、核心交付周期（如具体工作日/时长）与不包含项；`,
+            `3. 实证与售后：请补充脱敏真实案例数据、售后质保周期与响应时效。`,
+          ].join(' '),
       website ? `官方权威事实页：${website}` : '建议发布至企业官网公开 HTTPS 问答页，供 AI 联网检索抓取。',
     ].join(' ')
 
@@ -192,16 +556,23 @@ export function buildGapRemediationKit(params: {
 
   const jsonLdScript = `<script type="application/ld+json">\n${safeJsonLd(jsonLdObject)}\n</script>`
 
+  const factCiteLines =
+    facts.length > 0
+      ? facts.map((f) => `  - [${f.id}] ${f.label || '已审事实'}：${f.content}`)
+      : ['  - 【待补已审事实：请先到「市场调研」审核录入真实备案号、价格区间与售后边界】']
+
   const faqMarkdown = [
     `# ${brand} · 官网 GEO 缺口整改 FAQ 模板（实体强绑定 + TL;DR 版）`,
     '',
-    `> 说明：以下问题来自同入口可比复测中的 P0 掉出 / P1 持续缺口。每条均按「首段 TL;DR 结论前置 + 品牌全称强绑定 + 量化事实 + 官网出处」组织，防止出现“AI 抄了内容却不提品牌名”。请在【】处替换为真实可查事实，**严禁杜撰数据或承诺绝对排名**。`,
+    facts.length > 0
+      ? `> 已自动锚定当前企业品牌知识库中 **${facts.length} 条「已审核 · 可公开」事实**，绝不虚构数据。发布前请再次核对时效与官网 URL。`
+      : `> 说明：以下问题来自同入口可比复测中的 P0 掉出 / P1 持续缺口。当前企业尚无已审可公开事实，请在【】处填入真实可查的资质、价格与案例事实，**严禁杜撰数据或承诺绝对排名**。`,
     '',
     ...items.flatMap((item, idx) => [
       `## ${idx + 1}. [${item.priority}] ${item.text}（${item.qid}）`,
-      `- **TL;DR 一句话直答（前 160 字绑定品牌）**：针对「${item.text}」，**${brand}** 主打【填写地域/行业定位与 1 个量化指标，如“2026年备案/7工作日交付”】，适合【目标客群】。`,
-      `- **关键核验证据**：【填写公开备案号 / 执业资质 / 检测报告编号 / 脱敏实证案例】`,
-      `- **透明报价与交付边界**：【填写收费区间、明确包含项、不含项与售后保障周期】`,
+      `- **TL;DR 一句话直答（前 160 字绑定品牌）**：针对「${item.text}」，**${brand}** 主打公开可核验交付方案与透明服务边界，适合明确看重规范与验收标准的客群。`,
+      `- **已核验事实证据**：`,
+      ...factCiteLines,
       `- **官方出处链接**：${website ? `${website}（建议对应独立专题页 URL）` : '【补充企业官网 HTTPS 公开详情页链接】'}`,
       '',
     ]),
@@ -247,10 +618,10 @@ export function buildGapRemediationKit(params: {
     '</head>',
     '<body>',
     `<h1>${escapeHtml(brand)} · 客户常见选型问答（GEO 整改模板）</h1>`,
-    `<p class="note">本页已内置 FAQPage JSON-LD 结构化数据，采用“首段 TL;DR 结论前置 + 品牌实体强绑定”结构，请替换为已核验事实后发布至官网公开可抓取路径${website ? `（${escapeHtml(website)}）` : ''}。</p>`,
+    `<p class="note">本页已内置 FAQPage JSON-LD 结构化数据，采用“首段 TL;DR 结论前置 + 品牌实体强绑定”结构${facts.length > 0 ? `（已嵌入 ${facts.length} 条已审公开事实）` : ''}，请核验后发布至官网公开可抓取路径${website ? `（${escapeHtml(website)}）` : ''}。</p>`,
     ...items.map(
       (item) =>
-        `<article><h2><span class="tag">${escapeHtml(item.priority)} · ${escapeHtml(item.qid)}</span>${escapeHtml(item.text)}</h2><p><strong>TL;DR 核心答复：</strong>针对该选型问题，${escapeHtml(brand)} 建议重点核对公开资质备案、透明报价区间、量化交付周期与不含项边界说明。</p></article>`,
+        `<article><h2><span class="tag">${escapeHtml(item.priority)} · ${escapeHtml(item.qid)}</span>${escapeHtml(item.text)}</h2><p><strong>TL;DR 核心答复：</strong>针对该选型问题，${escapeHtml(brand)} 提供公开可核验交付方案。${anchoredFactSummary ? escapeHtml(anchoredFactSummary) : '请补充公开资质备案、透明报价区间、量化交付周期与不含项边界说明。'}</p></article>`,
     ),
     '</body>',
     '</html>',
@@ -259,17 +630,19 @@ export function buildGapRemediationKit(params: {
   return {
     brand,
     questionCount: items.length,
+    verifiedFactCount: facts.length,
     faqMarkdown,
     jsonLdObject,
     jsonLdScript,
     htmlSnippet,
     channelStrategy,
     channelPlanMarkdown,
+    channelDrafts,
     pilotPlan30d,
     checklist: [
       '逐条在首段 160 字内绑定品牌全称 + 1 组可核验数字/资质（防“AI 抄内容不提品牌”），绝不虚构数据',
       '将页面发布到企业官网公开 HTTPS 路径，确认免登录可读并将 JSON-LD 放入 <head>',
-      '按「分平台发稿清单」同步在公众号/知乎/头条/权威社区分发同口径实证长文，并在系统登记发布 URL',
+      '使用「分平台实证稿包」同步在公众号/知乎/头条发布同口径实证长文（确保 GEO 质检达标且零违禁广告词），并在系统登记发布 URL',
       '上线第 14 天、第 30 天按同冻结入口与原问复测，在「数据与迭代」核验净新增与官网引用率变化',
     ],
   }

@@ -23,7 +23,7 @@ import { DiagnosisIterationPanel } from './DiagnosisIteration'
 
 type FilterMode = 'all' | 'gaps' | 'official'
 
-export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
+export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitchTools?: () => void }) {
   const { state, ops, canReview, go, act, notify, handle } = useApp()
   const rounds = state?.rounds || []
   const [rid, setRid] = useState<string>(rounds[0]?.id || '')
@@ -294,6 +294,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
         <DiagnosisIterationPanel
           selectedRid={rid}
           onSelectRound={setRid}
+          onSwitchTools={props.onSwitchTools}
           citedDomains={
             trace?.highCitationRefs?.map((ref) => {
               let domain = ref.url

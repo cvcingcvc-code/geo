@@ -639,7 +639,7 @@ export function Diagnosis() {
         </>
       )}
 
-      {view === 'trace' && <DiagnosisTraceView mode="trace" />}
+      {view === 'trace' && <DiagnosisTraceView mode="trace" onSwitchTools={() => setView('tools')} />}
       {view === 'tools' && <DiagnosisOpsTools />}
       {view === 'knowledge' && <DiagnosisTraceView mode="knowledge" />}
       {view === 'tiers' && <DiagnosisTiersView />}

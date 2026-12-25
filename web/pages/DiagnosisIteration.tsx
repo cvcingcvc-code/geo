@@ -14,7 +14,11 @@ import {
 } from 'lucide-react'
 import type { DiagnosisIterations } from '../../server/services/diagnosis-hub'
 import { entries, type Entry } from '../../shared/coverage'
-import { buildGapRemediationKit, type CitedDomainSignal } from '../../shared/geo-remediation'
+import {
+  buildGapRemediationKit,
+  evaluateBusinessLoopHealth,
+  type CitedDomainSignal,
+} from '../../shared/geo-remediation'
 import { fmt, request, useApp } from '../api'
 import { Button, Tag } from '../components/UI'
 
@@ -22,6 +26,7 @@ export function DiagnosisIterationPanel(props: {
   selectedRid: string
   onSelectRound: (rid: string) => void
   citedDomains?: CitedDomainSignal[]
+  onSwitchTools?: () => void
 }) {
   const { state, go, notify } = useApp()
   const pid = state?.project.id
@@ -29,7 +34,8 @@ export function DiagnosisIterationPanel(props: {
   const [data, setData] = useState<DiagnosisIterations | null>(null)
   const [loading, setLoading] = useState(false)
   const [showKit, setShowKit] = useState(false)
-  const [kitTab, setKitTab] = useState<'faq' | 'schema' | 'channels'>('faq')
+  const [kitTab, setKitTab] = useState<'faq' | 'schema' | 'drafts' | 'channels'>('faq')
+  const [draftChannel, setDraftChannel] = useState<'wechat' | 'zhihu' | 'toutiao'>('wechat')
 
   useEffect(() => {
     if (!pid) {
@@ -54,6 +60,14 @@ export function DiagnosisIterationPanel(props: {
     }
   }, [pid, entry])
 
+  const approvedFacts = useMemo(
+    () =>
+      (state?.facts || [])
+        .filter((f) => Boolean(f.reviewed && f.publishable))
+        .map((f) => ({ id: f.id, label: f.label, content: f.content })),
+    [state?.facts],
+  )
+
   const remediationKit = useMemo(() => {
     if (!data) return null
     const targetItems = [
@@ -66,8 +80,53 @@ export function DiagnosisIterationPanel(props: {
       website: state?.project.website || '',
       items: targetItems,
       citedDomains: props.citedDomains,
+      verifiedFacts: approvedFacts,
     })
-  }, [data, state?.project.brand, state?.project.name, state?.project.website, props.citedDomains])
+  }, [
+    data,
+    state?.project.brand,
+    state?.project.name,
+    state?.project.website,
+    props.citedDomains,
+    approvedFacts,
+  ])
+
+  const loopHealth = useMemo(() => {
+    if (!data) return null
+    const events = data.actionTimeline || []
+    const auditEvents = events.filter((e) => e.kind === 'audit')
+    const latestAudit = auditEvents[auditEvents.length - 1]
+    const releaseEvents = events.filter((e) => e.kind === 'release')
+    const verifiedReleases = releaseEvents.filter((e) => e.tone === 'good').length
+    const sealedRounds = data.timeline.filter((r) => r.sealed).length
+    const comparableRounds =
+      data.timeline.filter((r) => r.comparableWithPrev).length + (data.timeline.length > 0 ? 1 : 0)
+    return evaluateBusinessLoopHealth({
+      sealedRounds,
+      totalRounds: data.timeline.length,
+      approvedFacts: approvedFacts.length,
+      websiteAudits: auditEvents.length,
+      websiteBlocked: Boolean(latestAudit && latestAudit.title.includes('被拦截')),
+      verifiedReleases,
+      totalReleases: releaseEvents.length,
+      comparableRounds: data.timeline.some((r) => r.comparableWithPrev)
+        ? comparableRounds
+        : data.timeline.length,
+      netChange: data.netChange,
+    })
+  }, [data, approvedFacts.length])
+
+  function handleLoopAction(target: 'monitor' | 'research' | 'tools' | 'publication') {
+    if (target === 'tools' && props.onSwitchTools) {
+      props.onSwitchTools()
+      return
+    }
+    if (target === 'tools') {
+      go('diagnosis')
+      return
+    }
+    go(target)
+  }
 
   async function copyKitText(text: string, label: string) {
     try {
@@ -417,7 +476,7 @@ export function DiagnosisIterationPanel(props: {
                           className={kitTab === 'faq' ? 'active' : ''}
                           onClick={() => setKitTab('faq')}
                         >
-                          FAQ 文案框架 (Markdown)
+                          FAQ 文案（已锚定 {remediationKit.verifiedFactCount} 条事实）
                         </button>
                         <button
                           type="button"
@@ -426,7 +485,16 @@ export function DiagnosisIterationPanel(props: {
                           className={kitTab === 'schema' ? 'active' : ''}
                           onClick={() => setKitTab('schema')}
                         >
-                          JSON-LD Schema 代码
+                          JSON-LD Schema
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={kitTab === 'drafts'}
+                          className={kitTab === 'drafts' ? 'active' : ''}
+                          onClick={() => setKitTab('drafts')}
+                        >
+                          分平台实证稿包 (3渠道)
                         </button>
                         <button
                           type="button"
@@ -435,26 +503,33 @@ export function DiagnosisIterationPanel(props: {
                           className={kitTab === 'channels' ? 'active' : ''}
                           onClick={() => setKitTab('channels')}
                         >
-                          分平台发稿与 30 天验证
+                          渠道策略与 30 天试点
                         </button>
                       </div>
                       <div className="actions">
                         <Button
                           className="small"
-                          onClick={() =>
+                          onClick={() => {
+                            const activeDraft =
+                              remediationKit.channelDrafts.find((d) => d.channel === draftChannel) ||
+                              remediationKit.channelDrafts[0]
                             void copyKitText(
                               kitTab === 'faq'
                                 ? remediationKit.faqMarkdown
                                 : kitTab === 'schema'
                                   ? remediationKit.jsonLdScript
-                                  : remediationKit.channelPlanMarkdown,
+                                  : kitTab === 'drafts'
+                                    ? activeDraft.body
+                                    : remediationKit.channelPlanMarkdown,
                               kitTab === 'faq'
                                 ? 'FAQ 文案框架'
                                 : kitTab === 'schema'
                                   ? 'JSON-LD Schema 代码'
-                                  : '分平台发稿与 30 天验证方案',
+                                  : kitTab === 'drafts'
+                                    ? activeDraft.channelName
+                                    : '分平台发稿与 30 天验证方案',
                             )
-                          }
+                          }}
                         >
                           <Copy size={14} />
                           复制当前内容
@@ -465,13 +540,78 @@ export function DiagnosisIterationPanel(props: {
                         </Button>
                       </div>
                     </div>
-                    <pre className="diag-kit-pre">
-                      {kitTab === 'faq'
-                        ? remediationKit.faqMarkdown
-                        : kitTab === 'schema'
-                          ? remediationKit.jsonLdScript
-                          : remediationKit.channelPlanMarkdown}
-                    </pre>
+
+                    {kitTab === 'drafts' ? (
+                      (() => {
+                        const activeDraft =
+                          remediationKit.channelDrafts.find((d) => d.channel === draftChannel) ||
+                          remediationKit.channelDrafts[0]
+                        const q = activeDraft.quality
+                        return (
+                          <div className="diag-draft-pack">
+                            <div className="diag-draft-bar">
+                              <div
+                                className="diag-iter-entry-tabs"
+                                role="tablist"
+                                aria-label="切换发布渠道稿件"
+                              >
+                                {remediationKit.channelDrafts.map((d) => (
+                                  <button
+                                    key={d.channel}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={draftChannel === d.channel}
+                                    className={draftChannel === d.channel ? 'active' : ''}
+                                    onClick={() => setDraftChannel(d.channel)}
+                                  >
+                                    {d.channel === 'wechat'
+                                      ? '微信公众号（元宝）'
+                                      : d.channel === 'zhihu'
+                                        ? '知乎问答（千问/DS）'
+                                        : '今日头条（豆包/百度）'}
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="diag-draft-score">
+                                <Tag
+                                  tone={
+                                    q.grade === '可直接发布'
+                                      ? 'good'
+                                      : q.grade === '建议微调'
+                                        ? 'warn'
+                                        : 'bad'
+                                  }
+                                >
+                                  GEO 质检 {q.score} 分 · {q.grade}（{q.passed}/{q.total}）
+                                </Tag>
+                                <span className="diag-draft-target">{activeDraft.targetPlatforms}</span>
+                              </div>
+                            </div>
+                            <div className="diag-draft-checks">
+                              {q.checks.map((c) => (
+                                <span
+                                  key={c.key}
+                                  className={`diag-draft-pill ${c.passed ? 'ok' : 'warn'}`}
+                                  title={c.detail}
+                                >
+                                  {c.passed ? '✓' : '!'} {c.label}
+                                </span>
+                              ))}
+                            </div>
+                            <pre className="diag-kit-pre">{activeDraft.body}</pre>
+                          </div>
+                        )
+                      })()
+                    ) : (
+                      <pre className="diag-kit-pre">
+                        {kitTab === 'faq'
+                          ? remediationKit.faqMarkdown
+                          : kitTab === 'schema'
+                            ? remediationKit.jsonLdScript
+                            : remediationKit.channelPlanMarkdown}
+                      </pre>
+                    )}
+
                     <ol className="diag-kit-steps">
                       {remediationKit.checklist.map((s) => (
                         <li key={s}>{s}</li>
@@ -479,6 +619,51 @@ export function DiagnosisIterationPanel(props: {
                     </ol>
                   </div>
                 )}
+              </div>
+            )}
+
+            {loopHealth && (
+              <div className="diag-loop-card" aria-label="5步实战业务闭环体检">
+                <div className="diag-loop-head">
+                  <div>
+                    <h4>
+                      5 步实战闭环体检（已完成 {loopHealth.completed} / {loopHealth.total} 步 ·{' '}
+                      {loopHealth.readinessPct}%）
+                    </h4>
+                    <p className="diag-attr-disclaimer">{loopHealth.disclaimer}</p>
+                  </div>
+                  {loopHealth.completed < loopHealth.total && (
+                    <Button
+                      className="small primary"
+                      onClick={() => handleLoopAction(loopHealth.nextAction.targetPage)}
+                    >
+                      当前首要卡点：{loopHealth.nextAction.actionLabel}
+                    </Button>
+                  )}
+                </div>
+                <div className="diag-loop-bar" aria-hidden="true">
+                  <span style={{ width: `${loopHealth.readinessPct}%` }} />
+                </div>
+                <div className="diag-loop-grid">
+                  {loopHealth.stages.map((st) => (
+                    <div key={st.key} className={`diag-loop-step ${st.done ? 'done' : 'todo'}`}>
+                      <div className="diag-loop-step-top">
+                        <strong>{st.title}</strong>
+                        <Tag tone={st.done ? 'good' : 'warn'}>{st.done ? '已到位' : '待补齐'}</Tag>
+                      </div>
+                      <p>{st.statusText}</p>
+                      {!st.done && (
+                        <button
+                          type="button"
+                          className="diag-loop-link"
+                          onClick={() => handleLoopAction(st.targetPage)}
+                        >
+                          {st.actionLabel} →
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
