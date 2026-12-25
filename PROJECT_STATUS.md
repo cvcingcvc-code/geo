@@ -1,5 +1,17 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-25 10:31 北京时间 · 飞书汇总报告推送链路打通与 PR 预览底部灰条清理（`feat/brand-diagnosis-entry` 分支）
+
+在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成飞书运营汇总报告链路与预览体验修复：
+
+- **飞书汇总报告全链路打通**（`shared/feishu-report.ts`、`server/services/feishu.ts`、`server/daily.ts`、`server/app.ts`、`netlify-demo/runtime.ts`、`web/pages/Portfolio.tsx`、`web/pages/portfolio.css`、`.env.example`、`tests/feishu.test.ts`）：
+  - 仅允许官方飞书/Lark HTTPS 机器人端点（`open.feishu.cn` / `open.larksuite.com` 的 `/open-apis/bot/v2/hook/...`），拒绝内网/HTTP/任意域名（零 SSRF）；支持官方 Webhook v2 `HMAC-SHA256` 签名校验。
+  - 默认关闭外发（`ALLOW_FEISHU_NOTIFY=false`），凭据仅配置在受控服务端 `.env` 且不进入前端或日志；正式库每日北京时间 07:35 汇总完成后幂等自动推送 1 次，演示环境严格禁止外发真实群。
+  - 在「多客户运营总览」新增「飞书汇总报告」弹窗，支持 Markdown 正文与飞书 v2 交互卡片 JSON 预览、一键复制以及正式库受控一键推送。
+- **PR 预览站底部 Netlify 灰条彻底清理**（`web/main.tsx`、`netlify-demo/overview.js`、`netlify-demo/overview.css`）：在公开首页与工作台增加 `MutationObserver` 自动清理被 CSP 拦截的 Netlify PR 预览外部 Drawer 节点（兼容 Shadow DOM）。
+- **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**152 / 152 项**单元与集成测试（新增 5 项飞书安全/签名/幂等推送单测）、**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试、`npm run build:netlify`（版本 `9edb126f1abeb03cf42a`，50 项资源零残留巡检）全部通过。
+- **未验证边界**：真实飞书群机器人实发需在受控正式服务端填入真实 `FEISHU_WEBHOOK_URL` 并显式开启 `ALLOW_FEISHU_NOTIFY=true` 后联调；四平台官方 API 与微信/支付宝商户号仍待授权联调，`main` 保持未合并。
+
 ## 2026-12-24 21:42 北京时间 · 首屏主包瘦身、零告警构建与「整改动作 → 复测归因时间轴」（`feat/brand-diagnosis-entry` 分支）
 
 在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成两项工程与产品闭环迭代：

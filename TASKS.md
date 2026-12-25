@@ -127,6 +127,14 @@
 - [x] 在多轮「数据与迭代」看板上线「整改动作 → 复测归因时间轴」（串联官网 GEO 自检、人工发布登记与同入口复测轮次，带合规边界声明与单元测试）。
 - [x] 完整 `npm run verify`（147 单测 + 38 双端 E2E）与 `npm run build:netlify`（50 项资源与 6 张新表巡检）全部通过。
 
+## 2026-12-25 10:31 北京时间 · 飞书汇总报告与 PR 预览灰条清理（`feat/brand-diagnosis-entry`）
+
+- [x] 新增 `shared/feishu-report.ts` 与 `server/services/feishu.ts`：官方 Webhook URL 白名单、HMAC-SHA256 签名、默认关闭门禁、每日 07:35 北京时间幂等自动推送与演示库防外发隔离。
+- [x] 接入 `server/daily.ts`、`server/app.ts`、`netlify-demo/runtime.ts` 与 `web/pages/Portfolio.tsx`（「多客户运营总览」支持预览/复制 Markdown 与卡片 JSON 及正式库受控一键推送）。
+- [x] 清理 Netlify PR 预览站底部被 CSP 拦截的 Drawer 灰条（兼容 Shadow DOM）。
+- [x] 完整 `npm run verify`（152/152 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）通过。
+- [ ] 待受控正式服务端填入真实 `FEISHU_WEBHOOK_URL` 并开启 `ALLOW_FEISHU_NOTIFY=true` 后完成真实飞书群联调。
+
 
 
 

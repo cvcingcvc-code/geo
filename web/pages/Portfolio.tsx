@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, ArrowLeft, ArrowUpRight, Clock, Globe, RefreshCw } from 'lucide-react'
+import { Copy, Download, ArrowLeft, ArrowUpRight, Clock, Globe, RefreshCw, Send } from 'lucide-react'
 import type { PortfolioData } from '../../server/services/portfolio'
+import type { FeishuPortfolioReport } from '../../shared/feishu-report'
+import type { FeishuConfigStatus, FeishuSendResult } from '../../server/services/feishu'
 import { entries, type Entry } from '../../shared/coverage'
 import { fmt, request, useApp } from '../api'
-import { Action, Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
+import { Action, Alert, Button, Card, Choice, Empty, Modal, Tag, Title } from '../components/UI'
 import { useRead } from './CockpitDetail'
 import './portfolio.css'
 
@@ -169,12 +171,21 @@ function ProjectRow({ item: x, entry }: { item: Company; entry: Entry }) {
 }
 
 function Accounts({ entry }: { entry: Entry }) {
-  const { route } = useApp()
+  const { route, notify } = useApp()
   const path = '/projects/' + route.pid + '/portfolio/' + entry
   const { data, error, retry } = useRead<PortfolioData>(path)
   const [filter, choose] = useState<Filter>('all')
   const [term, search] = useState('')
   const [page, setPage] = useState(0)
+  const [feishuOpen, setFeishuOpen] = useState(false)
+  const [feishuTab, setFeishuTab] = useState<'md' | 'json'>('md')
+  const [feishuData, setFeishuData] = useState<{
+    status: FeishuConfigStatus
+    realm: 'demo' | 'live'
+    report: FeishuPortfolioReport
+  } | null>(null)
+  const [feishuLoading, setFeishuLoading] = useState(false)
+  const [feishuFeedback, setFeishuFeedback] = useState('')
   const active = useRef(false)
   useEffect(() => {
     active.current = true
@@ -185,6 +196,37 @@ function Accounts({ entry }: { entry: Entry }) {
   function change(key: Filter) {
     choose(key)
     setPage(0)
+  }
+  async function openFeishuModal() {
+    setFeishuOpen(true)
+    setFeishuFeedback('')
+    setFeishuLoading(true)
+    try {
+      const res = await request<{
+        status: FeishuConfigStatus
+        realm: 'demo' | 'live'
+        report: FeishuPortfolioReport
+      }>(path + '/feishu')
+      if (active.current) setFeishuData(res)
+    } catch (err) {
+      if (active.current) setFeishuFeedback(err instanceof Error ? err.message : '无法加载飞书汇总报告')
+    } finally {
+      if (active.current) setFeishuLoading(false)
+    }
+  }
+  async function pushFeishu() {
+    const res = await request<FeishuSendResult & { report?: FeishuPortfolioReport }>(path + '/feishu', {})
+    if (!active.current) return
+    setFeishuFeedback(res.reason)
+    notify(res.sent ? '已推送至飞书群机器人' : res.reason)
+  }
+  async function copyFeishu(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      notify(`已复制${label}`)
+    } catch {
+      notify('当前浏览器限制自动复制，请手动选中复制')
+    }
   }
   if (error)
     return (
@@ -250,11 +292,101 @@ function Accounts({ entry }: { entry: Entry }) {
           <RefreshCw />
           刷新
         </Button>
+        <Button className="small" onClick={() => void openFeishuModal()}>
+          <Send />
+          飞书汇总报告
+        </Button>
         <Action className="small" run={download} disabled={!visible.length}>
           <Download />
           导出跟进表
         </Action>
       </div>
+      {feishuOpen && (
+        <Modal title="飞书汇总报告 · 预览与推送" close={() => setFeishuOpen(false)}>
+          {feishuLoading && !feishuData ? (
+            <p className="muted">正在生成飞书汇总卡片…</p>
+          ) : feishuData ? (
+            <div className="stack">
+              <div className="pf-feishu-status">
+                <Tag
+                  tone={
+                    feishuData.realm === 'live' && feishuData.status.enabled && feishuData.status.configured
+                      ? 'good'
+                      : 'warn'
+                  }
+                >
+                  {feishuData.realm === 'demo'
+                    ? '演示空间 · 仅预览'
+                    : feishuData.status.enabled && feishuData.status.configured
+                      ? `已就绪（${feishuData.status.host}${feishuData.status.signed ? ' · 已签名' : ''}）`
+                      : '未开启外发（仅预览）'}
+                </Tag>
+                <span>
+                  纳管 {feishuData.report.stats.totalCompanies} 家 · 交付异常{' '}
+                  {feishuData.report.stats.deliveryAlerts} 家 · 覆盖流失{' '}
+                  {feishuData.report.stats.lossCompanies} 家
+                </span>
+              </div>
+              {feishuData.status.reason && <Alert kind="info">{feishuData.status.reason}</Alert>}
+              {feishuFeedback && <Alert kind="info">{feishuFeedback}</Alert>}
+              <div className="actions">
+                <Button
+                  className={feishuTab === 'md' ? 'small primary' : 'small'}
+                  onClick={() => setFeishuTab('md')}
+                >
+                  汇总正文 (Markdown)
+                </Button>
+                <Button
+                  className={feishuTab === 'json' ? 'small primary' : 'small'}
+                  onClick={() => setFeishuTab('json')}
+                >
+                  飞书卡片 JSON (Webhook v2)
+                </Button>
+              </div>
+              <pre className="pf-feishu-pre">
+                {feishuTab === 'md'
+                  ? feishuData.report.markdownPreview
+                  : JSON.stringify(feishuData.report.payload, null, 2)}
+              </pre>
+              <div className="actions">
+                <Button
+                  className="small"
+                  onClick={() =>
+                    void copyFeishu(
+                      feishuTab === 'md'
+                        ? feishuData.report.markdownPreview
+                        : JSON.stringify(feishuData.report.payload, null, 2),
+                      feishuTab === 'md' ? '飞书汇总正文' : '飞书卡片 JSON',
+                    )
+                  }
+                >
+                  <Copy size={14} />
+                  复制当前内容
+                </Button>
+                <Action
+                  className="small primary"
+                  run={pushFeishu}
+                  disabled={
+                    feishuData.realm !== 'live' ||
+                    !feishuData.status.enabled ||
+                    !feishuData.status.configured
+                  }
+                >
+                  <Send size={14} />
+                  立即推送飞书群
+                </Action>
+              </div>
+              <small className="muted">
+                正式库在服务端 <code>.env</code> 配置 <code>ALLOW_FEISHU_NOTIFY=true</code>、
+                <code>FEISHU_WEBHOOK_URL</code> 与可选 <code>FEISHU_WEBHOOK_SECRET</code>{' '}
+                后，除手动推送外，后台任务会在每日北京时间 07:35 汇总完成后自动幂等推送 1 次。
+              </small>
+            </div>
+          ) : (
+            <Alert>{feishuFeedback || '无法加载飞书汇总报告'}</Alert>
+          )}
+        </Modal>
+      )}
       <div className="pf-totals">
         {counts.map((key) => (
           <button

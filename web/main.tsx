@@ -643,5 +643,30 @@ function App() {
     </Context.Provider>
   )
 }
-if (portable) Object.assign(window, { geoDemoRequest: demoRequest })
+function scrubNetlifyDrawer() {
+  const isDrawer = (el: Element) => {
+    if (el.tagName === 'IFRAME') {
+      const title = el.getAttribute('title') || ''
+      const src = el.getAttribute('src') || ''
+      return title.includes('Netlify') || src.includes('netlify.com')
+    }
+    if (el.hasAttribute('data-netlify-deploy-id')) return true
+    const shadow = (el as HTMLElement).shadowRoot
+    if (shadow?.querySelector('iframe[title*="Netlify"], iframe[src*="netlify.com"]')) return true
+    return false
+  }
+  const sweep = () => {
+    for (const el of Array.from(document.querySelectorAll('iframe, body > *'))) {
+      if (isDrawer(el)) el.remove()
+    }
+  }
+  sweep()
+  const observer = new MutationObserver(sweep)
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  window.setTimeout(() => observer.disconnect(), 15_000)
+}
+if (portable) {
+  Object.assign(window, { geoDemoRequest: demoRequest })
+  scrubNetlifyDrawer()
+}
 createRoot(document.getElementById('root')!).render(<App />)

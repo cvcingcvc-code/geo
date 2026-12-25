@@ -1,4 +1,5 @@
 import { portfolio, exportPortfolio } from '../server/services/portfolio'
+import { buildFeishuPortfolioReport } from '../shared/feishu-report'
 import { expenses } from '../server/services/expenses'
 import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
@@ -199,6 +200,27 @@ async function api(db: NodeStore, req: Request) {
   const query = Object.fromEntries(url.searchParams)
   if (!op && read) return json(db.transaction(() => workspace(ctx, query), true))
   if (!read && op === 'portfolio' && id && !sub) return json(exportPortfolio(ctx, id, body))
+  if (op === 'portfolio' && id && sub === 'feishu') {
+    const report = buildFeishuPortfolioReport(portfolio(ctx, id), { realm: 'demo' })
+    const status = {
+      enabled: false,
+      configured: false,
+      signed: false,
+      host: null,
+      reason: '在线演示环境禁止外发真实飞书群，可预览并一键复制汇总文本或卡片 JSON',
+    }
+    return json(
+      read
+        ? { status, realm: 'demo', report }
+        : {
+            sent: false,
+            skipped: true,
+            reason: status.reason,
+            beijingTime: report.beijingTime,
+            report,
+          },
+    )
+  }
   if (!read && op === 'actions') {
     const { action, data } = z.object({ action: z.string(), data: z.unknown() }).parse(body)
     ensure(

@@ -190,3 +190,22 @@ if (typeof dialog.showModal === 'function') {
   }
 }
 filter()
+;(() => {
+  const sweep = () => {
+    for (const el of Array.from(document.querySelectorAll('iframe, body > *'))) {
+      const isIframe =
+        el.tagName === 'IFRAME' &&
+        ((el.getAttribute('title') || '').includes('Netlify') ||
+          (el.getAttribute('src') || '').includes('netlify.com'))
+      const hasShadow = Boolean(
+        el.shadowRoot &&
+        el.shadowRoot.querySelector('iframe[title*="Netlify"], iframe[src*="netlify.com"]'),
+      )
+      if (isIframe || hasShadow || el.hasAttribute('data-netlify-deploy-id')) el.remove()
+    }
+  }
+  sweep()
+  const observer = new MutationObserver(sweep)
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  setTimeout(() => observer.disconnect(), 15000)
+})()

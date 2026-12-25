@@ -6,6 +6,7 @@ import { exportData, type ExportData } from './services/reports'
 import { deliveryTables, renderDelivery, verifyPackage } from './services/delivery-book'
 import type { DeliveryRun } from './services/schedule'
 import { policies } from './services/rules'
+import { notifyDailyFeishuSummary } from './services/feishu'
 
 const minute = 60000
 type Run = DeliveryRun & { owner: string; digest: string; fingerprint: string; lease: string }
@@ -233,6 +234,9 @@ export async function runDeliveries(db: Store, control: number | DeliveryControl
         run.lease,
       )
     }
+  }
+  if (!stopped?.()) {
+    await notifyDailyFeishuSummary(db, now()).catch(() => {})
   }
 }
 export function readPackage(ctx: Ctx, id: string) {

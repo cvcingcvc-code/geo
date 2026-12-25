@@ -1,6 +1,7 @@
 import { policies } from './services/rules'
 import { workerReady } from './health'
 import { portfolio, exportPortfolio } from './services/portfolio'
+import { dispatchPortfolioFeishu, previewPortfolioFeishu } from './services/feishu'
 import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
@@ -218,6 +219,13 @@ export async function buildApp(live: Store, demo?: Store) {
   })
   app.post(base + '/portfolio/:id', async (req) =>
     exportPortfolio(context(req), (req.params as { id: string }).id, req.body),
+  )
+  app.get(base + '/portfolio/:id/feishu', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => previewPortfolioFeishu(ctx, (req.params as { id: string }).id), true)
+  })
+  app.post(base + '/portfolio/:id/feishu', async (req) =>
+    dispatchPortfolioFeishu(context(req), (req.params as { id: string }).id),
   )
   app.get(base + '/competition/:id', async (req) => {
     const ctx = context(req)
