@@ -38,6 +38,7 @@ import {
   buildDiagnosisPreview,
   diagnosisIndustryOptions,
   diagnosisPlatformStatuses,
+  extendedAiPlatforms,
   evaluateCoverageLab,
   generateDiagnosisTemplateCsv,
   nextCellState,
@@ -480,9 +481,26 @@ export function Diagnosis() {
               })}
             </div>
             <p className="diag-hub-note">
-              四个平台均已完成请求构造与离线解析测试，正式 API
+              四个核心验收平台均已完成请求构造与离线解析测试，正式 API
               联调需客户授权、条款核对与预算确认。当前可零费用下载人工采样模板体验完整闭环。
             </p>
+            <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
+              <div className="diag-ext-head">
+                <strong>国内主流 AI 扩展观测生态（6 项预留接入）</strong>
+                <span>暂不计入核心四平台验收分母 · 按信源偏好辅助内容分发</span>
+              </div>
+              <div className="diag-ext-grid">
+                {extendedAiPlatforms.map((ext) => (
+                  <div className="diag-ext-card" key={ext.id}>
+                    <div className="diag-ext-top">
+                      <strong>{ext.name}</strong>
+                      <span className="diag-ext-badge">{ext.statusLabel}</span>
+                    </div>
+                    <small>{ext.sourcePreference}</small>
+                  </div>
+                ))}
+              </div>
+            </div>
           </section>
 
           {/* 创新模块 1：口径实验室（真实调用 shared/coverage.ts） */}

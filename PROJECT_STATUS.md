@@ -1,5 +1,14 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-25 13:13 北京时间 · 国内扩展 AI 矩阵、防“抄内容不提品牌”质检、分平台发稿清单与 30 天冷启动试点（`feat/brand-diagnosis-entry` 分支）
+
+在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）围绕真实业务转化闭环完成以下升级：
+
+- **国内主流 AI 扩展观测生态**（`shared/diagnosis.ts`、`web/pages/Diagnosis.tsx`、`web/pages/diagnosis.css`）：保持 `shared/coverage.ts` 核心四平台（豆包/千问/元宝/DeepSeek）冻结验收口径不变，新增 **Kimi、文心一言 / 百度 AI、智谱清言、夸克 AI 搜索、秘塔 AI 搜索、纳米 AI 搜索** 6 大扩展预留生态卡片与各自信源偏好指引（明确不混入四平台验收分母）。
+- **防「AI 抄内容不提品牌」实体绑定质检**（`shared/sampling-assist.ts`、`web/pages/DiagnosisOpsTools.tsx`）：官网 GEO 离线自检由 6 项升级至 **7 项**，新增首段前 160 字品牌全称强绑定与可引用量化数据检测。
+- **分平台发稿清单 + TL;DR 整改模板 + 30 天冷启动验证路线**（`shared/geo-remediation.ts`、`web/pages/DiagnosisTrace.tsx`、`web/pages/DiagnosisIteration.tsx`）：整改包结合本轮实测高频引用域名输出四平台差异化渠道发稿建议，FAQ/Schema 模板升级为「TL;DR 结论前置 + 品牌实体强绑定」，并将「15–20 题 × 30 天低门槛冷启动试点路线」写入整改包与 A4 老板诊断简报 PDF。
+- **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**153 / 153 项**单元与集成测试、**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试、`npm run build:netlify`（版本 `99c98e5778daa187f8b8`，50 项资源零残留巡检）全部通过。
+
 ## 2026-12-25 10:31 北京时间 · 飞书汇总报告推送链路打通与 PR 预览底部灰条清理（`feat/brand-diagnosis-entry` 分支）
 
 在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）完成飞书运营汇总报告链路与预览体验修复：

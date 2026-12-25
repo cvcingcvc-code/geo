@@ -14,13 +14,14 @@ import {
 } from 'lucide-react'
 import type { DiagnosisIterations } from '../../server/services/diagnosis-hub'
 import { entries, type Entry } from '../../shared/coverage'
-import { buildGapRemediationKit } from '../../shared/geo-remediation'
+import { buildGapRemediationKit, type CitedDomainSignal } from '../../shared/geo-remediation'
 import { fmt, request, useApp } from '../api'
 import { Button, Tag } from '../components/UI'
 
 export function DiagnosisIterationPanel(props: {
   selectedRid: string
   onSelectRound: (rid: string) => void
+  citedDomains?: CitedDomainSignal[]
 }) {
   const { state, go, notify } = useApp()
   const pid = state?.project.id
@@ -28,7 +29,7 @@ export function DiagnosisIterationPanel(props: {
   const [data, setData] = useState<DiagnosisIterations | null>(null)
   const [loading, setLoading] = useState(false)
   const [showKit, setShowKit] = useState(false)
-  const [kitTab, setKitTab] = useState<'faq' | 'schema'>('faq')
+  const [kitTab, setKitTab] = useState<'faq' | 'schema' | 'channels'>('faq')
 
   useEffect(() => {
     if (!pid) {
@@ -64,8 +65,9 @@ export function DiagnosisIterationPanel(props: {
       brand: state?.project.brand || state?.project.name || '目标品牌',
       website: state?.project.website || '',
       items: targetItems,
+      citedDomains: props.citedDomains,
     })
-  }, [data, state?.project.brand, state?.project.name, state?.project.website])
+  }, [data, state?.project.brand, state?.project.name, state?.project.website, props.citedDomains])
 
   async function copyKitText(text: string, label: string) {
     try {
@@ -426,14 +428,31 @@ export function DiagnosisIterationPanel(props: {
                         >
                           JSON-LD Schema 代码
                         </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={kitTab === 'channels'}
+                          className={kitTab === 'channels' ? 'active' : ''}
+                          onClick={() => setKitTab('channels')}
+                        >
+                          分平台发稿与 30 天验证
+                        </button>
                       </div>
                       <div className="actions">
                         <Button
                           className="small"
                           onClick={() =>
                             void copyKitText(
-                              kitTab === 'faq' ? remediationKit.faqMarkdown : remediationKit.jsonLdScript,
-                              kitTab === 'faq' ? 'FAQ 文案框架' : 'JSON-LD Schema 代码',
+                              kitTab === 'faq'
+                                ? remediationKit.faqMarkdown
+                                : kitTab === 'schema'
+                                  ? remediationKit.jsonLdScript
+                                  : remediationKit.channelPlanMarkdown,
+                              kitTab === 'faq'
+                                ? 'FAQ 文案框架'
+                                : kitTab === 'schema'
+                                  ? 'JSON-LD Schema 代码'
+                                  : '分平台发稿与 30 天验证方案',
                             )
                           }
                         >
@@ -447,7 +466,11 @@ export function DiagnosisIterationPanel(props: {
                       </div>
                     </div>
                     <pre className="diag-kit-pre">
-                      {kitTab === 'faq' ? remediationKit.faqMarkdown : remediationKit.jsonLdScript}
+                      {kitTab === 'faq'
+                        ? remediationKit.faqMarkdown
+                        : kitTab === 'schema'
+                          ? remediationKit.jsonLdScript
+                          : remediationKit.channelPlanMarkdown}
                     </pre>
                     <ol className="diag-kit-steps">
                       {remediationKit.checklist.map((s) => (

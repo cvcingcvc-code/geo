@@ -329,6 +329,25 @@ export function auditWebsiteGeoReadiness(input: {
       : '补充脱敏行业案例、可公开资质编号及页面更新时间，增强 AI 引用置信度。',
   })
 
+  // 7. 防“AI 抄内容不提品牌”：首段 TL;DR 结论前置与品牌实体强绑定
+  const leadWindow = text.slice(0, 160)
+  const brandInLead = !!brand && leadWindow.toLowerCase().includes(brand.toLowerCase())
+  const hasQuantFact = /\d+(?:\.\d+)?\s*(?:%|元|万|天|小时|工作日|年|项|家|个|分|折|㎡|次|倍)/.test(text)
+  items.push({
+    key: 'lead_entity_binding',
+    title: '首段实体强绑定与可引用数据（防抄不提）',
+    status: brandInLead && hasQuantFact ? 'pass' : 'warn',
+    detail: !brandInLead
+      ? `正文前 160 字未出现品牌全称「${brand || '未填写'}」，容易出现“AI 吸收了科普内容却不提品牌名”的现象。`
+      : !hasQuantFact
+        ? '首段已包含品牌名，但正文缺少可引用的量化事实（如周期、年限、指标或公开区间）。'
+        : `前 160 字已绑定品牌实体「${brand}」且正文具备可引用的量化事实，利于 AI 带品牌名直出结论。`,
+    action:
+      brandInLead && hasQuantFact
+        ? '保持每篇核心问答首段采用「TL;DR 结论前置 + 品牌全称 + 关键数字」结构。'
+        : '在文章开头 1–2 句内直接写出「品牌全称 + 核心适用场景 + 1 组可核验数字/时效」，避免只在页脚放品牌名。',
+  })
+
   const passed = items.filter((i) => i.status === 'pass').length
   const blocked = items.some((i) => i.status === 'block')
   const total = items.length

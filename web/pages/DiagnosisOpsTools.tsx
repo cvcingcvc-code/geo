@@ -289,7 +289,7 @@ export function DiagnosisOpsTools() {
               rows={4}
               value={auditContent}
               onChange={(e) => setAuditContent(e.target.value)}
-              placeholder="复制官网产品页、报价说明页或 FAQ 页面内容粘贴于此，即时从 6 个 GEO 可读维度检查是否存在登录墙、空壳或缺少交付边界…"
+              placeholder="复制官网产品页、报价说明页或 FAQ 页面内容粘贴于此，即时从 7 个 GEO 可读与防抄不提维度检查是否存在登录墙、空壳、首段未绑定品牌或缺少交付边界…"
             />
           </label>
 

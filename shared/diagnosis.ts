@@ -31,6 +31,66 @@ export const diagnosisPlatformStatuses: readonly DiagnosisPlatformStatus[] = pla
       : '已完成请求构造与离线解析，正式调用前需完成接口授权、联网核对与预算确认。',
 }))
 
+export interface ExtendedAiPlatform {
+  id: 'kimi' | 'wenxin' | 'zhipu' | 'quark' | 'metaso' | 'nami'
+  name: string
+  vendor: string
+  statusLabel: string
+  countedInCore: false
+  sourcePreference: string
+}
+
+export const extendedAiPlatforms: readonly ExtendedAiPlatform[] = [
+  {
+    id: 'kimi',
+    name: 'Kimi',
+    vendor: '月之暗面',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '偏重高信息密度长文、行业报告、知乎深度回答与官网白皮书',
+  },
+  {
+    id: 'wenxin',
+    name: '文心一言 / 百度 AI',
+    vendor: '百度',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '偏重百家号、百度百科、高权重官网与结构化问答页',
+  },
+  {
+    id: 'zhipu',
+    name: '智谱清言',
+    vendor: '智谱 AI',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '偏重政企权威公告、技术社区与可核验产品规格文档',
+  },
+  {
+    id: 'quark',
+    name: '夸克 AI 搜索',
+    vendor: '阿里',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '偏重阿里生态、知乎、小红书与清晰对比清单（本地生活高频）',
+  },
+  {
+    id: 'metaso',
+    name: '秘塔 AI 搜索',
+    vendor: '秘塔科技',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '偏重带原始数据、参考文献与权威出处的专业研究长文',
+  },
+  {
+    id: 'nami',
+    name: '纳米 AI 搜索',
+    vendor: '360',
+    statusLabel: '预留扩展',
+    countedInCore: false,
+    sourcePreference: '多模型聚合检索，偏重结构化 FAQ、垂直门户与资讯百科',
+  },
+]
+
 export type DiagnosisQuestionKind = 'natural' | 'brand_check'
 
 export interface DiagnosisCandidateQuestion {

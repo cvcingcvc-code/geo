@@ -290,7 +290,23 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
         </div>
       </div>
 
-      {rounds.length > 0 && <DiagnosisIterationPanel selectedRid={rid} onSelectRound={setRid} />}
+      {rounds.length > 0 && (
+        <DiagnosisIterationPanel
+          selectedRid={rid}
+          onSelectRound={setRid}
+          citedDomains={
+            trace?.highCitationRefs?.map((ref) => {
+              let domain = ref.url
+              try {
+                domain = new URL(ref.url).hostname.replace(/^www\./, '')
+              } catch {
+                domain = ref.url
+              }
+              return { domain, count: ref.questionCount }
+            }) || []
+          }
+        />
+      )}
 
       {rounds.length === 0 ? (
         <Alert kind="info">

@@ -889,4 +889,59 @@ test('buildGapRemediationKit and buildExecutiveBriefHtml safely escape HTML/scri
   assert.ok(!html.includes('<img src=x onerror=1>'))
   assert.ok(html.includes('&lt;img src=x onerror=1&gt;'))
   assert.ok(html.includes('4 格'))
+  assert.ok(html.includes('30 天'))
+})
+
+test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recommendations work without altering 4-platform coverage', async () => {
+  const { extendedAiPlatforms } = await import('../shared/diagnosis')
+  const { platforms } = await import('../shared/coverage')
+  const { buildGapRemediationKit, buildPlatformChannelRecommendations } =
+    await import('../shared/geo-remediation')
+
+  // 核心 4 平台验收口径保持冻结，扩展工具单独列出且不混入主分母
+  assert.equal(platforms.length, 4)
+  assert.ok(extendedAiPlatforms.length >= 6)
+  const extNames = extendedAiPlatforms.map((p) => p.name).join(' ')
+  for (const name of ['Kimi', '文心', '智谱', '夸克', '秘塔', '纳米']) {
+    assert.ok(extNames.includes(name), `缺少主流扩展 AI 工具: ${name}`)
+  }
+  assert.ok(extendedAiPlatforms.every((p) => p.countedInCore === false))
+
+  // 防“AI 抄内容不提品牌”：品牌名未出现在首段前 160 字时应触发告警
+  const footerOnlyBrand = auditWebsiteGeoReadiness({
+    url: 'https://qinglan.example/guide',
+    content:
+      '这是一段纯科普介绍，讲述了行业常见选型方法与验收注意事项，全文前半部分反复介绍通用参数对比和常见避坑思路，但刻意把品牌名称放在最末尾页脚。'.repeat(
+        3,
+      ) + ' 版权所有：青岚智造，2026年更新，包含案例与标准流程。',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  const leadCheck = footerOnlyBrand.items.find((i) => i.key === 'lead_entity_binding')
+  assert.ok(leadCheck)
+  assert.equal(leadCheck!.status, 'warn')
+
+  // 分平台发稿渠道建议覆盖 4 核心平台，并能结合高频引用域名给出建议
+  const channelRecs = buildPlatformChannelRecommendations({
+    citedDomains: [
+      { domain: 'mp.weixin.qq.com', count: 6 },
+      { domain: 'zhihu.com', count: 4 },
+    ],
+  })
+  assert.equal(channelRecs.length, 4)
+  assert.ok(
+    channelRecs.some((r) => r.platform === 'yuanbao' && r.channels.some((c) => c.includes('公众号'))),
+  )
+  assert.ok(channelRecs.some((r) => r.observedHint.includes('mp.weixin.qq.com')))
+
+  const kit = buildGapRemediationKit({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '工业网关选型看什么参数', priority: 'P0' }],
+    citedDomains: [{ domain: 'zhihu.com', count: 5 }],
+  })
+  assert.ok(kit.faqMarkdown.includes('TL;DR'))
+  assert.equal(kit.channelStrategy.length, 4)
+  assert.ok(kit.channelPlanMarkdown.includes('zhihu.com'))
+  assert.equal(kit.pilotPlan30d.length, 4)
 })

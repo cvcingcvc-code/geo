@@ -135,6 +135,13 @@
 - [x] 完整 `npm run verify`（152/152 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）通过。
 - [ ] 待受控正式服务端填入真实 `FEISHU_WEBHOOK_URL` 并开启 `ALLOW_FEISHU_NOTIFY=true` 后完成真实飞书群联调。
 
+## 2026-12-25 13:13 北京时间 · 国内扩展 AI 矩阵与实战闭环增强（`feat/brand-diagnosis-entry`）
+
+- [x] 新增 6 大国内主流 AI 扩展观测生态（Kimi / 文心一言 / 智谱清言 / 夸克 AI / 秘塔 AI / 纳米 AI）展示与信源偏好说明，严格不混入四平台验收分母。
+- [x] 官网 GEO 自检升级为 7 项，新增首段前 160 字「品牌实体强绑定 + 量化数据」防抄不提质检。
+- [x] 整改包新增「分平台发稿与 30 天验证」标签页（结合高频引用域名）并同步写入 A4 老板简报 PDF。
+- [x] 完整 `npm run verify`（153/153 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
+
 
 
 
