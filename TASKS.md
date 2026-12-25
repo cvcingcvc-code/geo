@@ -151,6 +151,13 @@
 - [x] 修复右上角演示角色下拉菜单图标右偏与透底 Bug，补齐角色切换防连点 loading、初始登录竞态保护、`/demo/` 路径保留、引擎加载状态提示及切换成功 Toast，新增桌面与 360px 回归用例。
 - [x] 完整 `npm run verify`（154/154 单测 + 40/40 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
 
+## 2026-12-25 17:53 北京时间 · 下次新窗口续接待办（`feat/brand-diagnosis-entry`）
+
+- [ ] 优化 Netlify 静态预览在国内弱网下的演示引擎连接体验：放宽 `web/portable-start.ts` 18s/12s 下载超时至 60s + 自动重试，并评估静态只读视角切换兜底（严守权限隔离，不伪造敏感数据）。
+- [ ] 推进零本地安装的云端真后端一键部署方案（Sealos / Zeabur / `render.yaml` 复用根目录 `Dockerfile`，或按用户后续授权部署至云端生成免运维 HTTPS 地址）。
+- [ ] 待用户明确确认后：联调真实飞书群 Webhook、四平台官方 API、微信/支付宝商户号，并决定是否将 `feat/brand-diagnosis-entry` 合入 `main`。
+
+
 
 
 

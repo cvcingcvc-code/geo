@@ -1,5 +1,20 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-25 17:53 北京时间 · 分支封存与下次新窗口续接清单（`feat/brand-diagnosis-entry` 分支）
+
+当前开发与交付成果已全部安全提交并推送至 `feat/brand-diagnosis-entry`（**未合并 `main`**，`main` 保持在 `232bd1e`），PR #1 线上预览地址：`https://deploy-preview-1--amazing-fox-a03706.netlify.app/demo/#page=diagnosis`。
+
+- **已完成并验证的交付基线**：
+  - 品牌诊断入口、macOS 纯白毛玻璃 UI、4 行业真实案例外链、6 大国内扩展 AI 生态、7 项官网 GEO 自检、事实驱动 3 渠道实证稿包与 5 维防广告词质检、5 步实战闭环体检看板、多轮归因时间轴、飞书汇总报告推送链路（默认关）、会员与对公核销、多公司隔离流水线、右上角角色下拉菜单左对齐与切换提示。
+  - 落地手册全套入库：`docs/LAUNCH_PLAYBOOK.md`、`docs/RISK_AND_CONTINGENCY_PLAYBOOK.md` 与 8 页 A4 印刷级中文 PDF `docs/基连互动GEO_落地部署与实战运营手册.pdf`。
+  - 全量验证基线：`npm run format:check`、`npm run build`（0 告警）、**154 / 154 单测**、**40 / 40 桌面与 360px 端到端测试**、`npm run build:netlify`（50 项资源与 6 张新表零残留巡检）全绿。
+- **已定位的线上待优化点（供新窗口直接接手）**：
+  - 用户在国内直连 Netlify 静态预览时，浏览器下载 2.2 MB WASM 演示引擎（`runtime-geo.js` 1.2 MB + `engine.wasm` 673 KB + `demo-cache.bin` 331 KB）容易触发 `web/portable-start.ts` 的 18s / 12s 超时，导致提示「演示交互引擎连接失败」而暂时无法切换角色；且用户本机 Windows 尚未安装 Node 24 / Git，倾向于**零本地安装的云端部署路线**。
+- **下次新窗口建议优先动作（二选一或并行）**：
+  1. **抗弱网优化 Netlify 静态预览**：将 `web/portable-start.ts` 下载超时放宽至 60s 并增加自动重试，同时补充静态只读视角切换兜底（严守 `AGENTS.md` 权限边界，不泄露未授权数据）。
+  2. **零本地安装云端真后端一键部署**：复用根目录 `Dockerfile`（内置 Node 24 + `fonts-noto-cjk`，端口 `3000`，演示模式配 `ENABLE_DEMO=true`），补齐 Sealos / Zeabur / `render.yaml` 一键部署蓝图，或在用户连接云平台授权后直接部署上线公开 HTTPS 网址。
+  3. **待用户明确授权后推进**：真实飞书群 Webhook 实发联调、四平台官方 API 逐项联调、微信/支付宝商户号接入，以及确认合入 `main`。
+
 ## 2026-12-25 14:05 北京时间 · 事实驱动 3 渠道实证稿包、防广告词 GEO 质检与 5 步实战闭环体检（`feat/brand-diagnosis-entry` 分支）
 
 在 `feat/brand-diagnosis-entry` 分支（仍**未合并 `main`**，`main` 保持在 `232bd1e`）补齐面向真实客户落地的最后一公里业务闭环：
