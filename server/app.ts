@@ -1,10 +1,19 @@
 import { policies } from './services/rules'
 import { workerReady } from './health'
 import { portfolio, exportPortfolio } from './services/portfolio'
+import { dispatchPortfolioFeishu, previewPortfolioFeishu } from './services/feishu'
 import { expenses } from './services/expenses'
 import { competition } from './services/competition'
 import { cockpit } from './services/cockpit'
-import { diagnosisTrace, listLeads } from './services/diagnosis-hub'
+import {
+  competitorBenchmarks,
+  diagnosisIterations,
+  diagnosisTrace,
+  listLeads,
+  listSamplingDrafts,
+  listWebsiteAudits,
+} from './services/diagnosis-hub'
+import { getMembershipState } from './services/membership'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
 import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
@@ -211,6 +220,13 @@ export async function buildApp(live: Store, demo?: Store) {
   app.post(base + '/portfolio/:id', async (req) =>
     exportPortfolio(context(req), (req.params as { id: string }).id, req.body),
   )
+  app.get(base + '/portfolio/:id/feishu', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => previewPortfolioFeishu(ctx, (req.params as { id: string }).id), true)
+  })
+  app.post(base + '/portfolio/:id/feishu', async (req) =>
+    dispatchPortfolioFeishu(context(req), (req.params as { id: string }).id),
+  )
   app.get(base + '/competition/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => competition(ctx, (req.params as { id: string }).id), true)
@@ -219,13 +235,34 @@ export async function buildApp(live: Store, demo?: Store) {
     const ctx = context(req)
     return ctx.db.transaction(() => cockpit(ctx, (req.params as { id: string }).id), true)
   })
+  app.get(base + '/diagnosis-iterations', async (req) => {
+    const ctx = context(req)
+    const entry = (req.query as { entry?: string })?.entry
+    return ctx.db.transaction(() => diagnosisIterations(ctx, entry), true)
+  })
   app.get(base + '/diagnosis-trace/:id', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => diagnosisTrace(ctx, (req.params as { id: string }).id), true)
   })
+  app.get(base + '/competitor-benchmarks/:id', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => competitorBenchmarks(ctx, (req.params as { id: string }).id), true)
+  })
   app.get(base + '/leads', async (req) => {
     const ctx = context(req)
     return ctx.db.transaction(() => listLeads(ctx), true)
+  })
+  app.get(base + '/website-audits', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => listWebsiteAudits(ctx), true)
+  })
+  app.get(base + '/sampling-drafts', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => listSamplingDrafts(ctx), true)
+  })
+  app.get(base + '/membership', async (req) => {
+    const ctx = context(req)
+    return ctx.db.transaction(() => getMembershipState(ctx), true)
   })
   app.get(base + '/daily/:id', async (req, res) => {
     const bytes = readPackage(context(req), (req.params as { id: string }).id)

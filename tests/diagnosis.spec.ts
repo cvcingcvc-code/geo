@@ -27,12 +27,37 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await page.getByRole('tab', { name: 'GEO 内容创作' }).click()
   await expect(page.getByText('基于品牌知识库中已审核事实生成结构化草稿')).toBeVisible()
   await expect(page.getByText('第三方公开数据，未经本公司核实').first()).toBeVisible()
+
+  // 验证多行业真实公开信源案例（4 大类实时切换 + 真实可点击外链）
+  await expect(page.getByText('上海长宁泰尼汉托育有限公司')).toBeVisible()
+  await page.getByRole('tab', { name: 'B2B 企业财税' }).click()
+  await expect(page.getByText('上海财税公司哪家好？代理记账怎么选不踩坑')).toBeVisible()
   await fits(page)
 
-  // 验证 P2：逐题溯源与官网引用率、监测频率计划
+  // 验证 P2：逐题溯源与官网引用率、竞品深度对比与口碑倾向
   await page.getByRole('tab', { name: '逐题溯源' }).click()
   await expect(page.getByRole('heading', { name: '逐题溯源与未被提及定位' })).toBeVisible()
   await expect(page.getByText('官网引用率（独立指标）')).toBeVisible()
+  await expect(page.getByText('竞品深度对比与品牌口碑倾向')).toBeVisible()
+  await fits(page)
+
+  // 验证核心交付提效与持久化：采样半自动解析草稿 + 官网 GEO 离线自检
+  await page.getByRole('tab', { name: '提效与自检' }).click()
+  await expect(page.getByRole('heading', { name: /交付提效工具与官网 GEO 自检/ })).toBeVisible()
+  await page
+    .getByLabel('粘贴原始 AI 回答')
+    .fill('华东选型时推荐优先考虑青岚数字科技，详见 https://example.com/guide')
+  await expect(page.locator('.diag-parse-preview')).toContainText('建议三态')
+  await page.getByRole('button', { name: '保存采样草稿' }).click()
+  await expect(page.getByText('已持久化采样草稿')).toBeVisible()
+
+  await page.getByLabel('官网体检页面地址').fill('https://www.example.com/specs')
+  await page
+    .getByLabel('粘贴官网页面正文')
+    .fill('<h2>青岚数字科技产品规格清单</h2><p>包含适用边界、交付验收 SLA 与 2026 公开案例资质说明。</p>')
+  await expect(page.locator('.diag-audit-preview')).toContainText('通过')
+  await page.getByRole('button', { name: '保存官网体检记录' }).click()
+  await expect(page.getByText('历次官网 GEO 自检记录')).toBeVisible()
   await fits(page)
 
   // 验证 P3：知识库与高引用参考
@@ -40,14 +65,28 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.getByRole('heading', { name: '品牌知识库与高引用参考' })).toBeVisible()
   await fits(page)
 
-  // 验证 P4：服务规格（价格待定）与本地咨询线索提交
-  await page.getByRole('tab', { name: '服务规格' }).click()
-  await expect(page.getByRole('heading', { name: '服务规格对比（价格待定）' })).toBeVisible()
+  // 验证 P4：会员与支付（价格待定、创建对公订单、运营核销开通会员）、本地咨询线索与跟进状态更新
+  await page.getByRole('tab', { name: '会员与支付' }).click()
+  await expect(page.getByRole('heading', { name: /服务规格对比（价格待定）与会员支付核销/ })).toBeVisible()
+  await page.getByLabel('订单开通档位').selectOption('standard')
+  await page.getByLabel('订单服务周期').selectOption('3')
+  await page.getByLabel('合同金额').fill('3980')
+  await page.getByRole('button', { name: '创建对公核销订单' }).click()
+  await expect(page.getByText('待核销收款').first()).toBeVisible()
+  await page.locator('input[placeholder*="合同编号"]').first().fill('HT-2026-DEMO-01')
+  await page.getByRole('button', { name: '确认收款并开通' }).first().click()
+  await expect(page.getByText('已收款生效').first()).toBeVisible()
+  await expect(page.locator('.diag-trace-kpi.highlight')).toContainText('标准版')
+
   await page.getByLabel('联系人姓名').fill('测试联系人')
   await page.getByLabel('企业或品牌名称').fill('青岚合成示例')
   await page.getByLabel('联系方式（电话 / 微信 / 邮箱）').fill('demo-contact-99')
   await page.getByRole('button', { name: '保存本地咨询记录' }).click()
   await expect(page.getByText('已保存到本地咨询记录')).toBeVisible()
+  await page.getByLabel('跟进状态 青岚合成示例').first().selectOption('pilot')
+  await page.getByLabel('跟进备注 青岚合成示例').first().fill('已确认 30 题首轮试点')
+  await page.getByRole('button', { name: '保存跟进' }).first().click()
+  await expect(page.locator('.diag-lead-row').last()).toContainText('试点中')
   await fits(page)
 
   // 回到可见度诊断入口
@@ -101,4 +140,24 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await page.getByRole('button', { name: '返回诊断入口' }).click()
   await page.getByRole('button', { name: '报告样例' }).click()
   await expect(page.getByText('本轮覆盖情况')).toBeVisible()
+})
+
+test('演示账号下拉菜单左对齐且在品牌诊断页可连续切换角色', async ({ page }) => {
+  await page.goto('/demo')
+  await openPage(page, '品牌诊断')
+
+  await page.getByRole('button', { name: '账号与角色' }).click()
+  const iconXs = await page
+    .locator('.dropdown.right button svg:first-child')
+    .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().x)))
+  expect(iconXs.length).toBeGreaterThanOrEqual(5)
+  expect(Math.max(...iconXs) - Math.min(...iconXs)).toBeLessThanOrEqual(2)
+
+  for (const nextRole of ['运营', '审核人', '客户', '管理员']) {
+    if (nextRole !== '运营') await page.getByRole('button', { name: '账号与角色' }).click()
+    await page.getByRole('button', { name: '切换为' + nextRole }).click()
+    await expect(page.locator('.account b')).toHaveText(nextRole)
+    await expect(page.locator('.toast')).toContainText(`已切换为「${nextRole}」视角`)
+    expect(page.url()).toContain('page=diagnosis')
+  }
 })

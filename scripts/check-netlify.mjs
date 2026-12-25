@@ -75,7 +75,7 @@ function validate(files) {
   for (const name of names) {
     assert(
       required.includes(name) ||
-        /^assets\/(?:index-[\w-]+\.(?:css|js)|(?:library|Diagnosis)-[\w-]+\.css|(?:portable-start|lazy|page-writing|page-library)-[\w-]+\.js)$/.test(
+        /^assets\/(?:index-[\w-]+\.(?:css|js)|(?:library|Diagnosis|Showcase|SamplingProgress)-[\w-]+\.css|(?:portable-start|lazy|page-writing|page-library)-[\w-]+\.js)$/.test(
           name,
         ),
       '禁止发布 ' + name,
@@ -169,6 +169,12 @@ async function checkDatabase(files) {
       'receipts',
       'settlements',
       'releases',
+      'diagnosis_schedules',
+      'consultation_leads',
+      'website_audits',
+      'sampling_drafts',
+      'project_memberships',
+      'billing_orders',
     ])
       assert.equal(count(table), 0, table)
     assert.equal(count('rounds'), 2)

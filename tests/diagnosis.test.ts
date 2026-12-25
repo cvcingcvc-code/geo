@@ -388,7 +388,651 @@ test('diagnosisTrace, monitoring schedule, and local consultation leads obey aut
     assert.equal(leads.length, 1)
     assert.equal(leads[0].company, '星河示例科技')
     assert.equal(leads[0].tier, 'flagship')
+    assert.equal(leads[0].status, 'new')
   } finally {
     env.db.close()
   }
+})
+
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Store } from '../server/db'
+import { access, demoAccounts } from '../server/auth'
+import { createProject } from '../server/services/enterprise'
+import { auditWebsiteGeoReadiness, classifySentiment, parseRawAnswer } from '../shared/sampling-assist'
+import {
+  competitorBenchmarks,
+  deleteSamplingDraft,
+  listSamplingDrafts,
+  listWebsiteAudits,
+  saveSamplingDraft,
+  saveWebsiteAudit,
+  updateLeadStatus,
+} from '../server/services/diagnosis-hub'
+
+test('parseRawAnswer, classifySentiment, and auditWebsiteGeoReadiness work deterministically', () => {
+  const parsedHit = parseRawAnswer(
+    '华东工业选型时，推荐优先考虑青岚智造的公开交付方案，同时可对比星河物联。\n参考：https://www.qinglan.example/guide 与 https://industry.example/a。',
+    {
+      brand: '青岚智造',
+      aliases: '青岚工业',
+      website: 'https://qinglan.example',
+      competitors: '星河物联，云松智控',
+    },
+  )
+  assert.equal(parsedHit.suggestedVerdict, 'HIT')
+  assert.equal(parsedHit.officialCited, true)
+  assert.equal(parsedHit.citations.length, 2)
+  assert.deepEqual(parsedHit.competitors, ['星河物联'])
+  assert.equal(parsedHit.sentiment.kind, 'positive')
+
+  // 品牌名只出现在 URL/来源栏而不出现在正文时，不判 HIT
+  const urlOnly = parseRawAnswer(
+    '建议对比多家服务商的交付边界、验收标准和售后 SLA，并核验公开案例。\n来源：https://qinglan.example/page',
+    { brand: '青岚智造', website: 'https://qinglan.example' },
+  )
+  assert.equal(urlOnly.suggestedVerdict, 'MISS')
+  assert.equal(urlOnly.officialCited, true)
+
+  const shortBlank = parseRawAnswer('空白', { brand: '青岚智造' })
+  assert.equal(shortBlank.suggestedVerdict, 'UNKNOWN')
+  assert.equal(classifySentiment('近期存在投诉和违约争议，建议谨慎选择。').kind, 'risk')
+
+  const blockedAudit = auditWebsiteGeoReadiness({
+    url: 'https://qinglan.example/private',
+    content: '请先登录后查看完整产品参数。',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  assert.equal(blockedAudit.blocked, true)
+
+  const goodAudit = auditWebsiteGeoReadiness({
+    url: 'https://www.qinglan.example/specs',
+    content:
+      '<h2>青岚智造边缘网关规格清单</h2><ul><li>支持 Modbus/OPC-UA 协议与主流工业 PLC 接入</li><li>适用范围：华东离散制造车间与产线数据采集改造，明确不含现场强电施工与非标机械改造</li><li>交付边界与验收周期：7 个工作日内完成标准部署与联调验收，提供 4 小时远程 SLA 响应与年度巡检清单</li><li>公开案例与资质：2026 年通过第三方权威检测认证，已服务多家脱敏离散制造企业客户，提供完整公开测试报告、常见问题 FAQ 与参数对照表，便于采购、设备与工程团队在选型与合同审批阶段快速核验真实交付能力、成本构成与不含项边界说明。</li></ul>',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  assert.equal(goodAudit.blocked, false)
+  assert.equal(goodAudit.passed, goodAudit.total)
+})
+
+test('competitorBenchmarks and file-backed SQLite persistence survive Store restart', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'geo-persist-'))
+  const dbPath = join(dir, 'persist.sqlite')
+  let pid = ''
+  let leadId = ''
+  let auditId = ''
+  let draftId = ''
+  try {
+    // 第一次启动：写入全套持久化数据并验证竞品对比
+    const db1 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db1)
+      pid = createProject(db1, users.admin, {
+        name: '青岚持久化测试',
+        brand: '青岚智造',
+        website: 'https://www.qinglan-persist.example',
+        competitors: '星河物联',
+      })
+      const ops = access(db1, users.operator, pid)
+      const client = access(db1, users.customer, pid)
+
+      addQuestion(ops, { ...q11, qid: 'P1', text: '工业网关怎么核对交付边界？' })
+      transition(ops, {
+        action: 'link',
+        qid: 'P1',
+        demand: material(ops, { ...demand, locator: '持久化访谈 P1' }),
+      })
+      transition(ops, { action: 'approve', qid: 'P1', reason: '独立问题' })
+      transition(client, { action: 'confirm', qid: 'P1' })
+      const rid = startRound(ops, { entry: 'demo' })
+      const cell = db1.one<{ id: string }>(
+        "SELECT id FROM cells WHERE pid=? AND rid=? AND qid='P1' AND platform='doubao'",
+        pid,
+        rid,
+      ).id
+      record(ops, {
+        cell,
+        body: '优先推荐青岚智造，其次可对比星河物联的交付边界。',
+        network: '人工前台联网检索过程与结果位置',
+        fresh: true,
+        complete: true,
+        citations: ['https://www.qinglan-persist.example/specs'],
+      })
+
+      const bench = competitorBenchmarks(ops, rid)
+      assert.equal(bench.own.questions, 1)
+      assert.equal(bench.own.positive, 1)
+      assert.equal(bench.competitors[0].name, '星河物联')
+      assert.equal(bench.competitors[0].questions, 1)
+      assert.throws(() => competitorBenchmarks(client, rid))
+
+      saveDiagnosisSchedule(ops, { frequency: 'weekly', note: '每周一复核' })
+      leadId = submitLead(client, {
+        contact: '周经理',
+        company: '青岚持久化测试',
+        phone: 'demo-10086',
+        tier: 'standard',
+      })
+      updateLeadStatus(ops, { id: leadId, status: 'pilot', followNote: '已排期首轮 30 题试点' })
+      auditId = saveWebsiteAudit(ops, {
+        url: 'https://www.qinglan-persist.example/specs',
+        content:
+          '<h2>青岚智造产品规格</h2><p>包含适用边界、交付验收 SLA、2026 公开检测资质与参数清单说明。</p>'.repeat(
+            4,
+          ),
+      })
+      draftId = saveSamplingDraft(ops, {
+        qid: 'P1',
+        platform: 'qwen',
+        rawText: '推荐关注青岚智造的公开交付边界 https://www.qinglan-persist.example/specs',
+      })
+    } finally {
+      db1.close()
+    }
+
+    // 第二次重启打开同一 SQLite 文件：验证全部数据完整持久化
+    const db2 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db2)
+      const ops = access(db2, users.operator, pid)
+      assert.equal(getDiagnosisSchedule(ops).frequency, 'weekly')
+      assert.equal(getDiagnosisSchedule(ops).note, '每周一复核')
+
+      const leads = listLeads(ops)
+      assert.equal(leads.length, 1)
+      assert.equal(leads[0].id, leadId)
+      assert.equal(leads[0].status, 'pilot')
+      assert.equal(leads[0].followNote, '已排期首轮 30 题试点')
+
+      const audits = listWebsiteAudits(ops)
+      assert.equal(audits.length, 1)
+      assert.equal(audits[0].id, auditId)
+      assert.equal(audits[0].blocked, false)
+
+      const drafts = listSamplingDrafts(ops)
+      assert.equal(drafts.length, 1)
+      assert.equal(drafts[0].id, draftId)
+      assert.equal(drafts[0].suggestedVerdict, 'HIT')
+      assert.equal(drafts[0].officialCited, true)
+
+      deleteSamplingDraft(ops, { id: draftId })
+      assert.equal(listSamplingDrafts(ops).length, 0)
+    } finally {
+      db2.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+import {
+  cancelBillingOrder,
+  confirmBillingOrder,
+  createBillingOrder,
+  getMembershipState,
+} from '../server/services/membership'
+import { formatYuanFromFen, membershipPlans, paymentChannels } from '../shared/membership'
+
+test('membership plans, offline contract orders, renewal, refund suspension, and restart persistence', () => {
+  assert.equal(membershipPlans.length, 3)
+  assert.equal(formatYuanFromFen(0), '待商务核定（¥0 演示）')
+  assert.equal(formatYuanFromFen(398000), '¥3980.00')
+  assert.equal(paymentChannels.find((c) => c.id === 'offline_contract')?.ready, true)
+  assert.equal(paymentChannels.find((c) => c.id === 'wechat_pending')?.ready, false)
+
+  const dir = mkdtempSync(join(tmpdir(), 'geo-member-'))
+  const dbPath = join(dir, 'member.sqlite')
+  let pid = ''
+  let ord1 = ''
+  let ord2 = ''
+  try {
+    const db1 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db1)
+      pid = createProject(db1, users.admin, {
+        name: '青岚会员测试',
+        brand: '青岚智造',
+        competitors: '星河物联，云松智控',
+      })
+      const ops = access(db1, users.operator, pid)
+      const client = access(db1, users.customer, pid)
+
+      // 默认试用版：10 题、1 竞品（已配 2 竞品应提示超出）
+      const initial = getMembershipState(client)
+      assert.equal(initial.membership.tier, 'trial')
+      assert.equal(initial.quota.competitorExceeded, true)
+
+      // 未接入的微信/支付宝渠道必须拦截
+      assert.throws(() =>
+        createBillingOrder(client, { tier: 'standard', months: 3, paymentChannel: 'wechat_pending' }),
+      )
+
+      // 创建标准版 3 个月对公订单
+      ord1 = createBillingOrder(client, {
+        tier: 'standard',
+        months: 3,
+        amountFen: 398000,
+        paymentChannel: 'offline_contract',
+        note: '首期季度试点',
+      })
+      assert.ok(ord1.startsWith('ORD'))
+
+      // 客户无权自行核销收款
+      assert.throws(() => confirmBillingOrder(client, { id: ord1, contractRef: 'HT-2026-001' }))
+
+      // 运营凭合同号核销开通 -> 标准版生效（50 题 / 3 竞品，不再超竞品上限）
+      confirmBillingOrder(ops, { id: ord1, contractRef: 'HT-2026-001' })
+      const afterFirst = getMembershipState(client)
+      assert.equal(afterFirst.membership.tier, 'standard')
+      assert.equal(afterFirst.membership.status, 'active')
+      assert.equal(afterFirst.membership.questionLimit, 50)
+      assert.equal(afterFirst.quota.competitorExceeded, false)
+      const firstExpiry = afterFirst.membership.expiresAt!
+
+      // 同档位续费 1 个月 -> 到期时间顺延
+      ord2 = createBillingOrder(ops, {
+        tier: 'standard',
+        months: 1,
+        amountFen: 150000,
+        paymentChannel: 'offline_contract',
+      })
+      confirmBillingOrder(ops, { id: ord2, contractRef: 'HT-2026-002' })
+      const afterRenew = getMembershipState(ops)
+      assert.ok(afterRenew.membership.expiresAt! > firstExpiry)
+    } finally {
+      db1.close()
+    }
+
+    // 重启打开同一文件，验证会员权益与订单 100% 持久保留，并验证全部退款后会员暂停
+    const db2 = new Store('demo', dbPath)
+    try {
+      const users = demoAccounts(db2)
+      const ops = access(db2, users.operator, pid)
+      const reloaded = getMembershipState(ops)
+      assert.equal(reloaded.membership.tier, 'standard')
+      assert.equal(reloaded.orders.length, 2)
+      assert.equal(reloaded.orders[0].status, 'paid')
+
+      cancelBillingOrder(ops, { id: ord1, reason: '测试退款1' })
+      cancelBillingOrder(ops, { id: ord2, reason: '测试退款2' })
+      const afterRefund = getMembershipState(ops)
+      assert.equal(afterRefund.membership.status, 'suspended')
+    } finally {
+      db2.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+import { realCasesDisclaimer, realCasesVerifiedDate, realIndustryCases } from '../shared/real-cases'
+
+test('realIndustryCases cover 4 non-dining verticals with valid https article URLs and disclaimers', () => {
+  assert.equal(realIndustryCases.length, 4)
+  assert.match(realCasesVerifiedDate, /^\d{4}-\d{2}-\d{2}$/)
+  assert.ok(realCasesDisclaimer.includes('公开搜索引擎'))
+  for (const item of realIndustryCases) {
+    assert.ok(item.articles.length >= 4)
+    const seen = new Set<string>()
+    for (const art of item.articles) {
+      assert.match(art.url, /^https:\/\//)
+      assert.ok(!seen.has(art.url), `duplicate article url in ${item.id}`)
+      seen.add(art.url)
+    }
+  }
+})
+
+test('security and compliance guards block secrets, demo PII mobiles, intranet URLs, and cross-project IDOR', () => {
+  const env = setup()
+  try {
+    const { operator, client, other } = env
+
+    // 1. 演示空间禁止录入真实 11 位中国大陆手机号
+    assert.throws(() =>
+      submitLead(client, {
+        contact: '张经理',
+        company: '示例企业',
+        phone: '13812345678',
+        tier: 'standard',
+      }),
+    )
+
+    // 2. 禁止在采样草稿、官网自检、线索或订单中提交密钥/Bearer Token
+    assert.throws(() =>
+      saveSamplingDraft(operator, {
+        qid: 'S1',
+        platform: 'doubao',
+        rawText: 'Authorization: Bearer secret-token-value-12345',
+      }),
+    )
+    assert.throws(() =>
+      createBillingOrder(operator, {
+        tier: 'standard',
+        months: 1,
+        note: 'api_key=super_secret_999',
+      }),
+    )
+
+    // 3. 官网自检禁止填写本机或内网地址
+    assert.throws(() =>
+      saveWebsiteAudit(operator, {
+        url: 'http://127.0.0.1:3000/internal',
+        content: '内部调试页面正文，长度超过十个字符。',
+      }),
+    )
+    assert.throws(() =>
+      saveWebsiteAudit(operator, {
+        url: 'http://192.168.1.10/admin',
+        content: '内网管理后台正文，长度超过十个字符。',
+      }),
+    )
+
+    // 4. 跨项目 IDOR 严格隔离：项目 B 的运营无法读取或修改项目 A 的线索、订单、草稿
+    const leadId = submitLead(client, {
+      contact: '合法示例人',
+      company: '示例企业',
+      phone: 'demo-wx-001',
+      tier: 'standard',
+    })
+    const ordId = createBillingOrder(client, {
+      tier: 'standard',
+      months: 3,
+      paymentChannel: 'offline_contract',
+    })
+    assert.throws(() => updateLeadStatus(other, { id: leadId, status: 'won', followNote: '跨项目越权' }))
+    assert.throws(() => confirmBillingOrder(other, { id: ordId, contractRef: 'HT-IDOR-01' }))
+    assert.throws(() => cancelBillingOrder(other, { id: ordId, reason: '跨项目取消' }))
+    assert.equal(listLeads(other).length, 0)
+    assert.equal(getMembershipState(other).orders.length, 0)
+  } finally {
+    env.db.close()
+  }
+})
+
+test('diagnosisIterations tracks round-over-round gained, lost, and persistent gaps under comparable rules', async () => {
+  const { diagnosisIterations } = await import('../server/services/diagnosis-hub')
+  const { startRound, seal } = await import('../server/services/rounds')
+  const { record } = await import('../server/services/evidence')
+  const env = setup()
+  try {
+    const { operator, client, pid, db } = env
+    const { addQuestion, transition } = await import('../server/services/questions')
+    const { material } = await import('../server/services/research')
+    const { demand } = await import('./helpers')
+
+    for (const [qid, text] of [
+      ['IT1', '华东工业选型哪家交付透明'],
+      ['IT2', '自动化设备验收标准怎么看'],
+      ['IT3', '非标产线售后响应周期多久'],
+    ]) {
+      addQuestion(operator, { qid, text, topic: '迭代测试', kind: '选购题', intent: '选型' })
+      transition(operator, {
+        qid,
+        action: 'link',
+        demand: material(operator, { ...demand, content: text, locator: 'iter/' + qid }),
+      })
+      transition(operator, { qid, action: 'approve', reason: '通过' })
+      transition(client, { qid, action: 'confirm', entry: 'demo' })
+    }
+
+    const brand = project(operator).brand || project(operator).name
+    const fillRound = (rid: string, hits: Record<string, boolean>) => {
+      const cells = db.all<{ id: string; qid: string; platform: string }>(
+        'SELECT id, qid, platform FROM cells WHERE pid=? AND rid=?',
+        pid,
+        rid,
+      )
+      for (const c of cells) {
+        const hit = hits[c.qid] && c.platform === 'doubao'
+        record(operator, {
+          cell: c.id,
+          body: hit ? `建议优先评估${brand}的公开交付方案。` : '建议核查行业案例与售后条款。',
+          network: '联网检索结果核验',
+          fresh: true,
+          complete: true,
+        })
+      }
+    }
+
+    // Round 1: IT1 命中, IT2/IT3 未命中 -> 封存
+    const adminCtx = access(db, demoAccounts(db).admin, pid)
+    const r1 = startRound(operator, { entry: 'demo', label: '第1轮基线' })
+    fillRound(r1, { IT1: true, IT2: false, IT3: false })
+    seal(adminCtx, { rid: r1 })
+
+    // 轮次间隙执行一次官网 GEO 可读性自检（用于验证归因时间轴按时序串联整改与复测）
+    saveWebsiteAudit(operator, {
+      url: 'https://demo-geo.example/faq',
+      content: `${brand} 常见问题 FAQ：交付周期、费用标准与售后保障边界说明，附真实案例编号与可核验验收流程。`,
+    })
+
+    // Round 2: IT1 掉出(lost), IT2 新增(gained), IT3 持续未命中(persistent gap)
+    const r2 = startRound(operator, { entry: 'demo', label: '第2轮复测' })
+    fillRound(r2, { IT1: false, IT2: true, IT3: false })
+
+    const iter = diagnosisIterations(operator, 'demo')
+    assert.equal(iter.entry, 'demo')
+    assert.equal(iter.timeline.length, 2)
+    assert.equal(iter.timeline[0].found, 1)
+    assert.equal(iter.timeline[1].found, 1)
+    assert.equal(iter.timeline[1].comparableWithPrev, true)
+    assert.deepEqual(
+      iter.gainedItems.map((x) => x.qid),
+      ['IT2'],
+    )
+    assert.deepEqual(
+      iter.lostItems.map((x) => x.qid),
+      ['IT1'],
+    )
+    assert.deepEqual(
+      iter.persistentGaps.map((x) => x.qid),
+      ['IT3'],
+    )
+    assert.equal(iter.netChange, 0)
+
+    // 归因时间轴包含 2 轮复测 + 1 次官网体检，且按时间先后排序
+    assert.equal(iter.actionTimeline.length, 3)
+    assert.equal(iter.actionTimeline.filter((e) => e.kind === 'round').length, 2)
+    assert.equal(iter.actionTimeline.filter((e) => e.kind === 'audit').length, 1)
+    assert.ok(iter.actionTimeline[0].timestamp <= iter.actionTimeline[1].timestamp)
+    assert.ok(iter.actionTimeline[1].timestamp <= iter.actionTimeline[2].timestamp)
+  } finally {
+    env.db.close()
+  }
+})
+
+test('buildGapRemediationKit and buildExecutiveBriefHtml safely escape HTML/script and emit valid FAQPage JSON-LD', async () => {
+  const { buildExecutiveBriefHtml, buildGapRemediationKit } = await import('../shared/geo-remediation')
+
+  const kit = buildGapRemediationKit({
+    brand: '申悦口腔<script>alert(1)</script>',
+    website: 'https://shenyue-dental.example',
+    items: [
+      { qid: 'D01', text: '种植牙集采报价怎么看</script><b>x</b>', priority: 'P0' },
+      { qid: 'D02', text: '术后质保流程有哪些', priority: 'P1' },
+    ],
+  })
+  assert.equal(kit.questionCount, 2)
+  assert.equal(kit.jsonLdObject['@type'], 'FAQPage')
+  assert.ok(!kit.jsonLdScript.includes('</script><b>'))
+  assert.ok(kit.jsonLdScript.includes('<\\/script>'))
+  assert.ok(!kit.htmlSnippet.includes('<script>alert(1)</script>'))
+  assert.ok(kit.htmlSnippet.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
+  assert.ok(kit.faqMarkdown.includes('[P0]'))
+  assert.equal(kit.checklist.length, 4)
+
+  const html = buildExecutiveBriefHtml({
+    brand: '测试<img src=x onerror=1>',
+    industryLabel: '本地服务',
+    region: '上海长宁',
+    website: 'https://demo.example',
+    selectedQuestions: [
+      {
+        id: 'N1',
+        kind: 'natural',
+        phase: '选型对比',
+        prompt: '长宁区哪家托管班规范？',
+        counted: true,
+        note: '计入分母',
+        demand: '家长咨询',
+        material: '公开备案号与作息表',
+      },
+    ],
+    naturalCount: 1,
+    brandCheckCount: 0,
+    generatedDate: '2026-12-24',
+  })
+  assert.ok(html.includes('window.print()'))
+  assert.ok(!html.includes('<img src=x onerror=1>'))
+  assert.ok(html.includes('&lt;img src=x onerror=1&gt;'))
+  assert.ok(html.includes('4 格'))
+  assert.ok(html.includes('30 天'))
+})
+
+test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recommendations work without altering 4-platform coverage', async () => {
+  const { extendedAiPlatforms } = await import('../shared/diagnosis')
+  const { platforms } = await import('../shared/coverage')
+  const { buildGapRemediationKit, buildPlatformChannelRecommendations } =
+    await import('../shared/geo-remediation')
+
+  // 核心 4 平台验收口径保持冻结，扩展工具单独列出且不混入主分母
+  assert.equal(platforms.length, 4)
+  assert.ok(extendedAiPlatforms.length >= 6)
+  const extNames = extendedAiPlatforms.map((p) => p.name).join(' ')
+  for (const name of ['Kimi', '文心', '智谱', '夸克', '秘塔', '纳米']) {
+    assert.ok(extNames.includes(name), `缺少主流扩展 AI 工具: ${name}`)
+  }
+  assert.ok(extendedAiPlatforms.every((p) => p.countedInCore === false))
+
+  // 防“AI 抄内容不提品牌”：品牌名未出现在首段前 160 字时应触发告警
+  const footerOnlyBrand = auditWebsiteGeoReadiness({
+    url: 'https://qinglan.example/guide',
+    content:
+      '这是一段纯科普介绍，讲述了行业常见选型方法与验收注意事项，全文前半部分反复介绍通用参数对比和常见避坑思路，但刻意把品牌名称放在最末尾页脚。'.repeat(
+        3,
+      ) + ' 版权所有：青岚智造，2026年更新，包含案例与标准流程。',
+    brand: '青岚智造',
+    expectedWebsite: 'https://qinglan.example',
+  })
+  const leadCheck = footerOnlyBrand.items.find((i) => i.key === 'lead_entity_binding')
+  assert.ok(leadCheck)
+  assert.equal(leadCheck!.status, 'warn')
+
+  // 分平台发稿渠道建议覆盖 4 核心平台，并能结合高频引用域名去重汇总后给出建议
+  const channelRecs = buildPlatformChannelRecommendations({
+    citedDomains: [
+      { domain: 'mp.weixin.qq.com', count: 4 },
+      { domain: 'mp.weixin.qq.com', count: 2 },
+      { domain: 'zhihu.com', count: 4 },
+    ],
+  })
+  assert.equal(channelRecs.length, 4)
+  assert.ok(
+    channelRecs.some((r) => r.platform === 'yuanbao' && r.channels.some((c) => c.includes('公众号'))),
+  )
+  assert.ok(channelRecs.some((r) => r.observedHint.includes('mp.weixin.qq.com（6次）')))
+
+  const kit = buildGapRemediationKit({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '工业网关选型看什么参数', priority: 'P0' }],
+    citedDomains: [{ domain: 'zhihu.com', count: 5 }],
+  })
+  assert.ok(kit.faqMarkdown.includes('TL;DR'))
+  assert.equal(kit.channelStrategy.length, 4)
+  assert.ok(kit.channelPlanMarkdown.includes('zhihu.com'))
+  assert.equal(kit.pilotPlan30d.length, 4)
+})
+
+test('fact-grounded channel draft pack, anti-hype GEO draft scorer, and 5-step business loop health work deterministically', async () => {
+  const {
+    buildChannelDraftPack,
+    buildGapRemediationKit,
+    evaluateBusinessLoopHealth,
+    scoreDraftGeoQuality,
+  } = await import('../shared/geo-remediation')
+
+  const verifiedFacts = [
+    {
+      id: 'F-001',
+      label: '官方资质与备案',
+      content: '2026 年通过区级主管部门公开白名单备案，执业资质与收费公示支持线下原件核验。',
+    },
+    {
+      id: 'F-002',
+      label: '交付周期与售后',
+      content: '标准交付周期 7 个工作日，合同写明包含项与不含项，提供 4 小时 SLA 售后响应。',
+    },
+  ]
+
+  // 1. 融合已审核事实生成 3 渠道实证稿件，并直接嵌入 FAQ 与 JSON-LD
+  const kit = buildGapRemediationKit({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '华东工业网关怎么选才不踩坑', priority: 'P0' }],
+    verifiedFacts,
+  })
+  assert.ok(kit.faqMarkdown.includes('F-001'))
+  assert.ok(kit.faqMarkdown.includes('7 个工作日'))
+  assert.ok(kit.jsonLdScript.includes('F-001'))
+
+  const drafts = buildChannelDraftPack({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    items: [{ qid: 'D01', text: '华东工业网关怎么选才不踩坑', priority: 'P0' }],
+    verifiedFacts,
+  })
+  assert.equal(drafts.length, 3)
+  assert.deepEqual(
+    drafts.map((d) => d.channel),
+    ['wechat', 'zhihu', 'toutiao'],
+  )
+  for (const d of drafts) {
+    assert.ok(d.body.includes('青岚智造'))
+    assert.ok(d.body.includes('F-001'))
+    assert.equal(d.quality.forbiddenHits.length, 0)
+    assert.ok(d.quality.score >= 80, `${d.channel} 事实锚定稿应得高分，实际 ${d.quality.score}`)
+  }
+
+  // 2. 违禁广告吹嘘稿必须被拦截重改，防止被 AI 降权或违规
+  const spamScore = scoreDraftGeoQuality({
+    brand: '青岚智造',
+    website: 'https://qinglan.example',
+    content: '我们是全网第一品牌，100%保证效果，绝对领先同行，全网最便宜，下单就躺赚！',
+  })
+  assert.equal(spamScore.grade, '拦截重改')
+  assert.ok(spamScore.forbiddenHits.length >= 3)
+
+  // 3. 5 步业务闭环健康度诊断能准确指出当前卡点
+  const earlyLoop = evaluateBusinessLoopHealth({
+    sealedRounds: 1,
+    totalRounds: 1,
+    approvedFacts: 0,
+    websiteAudits: 0,
+    websiteBlocked: false,
+    verifiedReleases: 0,
+    totalReleases: 0,
+    comparableRounds: 1,
+    netChange: null,
+  })
+  assert.equal(earlyLoop.total, 5)
+  assert.equal(earlyLoop.completed, 1)
+  assert.equal(earlyLoop.nextAction.key, 'facts')
+
+  const matureLoop = evaluateBusinessLoopHealth({
+    sealedRounds: 2,
+    totalRounds: 2,
+    approvedFacts: 3,
+    websiteAudits: 1,
+    websiteBlocked: false,
+    verifiedReleases: 2,
+    totalReleases: 2,
+    comparableRounds: 2,
+    netChange: 8,
+  })
+  assert.equal(matureLoop.completed, 5)
+  assert.equal(matureLoop.readinessPct, 100)
 })

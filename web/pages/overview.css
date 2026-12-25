@@ -553,8 +553,8 @@ button.info:hover svg {
   stroke-width: 2.3;
 }
 .conclusion.FOUND {
-  background: #e2f7f1;
-  color: #068476;
+  background: #eff6ff;
+  color: #1d4ed8;
 }
 .conclusion.NOT_FOUND {
   background: #eef2f6;
@@ -687,9 +687,9 @@ button.info:hover svg {
 }
 .banner {
   padding: 9px 15px;
-  background: #e9f5f4;
+  background: #eff6ff;
   border-radius: 10px;
-  color: #2e686b;
+  color: #1e40af;
   font-size: 13px;
 }
 .report-foot {

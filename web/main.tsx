@@ -1,11 +1,8 @@
-import { Showcase } from './components/Showcase'
 import { Cockpit } from './pages/Cockpit'
 import { ChartNoAxesCombined, ListPlus, Layers } from 'lucide-react'
 import { Examples } from './components/Examples'
 import { Workflow } from 'lucide-react'
 import { Lightbulb, FilePenLine, Send } from 'lucide-react'
-import { Reports } from './pages/Reports'
-import { Monitor, Permissions } from './pages/Monitor'
 import { ShieldCheck, FileBarChart2 } from 'lucide-react'
 import './pages/production.css'
 import './pages/wordbank.css'
@@ -57,7 +54,7 @@ function PageUnavailable() {
     </section>
   )
 }
-// 入口、客户驾驶舱和概览随首屏加载。写稿与词库按工作流拆分，出错时保留导航。
+// 入口、客户驾驶舱和概览随首屏加载。其余页面按工作流拆分懒加载，出错时保留导航。
 function deferred(load: () => Promise<ComponentType>) {
   return lazy(async () => {
     let timer: number | undefined
@@ -85,6 +82,12 @@ const Questions = deferred(() => import('./pages/library').then((m) => m.Questio
 const Wordbank = deferred(() => import('./pages/library').then((m) => m.Wordbank))
 const Jobs = deferred(() => import('./pages/library').then((m) => m.Jobs))
 const Diagnosis = deferred(() => import('./pages/Diagnosis').then((m) => m.Diagnosis))
+const Reports = deferred(() => import('./pages/Reports').then((m) => m.Reports))
+const Monitor = deferred(() => import('./pages/Monitor').then((m) => m.Monitor))
+const Permissions = deferred(() => import('./pages/Monitor').then((m) => m.Permissions))
+const ShowcaseStandalone = deferred(() =>
+  import('./components/Showcase').then((m) => () => <m.Showcase standalone />),
+)
 const links = [
   {
     label: '工作台',
@@ -96,7 +99,7 @@ const links = [
         page: 'showcase',
         label: '运营演练',
         icon: Workflow,
-        view: () => <Showcase standalone />,
+        view: ShowcaseStandalone,
         demo: true,
         admin: true,
       },
@@ -197,8 +200,15 @@ function App() {
     [mobile, toggle] = useState(false)
   const [storageNotice, storage] = useState('')
   const [connection, setConnection] = useState<'starting' | 'slow' | 'ready' | 'failed'>('starting')
+  const [switchingRole, setSwitchingRole] = useState<Role | ''>('')
   const generation = useRef(0),
     timer = useRef<number>(0)
+  const roleHints: Record<Role, string> = {
+    admin: '全部管理、演练与成员权限',
+    operator: '运营执行、调研词库与发布复测权限',
+    reviewer: '事实核验、内容审核与复核权限',
+    customer: '仅客户可见报告、诊断与交付内容',
+  }
   function notify(s: string) {
     toast(s)
     clearTimeout(timer.current)
@@ -214,6 +224,7 @@ function App() {
   async function read(initial = false) {
     const current = ++generation.current
     const next = await request<Identity>('/session')
+    if (generation.current !== current) return
     const atLogin = location.pathname === '/login' || (portable && location.pathname === '/login/')
     if (
       !next.user &&
@@ -223,6 +234,7 @@ function App() {
       (!location.hash.includes('share-') || location.hash.includes('entry=demo'))
     ) {
       await request('/demo', { role: 'admin' })
+      if (generation.current !== current) return
       return read()
     }
     if (initial && atLogin && next.demo) {
@@ -291,18 +303,38 @@ function App() {
       clearTimeout(slow)
     }
   }, [])
-  async function logIn(role?: Role, data?: unknown) {
-    await request(role ? '/demo' : '/login', role ? { role } : data)
-    history.replaceState(
-      null,
-      '',
-      role
-        ? '/demo' + (session?.demo ? location.hash : '')
-        : '/' + (location.hash.includes('share-') ? location.hash : ''),
-    )
-    close()
-    if (!portable) update(undefined)
-    await read()
+  async function logIn(targetRole?: Role, data?: unknown) {
+    if (targetRole) {
+      if (switchingRole) return
+      const activeRole = state?.role || (session?.user?.admin ? 'admin' : 'customer')
+      if (session?.user && activeRole === targetRole && (!portable || connection === 'ready')) {
+        close()
+        notify('当前已是「' + roles[targetRole] + '」视角')
+        return
+      }
+      setSwitchingRole(targetRole)
+      generation.current++
+      if (portable && connection === 'failed') setConnection('slow')
+    }
+    try {
+      await request(targetRole ? '/demo' : '/login', targetRole ? { role: targetRole } : data)
+      history.replaceState(
+        null,
+        '',
+        targetRole
+          ? (portable ? '/demo/' : '/demo') + (location.hash || '')
+          : '/' + (location.hash.includes('share-') ? location.hash : ''),
+      )
+      if (!portable) update(undefined)
+      await read()
+      close()
+      if (targetRole) notify('已切换为「' + roles[targetRole] + '」视角（' + roleHints[targetRole] + '）')
+    } catch (err) {
+      if (portable && targetRole) setConnection('failed')
+      throw err
+    } finally {
+      if (targetRole) setSwitchingRole('')
+    }
   }
   if (error)
     return (
@@ -433,16 +465,23 @@ function App() {
                 <div className="dropdown">
                   <small>切换企业</small>
                   {session.projects.map((item) => (
-                    <button key={item.id} onClick={() => select({ pid: item.id, page: 'home' })}>
-                      {item.name}
-                      {item.id === route.pid && <Check />}
+                    <button
+                      key={item.id}
+                      className={item.id === route.pid ? 'active' : ''}
+                      onClick={() => select({ pid: item.id, page: 'home' })}
+                    >
+                      <span>{item.name}</span>
+                      {item.id === route.pid && <Check className="check" />}
                     </button>
                   ))}
                   {ops && (
-                    <button className="accent" onClick={() => show('create')}>
-                      <Plus />
-                      新建企业
-                    </button>
+                    <>
+                      <div className="menu-divider" />
+                      <button className="accent" onClick={() => show('create')}>
+                        <Plus />
+                        <span>新建企业</span>
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -463,9 +502,9 @@ function App() {
                 onClick={() => show(popup === 'account' ? '' : 'account')}
               >
                 <span className="avatar">
-                  {session.demo ? roles[role][0] : session.user.displayName[0]}
+                  {session.demo ? roles[switchingRole || role][0] : session.user.displayName[0]}
                 </span>
-                <b>{session.demo ? roles[role] : session.user.displayName}</b>
+                <b>{switchingRole ? '切换中…' : session.demo ? roles[role] : session.user.displayName}</b>
                 <ChevronDown size={15} />
               </button>
               {popup === 'account' && (
@@ -475,26 +514,35 @@ function App() {
                   </small>
                   {session.demo &&
                     (Object.keys(roles) as Role[]).map((r) => (
-                      <button key={r} onClick={() => logIn(r).catch(handle)}>
+                      <button
+                        key={r}
+                        className={r === role ? 'active' : ''}
+                        disabled={Boolean(switchingRole)}
+                        onClick={() => logIn(r).catch(handle)}
+                      >
                         <UserRound />
-                        切换为{roles[r]}
-                        {r === role && <Check />}
+                        <span>{switchingRole === r ? `正在切换为${roles[r]}…` : `切换为${roles[r]}`}</span>
+                        {r === role && !switchingRole && <Check className="check" />}
                       </button>
                     ))}
                   {!session.demo && (
                     <button onClick={() => show('password')}>
                       <UserRound />
-                      修改密码
+                      <span>修改密码</span>
                     </button>
                   )}
+                  <div className="menu-divider" />
                   <button
+                    disabled={Boolean(switchingRole)}
                     onClick={async () => {
                       await request('/logout', {})
                       location.assign('/login')
                     }}
                   >
                     <LogOut />
-                    {session.demo ? (portable ? '退出演示' : '退出演示 / 正式登录') : '退出登录'}
+                    <span>
+                      {session.demo ? (portable ? '退出演示' : '退出演示 / 正式登录') : '退出登录'}
+                    </span>
                   </button>
                 </div>
               )}
@@ -512,10 +560,12 @@ function App() {
                 <span role="status">
                   {storageNotice ||
                     (connection === 'failed'
-                      ? '可浏览演示项目和证据，编辑服务连接失败。'
+                      ? '可浏览演示项目和证据，演示交互引擎连接失败，请点右侧重试后再切换角色。'
                       : connection === 'slow'
-                        ? '已打开演示项目，可切换页面、筛选问题及查看证据。'
-                        : '进度仅存于此浏览器，请勿填入真实资料。')}
+                        ? '已打开演示项目，后台交互引擎加载中（就绪后可切换角色与编辑）。'
+                        : connection === 'starting'
+                          ? '正在连接演示交互引擎，稍候即可切换角色与编辑（进度仅存于此浏览器）。'
+                          : '进度仅存于此浏览器，请勿填入真实资料。')}
                 </span>
                 {connection === 'failed' && (
                   <button
@@ -640,5 +690,30 @@ function App() {
     </Context.Provider>
   )
 }
-if (portable) Object.assign(window, { geoDemoRequest: demoRequest })
+function scrubNetlifyDrawer() {
+  const isDrawer = (el: Element) => {
+    if (el.tagName === 'IFRAME') {
+      const title = el.getAttribute('title') || ''
+      const src = el.getAttribute('src') || ''
+      return title.includes('Netlify') || src.includes('netlify.com')
+    }
+    if (el.hasAttribute('data-netlify-deploy-id')) return true
+    const shadow = (el as HTMLElement).shadowRoot
+    if (shadow?.querySelector('iframe[title*="Netlify"], iframe[src*="netlify.com"]')) return true
+    return false
+  }
+  const sweep = () => {
+    for (const el of Array.from(document.querySelectorAll('iframe, body > *'))) {
+      if (isDrawer(el)) el.remove()
+    }
+  }
+  sweep()
+  const observer = new MutationObserver(sweep)
+  observer.observe(document.documentElement, { childList: true, subtree: true })
+  window.setTimeout(() => observer.disconnect(), 15_000)
+}
+if (portable) {
+  Object.assign(window, { geoDemoRequest: demoRequest })
+  scrubNetlifyDrawer()
+}
 createRoot(document.getElementById('root')!).render(<App />)

@@ -83,5 +83,81 @@
 - [x] P3 选题与知识库打通：未提及题一键转入词库候选（人工签认）、品牌知识库事实视图、高引用公开参考文章链接。
 - [x] P4 服务规格与线索：标准版/旗舰版规格对比（价格待定）、本地咨询线索登记与运营查看（不外发）。
 - [x] 品牌诊断懒加载（主包 461.95 kB），完整 `npm run verify`（138 项单测 + 38 项桌面/360px E2E）通过。
-- [ ] 经用户确认后决定是否合并回 `main` 及推送远端；四平台真实 API 联调、报价定档与外发仍待授权。
+- [x] 已合并至 `main`（`232bd1e`）并发布至 Netlify 在线演示。
+
+## 2026-12-24 16:18 北京时间 · 核心交付提效与数据持久化（`feat/brand-diagnosis-entry`）
+
+- [x] 迁移 `014_core_persistence.sql`：新增 `website_audits`、`sampling_drafts`，并为 `consultation_leads` 追加跟进状态与备注。
+- [x] 人工采样半自动解析器 + 持久化草稿（不从 URL/来源栏推断品牌）。
+- [x] 竞品深度对比与品牌口碑倾向（推荐顺位 + 确定性口碑规则 + 高频引用域名，权限隔离）。
+- [x] 客户官网 GEO 可读性与结构化 6 项离线自检 + 历史持久化。
+- [x] 咨询线索跟进状态流转持久化 + 跨 SQLite 关闭重启持久化测试。
+- [x] 完整 `npm run verify`（140 项单测 + 38 项桌面/360px E2E）与 `npm run build:netlify`（42 项资源核验）通过。
+- [x] 已开启草稿 PR #1（不合并 `main`）触发 Netlify 分支独立线上预览并实测整页刷新持久化通过。
+
+## 2026-12-24 16:38 北京时间 · 会员权益、对公支付核销与 Bug 修复（`feat/brand-diagnosis-entry`）
+
+- [x] 迁移 `015_membership_orders.sql`：新增 `project_memberships` 与 `billing_orders` 表。
+- [x] 会员三档配额看板（试用/标准/旗舰）+ 对公合同订单创建、运营核销开通/续期、退款作废暂停，拦截未接入的微信/支付宝扣款。
+- [x] 修复 3 处 Bug：切换企业时表单默认值未同步（`DiagnosisTiers` / `DiagnosisOpsTools`）及演示登录丢 hash（`web/main.tsx`）。
+- [x] 完整 `npm run verify`（141 项单测含跨重启持久化 + 38 项桌面/360px E2E）与 `npm run build:netlify` 通过。
+- [ ] 微信/支付宝商户号接入、正式报价定档、四平台真实 API 联调，以及经用户确认后是否合并 PR #1 到 `main`。
+
+## 2026-12-24 20:45 北京时间 · 案例、安全加固、多公司流水线、数据迭代、macOS UI 与 CI（`feat/brand-diagnosis-entry`）
+
+- [x] 4 大非餐饮行业真实公开案例上线首页与品牌诊断页（均附可点击原文链接，含长宁区备案未上榜机构改造拆解）。
+- [x] 安全合规加固与复测：`npm audit` 0 漏洞，密钥/演示 PII 手机号/内网 URL 拦截，Netlify 6 张新表零残留校验，`docs/SECURITY.md` 更新。
+- [x] 多公司自动化流水线端到端测试（3 家不同行业企业并发建库、42 次跨公司 IDOR 拦截、队列采样、撤权隔离与重启恢复）。
+- [x] 多轮「数据与迭代」看板（SVG 命中率趋势 + P0 掉出 / P1 持续缺口）+ 官网整改 FAQ & JSON-LD Schema 一键生成 + 可打印老板简报（HTML/PDF）。
+- [x] 全站导航栏与诊断页统一升级为 macOS 纯白毛玻璃与弹簧动效风格，消除 Netlify PR 预览底部拦截灰条。
+- [x] 补充 `.github/workflows/ci.yml`（含 `fonts-noto-cjk` 中文 PDF 字体支持）自动化门禁。
+- [ ] 确认预览效果后合并 PR #1 到 `main`、按局域网/云服务器正式部署，并按需联调四平台真实 API 与在线支付商户号。
+
+## 2026-12-24 21:18 北京时间 · 迎检收尾完结复验（`feat/brand-diagnosis-entry`）
+
+- [x] CI 升级至 `actions/checkout@v7` 与 `actions/setup-node@v7`，消除 Node 20 弃用告警。
+- [x] 全仓文档（`DELIVERY_REPORT.md`、`TEST_REPORT.md`、`NEXT_STEPS.md`、`docs/NETLIFY.md`、`PROJECT_STATUS.md`）迎检口径与实测数字大一统。
+- [x] 全量本地回归通过：`npm audit` 0 漏洞、`npm run build`（主包 `462.81 kB`）、147/147 单元与集成测试、38/38 桌面与 360px 端到端测试、`npm run build:netlify` 42 项资源核验。
+- [x] 离线兜底包与冒烟通过：`demo:export` + `delivery:check` 150 题一致性复算、`demo:showcase` 4 份周期包、隔离库 3000 端口 `smoke` 冒烟验证。
+- [ ] 待负责人确认演示效果后决定是否合入 `main`、执行正式部署及外部 API / 商户号联调。
+
+## 2026-12-24 21:42 北京时间 · 首屏瘦身与整改归因时间轴迭代（`feat/brand-diagnosis-entry`）
+
+- [x] 将 `Reports` / `Monitor` / `Permissions` / `Showcase` 改为懒加载并消除 `fflate` 静动态混用警告，生产主包降至 `427.63 kB`，Netlify 主包降至 `447.94 kB`。
+- [x] 在多轮「数据与迭代」看板上线「整改动作 → 复测归因时间轴」（串联官网 GEO 自检、人工发布登记与同入口复测轮次，带合规边界声明与单元测试）。
+- [x] 完整 `npm run verify`（147 单测 + 38 双端 E2E）与 `npm run build:netlify`（50 项资源与 6 张新表巡检）全部通过。
+
+## 2026-12-25 10:31 北京时间 · 飞书汇总报告与 PR 预览灰条清理（`feat/brand-diagnosis-entry`）
+
+- [x] 新增 `shared/feishu-report.ts` 与 `server/services/feishu.ts`：官方 Webhook URL 白名单、HMAC-SHA256 签名、默认关闭门禁、每日 07:35 北京时间幂等自动推送与演示库防外发隔离。
+- [x] 接入 `server/daily.ts`、`server/app.ts`、`netlify-demo/runtime.ts` 与 `web/pages/Portfolio.tsx`（「多客户运营总览」支持预览/复制 Markdown 与卡片 JSON 及正式库受控一键推送）。
+- [x] 清理 Netlify PR 预览站底部被 CSP 拦截的 Drawer 灰条（兼容 Shadow DOM）。
+- [x] 完整 `npm run verify`（152/152 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）通过。
+- [ ] 待受控正式服务端填入真实 `FEISHU_WEBHOOK_URL` 并开启 `ALLOW_FEISHU_NOTIFY=true` 后完成真实飞书群联调。
+
+## 2026-12-25 13:13 北京时间 · 国内扩展 AI 矩阵与实战闭环增强（`feat/brand-diagnosis-entry`）
+
+- [x] 新增 6 大国内主流 AI 扩展观测生态（Kimi / 文心一言 / 智谱清言 / 夸克 AI / 秘塔 AI / 纳米 AI）展示与信源偏好说明，严格不混入四平台验收分母。
+- [x] 官网 GEO 自检升级为 7 项，新增首段前 160 字「品牌实体强绑定 + 量化数据」防抄不提质检。
+- [x] 整改包新增「分平台发稿与 30 天验证」标签页（结合高频引用域名）并同步写入 A4 老板简报 PDF。
+- [x] 完整 `npm run verify`（153/153 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
+
+## 2026-12-25 14:05 北京时间 · 业务闭环最后一公里增强（`feat/brand-diagnosis-entry`）
+
+- [x] 整改 FAQ、JSON-LD 与 3 渠道实证稿包（公众号 / 知乎 / 头条）自动锚定品牌知识库已审可公开事实（绝不虚构）。
+- [x] 上线发文前 5 维 GEO 质检与防违禁广告词拦截（`scoreDraftGeoQuality`）。
+- [x] 上线「5 步实战闭环体检看板」（`evaluateBusinessLoopHealth`），实时定位执行卡点并提供一键跳转。
+- [x] 归档落地部署、服务商 Key 清单、三端体验走查、文案分工、6 大问题第一方案、4 条 Plan B 退路、地推心态及五大类 12 项全周期风险防控矩阵（`docs/LAUNCH_PLAYBOOK.md`、`docs/RISK_AND_CONTINGENCY_PLAYBOOK.md` 与 8 页 A4 中文 PDF `docs/基连互动GEO_落地部署与实战运营手册.pdf`），逐页视觉复核排版并链接至 `README.md`。
+- [x] 修复右上角演示角色下拉菜单图标右偏与透底 Bug，补齐角色切换防连点 loading、初始登录竞态保护、`/demo/` 路径保留、引擎加载状态提示及切换成功 Toast，新增桌面与 360px 回归用例。
+- [x] 完整 `npm run verify`（154/154 单测 + 40/40 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
+
+## 2026-12-25 17:53 北京时间 · 下次新窗口续接待办（`feat/brand-diagnosis-entry`）
+
+- [ ] 优化 Netlify 静态预览在国内弱网下的演示引擎连接体验：放宽 `web/portable-start.ts` 18s/12s 下载超时至 60s + 自动重试，并评估静态只读视角切换兜底（严守权限隔离，不伪造敏感数据）。
+- [ ] 推进零本地安装的云端真后端一键部署方案（Sealos / Zeabur / `render.yaml` 复用根目录 `Dockerfile`，或按用户后续授权部署至云端生成免运维 HTTPS 地址）。
+- [ ] 待用户明确确认后：联调真实飞书群 Webhook、四平台官方 API、微信/支付宝商户号，并决定是否将 `feat/brand-diagnosis-entry` 合入 `main`。
+
+
+
+
 

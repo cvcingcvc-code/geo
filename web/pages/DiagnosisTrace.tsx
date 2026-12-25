@@ -10,19 +10,25 @@ import {
   SearchCheck,
   ShieldCheck,
 } from 'lucide-react'
-import type { DiagnosisTrace as TraceData, TraceQuestionRow } from '../../server/services/diagnosis-hub'
+import type {
+  CompetitorBenchmarks,
+  DiagnosisTrace as TraceData,
+  TraceQuestionRow,
+} from '../../server/services/diagnosis-hub'
 import { entries, platforms, platformNames, results, verdicts, type Cell } from '../../shared/coverage'
 import { monitoringFrequencies, type MonitoringFrequency } from '../../shared/diagnosis'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
+import { DiagnosisIterationPanel } from './DiagnosisIteration'
 
 type FilterMode = 'all' | 'gaps' | 'official'
 
-export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
-  const { state, ops, go, act, notify, handle } = useApp()
+export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitchTools?: () => void }) {
+  const { state, ops, canReview, go, act, notify, handle } = useApp()
   const rounds = state?.rounds || []
   const [rid, setRid] = useState<string>(rounds[0]?.id || '')
   const [trace, setTrace] = useState<TraceData | null>(null)
+  const [benchmarks, setBenchmarks] = useState<CompetitorBenchmarks | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [filter, setFilter] = useState<FilterMode>('all')
@@ -50,6 +56,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
   useEffect(() => {
     if (!state?.project.id || !rid) {
       setTrace(null)
+      setBenchmarks(null)
       return
     }
     let cancelled = false
@@ -65,10 +72,21 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
+    if (ops || canReview) {
+      request<CompetitorBenchmarks>(`/projects/${state.project.id}/competitor-benchmarks/${rid}`)
+        .then((data) => {
+          if (!cancelled) setBenchmarks(data)
+        })
+        .catch(() => {
+          if (!cancelled) setBenchmarks(null)
+        })
+    } else {
+      setBenchmarks(null)
+    }
     return () => {
       cancelled = true
     }
-  }, [state?.project.id, rid])
+  }, [state?.project.id, rid, ops, canReview])
 
   async function handleSaveFrequency() {
     setSavingFreq(true)
@@ -272,6 +290,25 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
         </div>
       </div>
 
+      {rounds.length > 0 && (
+        <DiagnosisIterationPanel
+          selectedRid={rid}
+          onSelectRound={setRid}
+          onSwitchTools={props.onSwitchTools}
+          citedDomains={
+            trace?.highCitationRefs?.map((ref) => {
+              let domain = ref.url
+              try {
+                domain = new URL(ref.url).hostname.replace(/^www\./, '')
+              } catch {
+                domain = ref.url
+              }
+              return { domain, count: ref.questionCount }
+            }) || []
+          }
+        />
+      )}
+
       {rounds.length === 0 ? (
         <Alert kind="info">
           当前企业暂无检测轮次。请先在「可见度诊断」下载人工采样模板，或在「检测中心」建立首轮采样。
@@ -309,6 +346,44 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge' }) {
                 <small>待核实题数</small>
                 <strong>{trace.pendingCount} 题</strong>
                 <span>存在空白或无效采样，不误判为品牌缺席</span>
+              </div>
+            </div>
+          )}
+
+          {benchmarks && (
+            <div className="diag-schedule-box" aria-label="竞品深度对比与品牌口碑倾向">
+              <div className="diag-q-group-head">
+                <h3 style={{ fontSize: 14, margin: 0 }}>竞品深度对比与品牌口碑倾向（仅限授权可读副本）</h3>
+                <Tag tone="ok">推荐顺位 + 确定性口碑规则</Tag>
+              </div>
+              <div className="diag-bench-grid">
+                {[benchmarks.own, ...benchmarks.competitors].map((entity) => (
+                  <div key={entity.name} className={`diag-bench-card ${entity.isOwn ? 'own' : ''}`}>
+                    <div className="diag-kb-top">
+                      <strong>{entity.name}</strong>
+                      <Tag tone={entity.isOwn ? 'ok' : 'warn'}>{entity.isOwn ? '本品牌' : '同题竞品'}</Tag>
+                    </div>
+                    <div className="diag-bench-metrics">
+                      <span>提及题数：{entity.questions}</span>
+                      <span>首推格数：{entity.firstRecommend}</span>
+                      <span>被推荐格：{entity.recommended}</span>
+                      <span>
+                        口碑：正向 {entity.positive} / 中立 {entity.neutral} / 风险 {entity.risk}
+                      </span>
+                    </div>
+                    {entity.topDomains.length > 0 && (
+                      <div className="diag-q-meta">
+                        <span>
+                          高频来源：
+                          {entity.topDomains
+                            .slice(0, 3)
+                            .map((d) => `${d.host}(${d.count})`)
+                            .join('、')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}

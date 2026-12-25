@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { changes, platformNames, platforms, results, verdicts } from '../shared/coverage'
+import { realCasesDisclaimer, realCasesVerifiedDate, realIndustryCases } from '../shared/real-cases'
 import type { ExportData } from '../server/services/reports'
 import type { Detail } from '../server/services/evidence'
 
@@ -108,13 +109,29 @@ export function publicReport(report: ExportData, root: string, evidence: string)
 <link rel="icon" href="/logo.svg"><style>${css}</style><script src="/overview.js" defer></script></head>
 <body data-geo-preview>
 <header><div class="wrap top"><div class="brand">${logo}基连互动 <em>GEO</em></div>
-<span class="demo">模拟数据，非平台实测</span><a class="btn solid" href="/demo/">进入工作台 ${icon('enter')}</a></div></header>
+<span class="demo">模拟数据，非平台实测</span><a class="btn" href="/demo/#page=diagnosis">品牌诊断 ${icon('right')}</a><a class="btn solid" href="/demo/">进入工作台 ${icon('enter')}</a></div></header>
 <main class="wrap">
 <section class="headline"><div><h1>${title}</h1>
 <div class="period">第 ${round.no} 轮复测 <span></span> ${icon('calendar')} ${day(round.starts)} – ${day(round.ends)}</div></div>
 <div class="actions"><button hidden class="btn print">${icon('print')}打印</button><a class="btn download" href="/GEO-report.pdf" download="${company}-第${round.no}轮检索概览.pdf">${icon('download')}下载 PDF</a></div>
 </section>
-<nav class="demo-links" aria-label="演示与交付"><a href="/demo/#page=cockpit">客户驾驶舱 ${icon('right')}</a><a href="/demo/#page=showcase">运营演练 ${icon('right')}</a><a href="/demo/#page=wordbank&amp;focus=career">博百家职场专项 ${icon('right')}</a><a href="/demo/#page=production">批量生产 ${icon('right')}</a><a class="workbook-link" href="/GEO-report.xlsx" download>${icon('download')} Excel 明细</a><a href="/GEO-delivery.zip" download>${icon('download')} 完整交付包</a></nav>
+<nav class="demo-links" aria-label="演示与交付"><a href="/demo/#page=diagnosis">品牌 AI 可见度诊断 ${icon('right')}</a><a href="/demo/#page=cockpit">客户驾驶舱 ${icon('right')}</a><a href="/demo/#page=showcase">运营演练 ${icon('right')}</a><a href="/demo/#page=wordbank&amp;focus=career">博百家职场专项 ${icon('right')}</a><a href="/demo/#page=production">批量生产 ${icon('right')}</a><a class="workbook-link" href="/GEO-report.xlsx" download>${icon('download')} Excel 明细</a><a href="/GEO-delivery.zip" download>${icon('download')} 完整交付包</a></nav>
+<section class="real-cases" aria-label="多行业真实信源案例">
+<style>.real-cases{margin:18px 0 22px;padding:18px;border:1px solid #d8e5ee;border-radius:16px;background:#fff}.real-cases-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}.real-cases-head h2{margin:0 0 4px;font-size:17px;color:#0f2c46}.real-cases-head small{color:#52697e;font-size:12px}.real-cases-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.real-case-card{border:1px solid #e2ebf2;border-radius:12px;padding:14px;background:#f8fbfd;display:flex;flex-direction:column;gap:8px}.real-case-card h3{margin:0;font-size:14px;color:#0f2c46;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.real-case-card h3 span{font-size:11px;font-weight:600;color:#08736c;background:#e6f6f4;padding:2px 8px;border-radius:999px}.real-case-card p{margin:0;font-size:12px;color:#41586e;line-height:1.55}.real-case-links{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:5px;font-size:12px}.real-case-links a{color:#0b5cad;text-decoration:underline;word-break:break-word}@media (max-width:720px){.real-cases-grid{grid-template-columns:1fr}}</style>
+<div class="real-cases-head"><div><h2>多行业真实公开信源案例（${escape(realCasesVerifiedDate)} 实测 · 原文外链可直达）</h2><small>${escape(realCasesDisclaimer)}</small></div><a class="btn" href="/demo/#page=diagnosis">进入交互式品牌诊断 ${icon('right')}</a></div>
+<div class="real-cases-grid">${realIndustryCases
+    .map(
+      (c) =>
+        `<article class="real-case-card"><h3>${escape(c.category)}<span>${escape(c.query)}</span></h3><p><b>缺口诊断：</b>${escape(c.unrankedInsight)}</p><ul class="real-case-links">${c.articles
+          .slice(0, 3)
+          .map(
+            (a) =>
+              `<li><a href="${escape(a.url)}" target="_blank" rel="noreferrer noopener">${escape(a.title)}</a>（${escape(a.source)} · ${escape(a.publishedAt)}）</li>`,
+          )
+          .join('')}</ul></article>`,
+    )
+    .join('')}</div>
+</section>
 <section class="metrics" aria-label="覆盖情况">
 <article class="cover">
   <div><h2>已搜到的问题</h2><div class="figure"><b>${s.FOUND}</b> / ${s.total} 条</div>

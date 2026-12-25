@@ -24,6 +24,11 @@ body {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+iframe[title*='Netlify'],
+iframe[src*='netlify.com'],
+[data-netlify-deploy-id] {
+  display: none !important;
+}
 button,
 a,
 input {

@@ -1,8 +1,17 @@
 import { portfolio, exportPortfolio } from '../server/services/portfolio'
+import { buildFeishuPortfolioReport } from '../shared/feishu-report'
 import { expenses } from '../server/services/expenses'
 import { competition } from '../server/services/competition'
 import { cockpit } from '../server/services/cockpit'
-import { diagnosisTrace, listLeads } from '../server/services/diagnosis-hub'
+import {
+  competitorBenchmarks,
+  diagnosisIterations,
+  diagnosisTrace,
+  listLeads,
+  listSamplingDrafts,
+  listWebsiteAudits,
+} from '../server/services/diagnosis-hub'
+import { getMembershipState } from '../server/services/membership'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from '../server/services/delivery-book'
 import initSqlJs from 'sql.js'
 import { gunzipSync } from 'fflate'
@@ -191,6 +200,27 @@ async function api(db: NodeStore, req: Request) {
   const query = Object.fromEntries(url.searchParams)
   if (!op && read) return json(db.transaction(() => workspace(ctx, query), true))
   if (!read && op === 'portfolio' && id && !sub) return json(exportPortfolio(ctx, id, body))
+  if (op === 'portfolio' && id && sub === 'feishu') {
+    const report = buildFeishuPortfolioReport(portfolio(ctx, id), { realm: 'demo' })
+    const status = {
+      enabled: false,
+      configured: false,
+      signed: false,
+      host: null,
+      reason: '在线演示环境禁止外发真实飞书群，可预览并一键复制汇总文本或卡片 JSON',
+    }
+    return json(
+      read
+        ? { status, realm: 'demo', report }
+        : {
+            sent: false,
+            skipped: true,
+            reason: status.reason,
+            beijingTime: report.beijingTime,
+            report,
+          },
+    )
+  }
   if (!read && op === 'actions') {
     const { action, data } = z.object({ action: z.string(), data: z.unknown() }).parse(body)
     ensure(
@@ -211,6 +241,11 @@ async function api(db: NodeStore, req: Request) {
     return json(dispatch(ctx, body))
   }
   if (read && op === 'leads' && !id) return json(listLeads(ctx))
+  if (read && op === 'website-audits' && !id) return json(listWebsiteAudits(ctx))
+  if (read && op === 'sampling-drafts' && !id) return json(listSamplingDrafts(ctx))
+  if (read && op === 'membership' && !id) return json(getMembershipState(ctx))
+  if (read && op === 'diagnosis-iterations' && !id)
+    return json(diagnosisIterations(ctx, url.searchParams.get('entry') || undefined))
   ensure(read && id, '未开放此操作', 403)
   switch (op) {
     case 'expenses':
@@ -223,6 +258,8 @@ async function api(db: NodeStore, req: Request) {
       return json(cockpit(ctx, id))
     case 'diagnosis-trace':
       return json(diagnosisTrace(ctx, id))
+    case 'competitor-benchmarks':
+      return json(competitorBenchmarks(ctx, id))
     case 'cells':
       return json(detail(ctx, id))
     case 'advice':

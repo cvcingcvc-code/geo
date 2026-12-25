@@ -38,19 +38,22 @@ import {
   buildDiagnosisPreview,
   diagnosisIndustryOptions,
   diagnosisPlatformStatuses,
+  extendedAiPlatforms,
   evaluateCoverageLab,
   generateDiagnosisTemplateCsv,
   nextCellState,
   type DiagnosisCandidateQuestion,
 } from '../../shared/diagnosis'
+import { buildExecutiveBriefHtml } from '../../shared/geo-remediation'
 import { fmt, request, useApp } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
 import { DiagnosisLandingExtras } from './DiagnosisLandingExtras'
+import { DiagnosisOpsTools } from './DiagnosisOpsTools'
 import { DiagnosisTiersView } from './DiagnosisTiers'
 import { DiagnosisTraceView } from './DiagnosisTrace'
 import './diagnosis.css'
 
-type DiagView = 'landing' | 'wizard' | 'trace' | 'knowledge' | 'tiers' | 'records'
+type DiagView = 'landing' | 'wizard' | 'trace' | 'tools' | 'knowledge' | 'tiers' | 'records'
 
 const platformIcons: Record<Platform, ComponentType<{ size?: number }>> = {
   doubao: MessageSquareText,
@@ -227,6 +230,28 @@ export function Diagnosis() {
     }
   }
 
+  function handleDownloadExecutiveBrief() {
+    const cleanBrand = brand.trim() || '示例品牌'
+    const industryLabel = diagnosisIndustryOptions.find((x) => x.key === industry)?.label || '通用模板'
+    const html = buildExecutiveBriefHtml({
+      brand: cleanBrand,
+      industryLabel,
+      region,
+      website,
+      selectedQuestions,
+      naturalCount: selectedNaturalCount,
+      brandCheckCount: selectedBrandCount,
+    })
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `GEO-executive-brief-${cleanBrand.replace(/[^\w\u4e00-\u9fa5-]/g, '_')}.html`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+    notify('已导出可打印老板简报（浏览器打开点右上角即可另存 A4 PDF）')
+  }
+
   async function handleCreateProject() {
     const cleanBrand = brand.trim()
     if (!cleanBrand) return
@@ -295,6 +320,19 @@ export function Diagnosis() {
           <button
             type="button"
             role="tab"
+            aria-selected={view === 'tools'}
+            className={view === 'tools' ? 'active' : ''}
+            onClick={() => {
+              setError('')
+              setView('tools')
+            }}
+          >
+            <FlaskConical size={14} />
+            提效与自检
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={view === 'knowledge'}
             className={view === 'knowledge' ? 'active' : ''}
             onClick={() => {
@@ -316,7 +354,7 @@ export function Diagnosis() {
             }}
           >
             <FileBarChart2 size={14} />
-            服务规格
+            会员与支付
           </button>
           <button
             type="button"
@@ -443,9 +481,26 @@ export function Diagnosis() {
               })}
             </div>
             <p className="diag-hub-note">
-              四个平台均已完成请求构造与离线解析测试，正式 API
+              四个核心验收平台均已完成请求构造与离线解析测试，正式 API
               联调需客户授权、条款核对与预算确认。当前可零费用下载人工采样模板体验完整闭环。
             </p>
+            <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
+              <div className="diag-ext-head">
+                <strong>国内主流 AI 扩展观测生态（6 项预留接入）</strong>
+                <span>暂不计入核心四平台验收分母 · 按信源偏好辅助内容分发</span>
+              </div>
+              <div className="diag-ext-grid">
+                {extendedAiPlatforms.map((ext) => (
+                  <div className="diag-ext-card" key={ext.id}>
+                    <div className="diag-ext-top">
+                      <strong>{ext.name}</strong>
+                      <span className="diag-ext-badge">{ext.statusLabel}</span>
+                    </div>
+                    <small>{ext.sourcePreference}</small>
+                  </div>
+                ))}
+              </div>
+            </div>
           </section>
 
           {/* 创新模块 1：口径实验室（真实调用 shared/coverage.ts） */}
@@ -568,11 +623,24 @@ export function Diagnosis() {
             </div>
           </section>
 
-          <DiagnosisLandingExtras />
+          <DiagnosisLandingExtras
+            onTryCase={(item) => {
+              setBrand(item.sampleBrand)
+              setIndustry(item.industryKey)
+              setRegion(item.region)
+              setError('')
+              setSelectedIds({})
+              setCustomQuestions([])
+              setCustomPrompt('')
+              setStep(1)
+              setView('wizard')
+            }}
+          />
         </>
       )}
 
-      {view === 'trace' && <DiagnosisTraceView mode="trace" />}
+      {view === 'trace' && <DiagnosisTraceView mode="trace" onSwitchTools={() => setView('tools')} />}
+      {view === 'tools' && <DiagnosisOpsTools />}
       {view === 'knowledge' && <DiagnosisTraceView mode="knowledge" />}
       {view === 'tiers' && <DiagnosisTiersView />}
 
@@ -827,10 +895,16 @@ export function Diagnosis() {
                     <h3 style={{ fontSize: 14 }}>一页纸诊断执行单（可直接发给老板或客户）</h3>
                     <small>自动汇总本轮冻结口径、计划格数、补证清单与未授权拦截说明。</small>
                   </div>
-                  <Button className="small" onClick={() => void handleCopyBrief()}>
-                    <ClipboardCopy size={14} />
-                    复制执行单
-                  </Button>
+                  <div className="actions">
+                    <Button className="small primary" onClick={handleDownloadExecutiveBrief}>
+                      <Download size={14} />
+                      导出老板简报 (HTML/PDF)
+                    </Button>
+                    <Button className="small" onClick={() => void handleCopyBrief()}>
+                      <ClipboardCopy size={14} />
+                      复制执行单
+                    </Button>
+                  </div>
                 </div>
                 <pre className="diag-brief-pre">{briefText}</pre>
               </div>

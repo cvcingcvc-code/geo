@@ -83,7 +83,7 @@
 .cp-growth button:hover,
 .cp-event:hover,
 .cp-plot summary:hover {
-  background-color: #e7f7f480;
+  background-color: #eff6ff80;
 }
 .cp-metric > span {
   font-size: 13px;
@@ -289,7 +289,7 @@
   stroke-width: 2.5px;
 }
 .cp-growth polygon {
-  fill: #e7f7f4;
+  fill: #eff6ff;
 }
 .cp-growth button {
   position: absolute;
