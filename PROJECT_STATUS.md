@@ -8,7 +8,8 @@
 - **发文前 GEO 质检与违禁广告词拦截**（`scoreDraftGeoQuality`）：按 5 项实证指标实时打分（首段 160 字品牌强绑定、TL;DR 结论前置、量化/已审证据、零夸大违禁广告词、官网母本锚定），自动拦截「全网第一 / 100%保证」等降权违规表述。
 - **5 步实战闭环体检看板**（`evaluateBusinessLoopHealth`、`web/pages/Diagnosis.tsx`、`web/pages/DiagnosisTrace.tsx`、`web/pages/DiagnosisIteration.tsx`）：实时扫描当前企业 5 个关键执行环节（基线封存 → 权威事实库 → 官网 7 项自检 → 分平台发布核验 → 14/30 天同入口可比复测），高亮当前首要卡点并提供一键直达按钮；同时明确声明完成整改动作不直接增加覆盖，最终以复测独立问题命中为准。
 - **落地部署、风险防控与实战运营手册归档（双 Markdown + 8 页 A4 印刷级 PDF）**（`docs/LAUNCH_PLAYBOOK.md`、`docs/RISK_AND_CONTINGENCY_PLAYBOOK.md`、`docs/基连互动GEO_落地部署与实战运营手册.pdf`、`README.md`）：完整沉淀三套部署命令、6 家服务商服务端 `.env` 密钥清单、三端 8 项体验走查清单、文案分工 SOP、2026 竞品优势对比、30 天冷启动路线、6 大棘手问题第一方案、4 条 Plan B 退路、地推心态 4 心法，以及**五大类 12 项全周期核心风险登记表（R-01 至 R-12，覆盖技术/API、合规/秘密/隔离、商业/价格、交付波动与市场演示）与日/周/月风控自查节奏**（逐页视觉核验零截断，不含任何真实秘密值）。
-- **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**154 / 154 项**单元与集成测试、**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试、`npm run build:netlify`（50 项资源零残留巡检）全部通过。
+- **演示角色切换交互与下拉菜单体验修复**（`web/main.tsx`、`web/style.css`、`tests/diagnosis.spec.ts`）：修复 `.dropdown button svg:last-child` 把未选中项图标与「新建企业」强行推至右侧并染蓝的错位 Bug，改用显式 `.check` 类名、提高毛玻璃浮层不透明度并补齐分隔线；修复初始自动登录覆盖手动切换的竞态，增加切换中 loading 防连点、失败自动重连、保留 `/demo/` 规范路径、诚实提示演示引擎加载进度及切换成功角色权限 Toast 提示。
+- **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**154 / 154 项**单元与集成测试、**40 / 40 项**桌面与 360px 移动端 Playwright 端到端测试（新增菜单左对齐与四角色连续切换用例）、`npm run build:netlify`（50 项资源零残留巡检）全部通过。
 
 ## 2026-12-25 13:13 北京时间 · 国内扩展 AI 矩阵、防“抄内容不提品牌”质检、分平台发稿清单与 30 天冷启动试点（`feat/brand-diagnosis-entry` 分支）
 

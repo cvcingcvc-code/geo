@@ -141,3 +141,23 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await page.getByRole('button', { name: '报告样例' }).click()
   await expect(page.getByText('本轮覆盖情况')).toBeVisible()
 })
+
+test('演示账号下拉菜单左对齐且在品牌诊断页可连续切换角色', async ({ page }) => {
+  await page.goto('/demo')
+  await openPage(page, '品牌诊断')
+
+  await page.getByRole('button', { name: '账号与角色' }).click()
+  const iconXs = await page
+    .locator('.dropdown.right button svg:first-child')
+    .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().x)))
+  expect(iconXs.length).toBeGreaterThanOrEqual(5)
+  expect(Math.max(...iconXs) - Math.min(...iconXs)).toBeLessThanOrEqual(2)
+
+  for (const nextRole of ['运营', '审核人', '客户', '管理员']) {
+    if (nextRole !== '运营') await page.getByRole('button', { name: '账号与角色' }).click()
+    await page.getByRole('button', { name: '切换为' + nextRole }).click()
+    await expect(page.locator('.account b')).toHaveText(nextRole)
+    await expect(page.locator('.toast')).toContainText(`已切换为「${nextRole}」视角`)
+    expect(page.url()).toContain('page=diagnosis')
+  }
+})

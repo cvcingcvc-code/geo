@@ -148,7 +148,8 @@
 - [x] 上线发文前 5 维 GEO 质检与防违禁广告词拦截（`scoreDraftGeoQuality`）。
 - [x] 上线「5 步实战闭环体检看板」（`evaluateBusinessLoopHealth`），实时定位执行卡点并提供一键跳转。
 - [x] 归档落地部署、服务商 Key 清单、三端体验走查、文案分工、6 大问题第一方案、4 条 Plan B 退路、地推心态及五大类 12 项全周期风险防控矩阵（`docs/LAUNCH_PLAYBOOK.md`、`docs/RISK_AND_CONTINGENCY_PLAYBOOK.md` 与 8 页 A4 中文 PDF `docs/基连互动GEO_落地部署与实战运营手册.pdf`），逐页视觉复核排版并链接至 `README.md`。
-- [x] 完整 `npm run verify`（154/154 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
+- [x] 修复右上角演示角色下拉菜单图标右偏与透底 Bug，补齐角色切换防连点 loading、初始登录竞态保护、`/demo/` 路径保留、引擎加载状态提示及切换成功 Toast，新增桌面与 360px 回归用例。
+- [x] 完整 `npm run verify`（154/154 单测 + 40/40 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
 
 
 
