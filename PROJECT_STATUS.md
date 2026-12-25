@@ -7,6 +7,7 @@
 - **事实驱动官网 FAQ/Schema + 3 渠道实证稿包**（`shared/geo-remediation.ts`、`web/pages/DiagnosisIteration.tsx`）：自动提取当前企业品牌知识库中「已审核 · 可公开」的真实事实，带 `[事实编号]` 锚定进官网 FAQ、`FAQPage` JSON-LD 以及 **微信公众号（元宝）/ 知乎问答（千问/DeepSeek）/ 今日头条（豆包/百度）** 三套可直接发稿的实证模板；无已审事实时诚实提示先补事实，绝不杜撰。
 - **发文前 GEO 质检与违禁广告词拦截**（`scoreDraftGeoQuality`）：按 5 项实证指标实时打分（首段 160 字品牌强绑定、TL;DR 结论前置、量化/已审证据、零夸大违禁广告词、官网母本锚定），自动拦截「全网第一 / 100%保证」等降权违规表述。
 - **5 步实战闭环体检看板**（`evaluateBusinessLoopHealth`、`web/pages/Diagnosis.tsx`、`web/pages/DiagnosisTrace.tsx`、`web/pages/DiagnosisIteration.tsx`）：实时扫描当前企业 5 个关键执行环节（基线封存 → 权威事实库 → 官网 7 项自检 → 分平台发布核验 → 14/30 天同入口可比复测），高亮当前首要卡点并提供一键直达按钮；同时明确声明完成整改动作不直接增加覆盖，最终以复测独立问题命中为准。
+- **落地部署、服务商 Key 接入与文案分工手册归档**（`docs/LAUNCH_PLAYBOOK.md`、`README.md`）：完整记录 Docker 单机持久卷 / Node 24 裸机 / Netlify 演示三套部署步骤、6 家服务商服务端 `.env` 密钥清单与启用顺序、电脑/iPhone/微信三端 8 项体验走查清单，以及「客户出事实 + 系统出初稿 + 运营精修 + 客户双审发布」文案分工 SOP（不含任何真实秘密值）。
 - **本地全量验证结果**：`npm run format:check`、`npm run build`（0 告警）、**154 / 154 项**单元与集成测试、**38 / 38 项**桌面与 360px 移动端 Playwright 端到端测试、`npm run build:netlify`（版本 `b9adf8d07b8fd4fc007e`，50 项资源零残留巡检）全部通过。
 
 ## 2026-12-25 13:13 北京时间 · 国内扩展 AI 矩阵、防“抄内容不提品牌”质检、分平台发稿清单与 30 天冷启动试点（`feat/brand-diagnosis-entry` 分支）
