@@ -147,7 +147,7 @@
 - [x] 整改 FAQ、JSON-LD 与 3 渠道实证稿包（公众号 / 知乎 / 头条）自动锚定品牌知识库已审可公开事实（绝不虚构）。
 - [x] 上线发文前 5 维 GEO 质检与防违禁广告词拦截（`scoreDraftGeoQuality`）。
 - [x] 上线「5 步实战闭环体检看板」（`evaluateBusinessLoopHealth`），实时定位执行卡点并提供一键跳转。
-- [x] 归档落地部署、服务商 Key 清单、三端体验走查与文案分工手册（`docs/LAUNCH_PLAYBOOK.md`），并链接至 `README.md`。
+- [x] 归档落地部署、服务商 Key 清单、三端体验走查、文案分工、6 大问题第一方案、4 条 Plan B 退路与地推心态手册（`docs/LAUNCH_PLAYBOOK.md` 与 7 页 A4 中文 PDF `docs/基连互动GEO_落地部署与实战运营手册.pdf`），逐页视觉复核排版并链接至 `README.md`。
 - [x] 完整 `npm run verify`（154/154 单测 + 38/38 双端 E2E）与 `npm run build:netlify`（50 项资源核验）全部通过。
 
 
