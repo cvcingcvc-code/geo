@@ -62,3 +62,8 @@
 - **Netlify 静态演示包零残留校验**（[check-netlify.mjs](../scripts/check-netlify.mjs)）：已将 `diagnosis_schedules`、`consultation_leads`、`website_audits`、`sampling_drafts`、`project_memberships`、`billing_orders` 共 6 张新表纳入 0 行纯净度核验。
 - **自动化回归**：运行格式化、类型检查、`npm run build:netlify`（42 项资源通过）、29 项安全/权限/隐私/限流/备份/诊断单元测试（含跨项目 IDOR 越权拦截新增用例）以及 Playwright 桌面 + 360px 移动端 `privacy.spec.ts` / `diagnosis.spec.ts`（4/4 通过）。
 
+## 首月经营记录
+
+`016_customer_outcomes.sql` 只保存项目内的客户确认汇总数、来源类型、时间范围及版本标识。服务端拒绝额外字段。只有当前项目客户可提交，更正追加新版本，过期版本提交会被拒绝。项目成员可以在驾驶舱看到汇总，客户可单独下载 CSV。请按商业资料保管下载文件和含这些数据的服务端备份。
+
+本功能不读取站点统计或销售系统的账号、凭据和明细。经营数据不随诊断证据包、定时报告或飞书推送自动发送。演示包检查要求 `customer_outcomes` 为零行，公开演示请只填模拟数字。
