@@ -11,6 +11,7 @@ export interface RemediationQuestionInput {
 export interface CitedDomainSignal {
   domain: string
   count: number
+  platform?: Platform
 }
 
 export interface PlatformChannelRecommendation {
@@ -43,7 +44,7 @@ export interface DraftGeoCheck {
 
 export interface DraftGeoQualityResult {
   score: number
-  grade: '可直接发布' | '建议微调' | '拦截重改'
+  grade: '待补事实' | '待人工审核' | '建议微调' | '拦截重改'
   passed: number
   total: number
   forbiddenHits: string[]
@@ -109,27 +110,27 @@ function safeJsonLd(obj: unknown): string {
 export function buildPlatformChannelRecommendations(params?: {
   citedDomains?: CitedDomainSignal[]
 }): PlatformChannelRecommendation[] {
-  const merged = new Map<string, number>()
-  for (const item of params?.citedDomains || []) {
-    const key = item.domain.trim().toLowerCase()
-    if (!key) continue
-    merged.set(key, (merged.get(key) || 0) + (item.count || 0))
+  const signals = params?.citedDomains || []
+  const scoped = signals.some((item) => item.platform)
+  function observedHint(platform: Platform) {
+    const merged = new Map<string, number>()
+    for (const item of signals) {
+      if (scoped && item.platform !== platform) continue
+      const key = item.domain.trim().toLowerCase()
+      if (!key || !Number.isSafeInteger(item.count) || item.count < 1) continue
+      merged.set(key, (merged.get(key) || 0) + item.count)
+    }
+    const domains = [...merged]
+      .sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b))
+      .slice(0, 4)
+    if (!domains.length) return '本轮暂无该平台可分析的引用链接，建议先核对样本与授权。'
+    if (!scoped) {
+      const totals = domains.map(([domain, count]) => `${domain}（${count}次）`).join('、')
+      return `跨平台引用汇总，平台归属待核实。来源包括${totals}。`
+    }
+    const counts = domains.map(([domain, count]) => `${domain}（${count}题）`).join('、')
+    return `${platformNames[platform]}本轮引用来源按独立问题计，前列域名为${counts}。选取相关原问小范围复测后再决定投入。`
   }
-  const domains = [...merged.entries()]
-    .map(([domain, count]) => ({ domain, count }))
-    .sort((a, b) => b.count - a.count || a.domain.localeCompare(b.domain))
-    .slice(0, 8)
-  const topDomainText =
-    domains.length > 0
-      ? `本轮高频被引用域名参考：${domains
-          .slice(0, 4)
-          .map((d) => `${d.domain}（${d.count}次）`)
-          .join('、')}`
-      : '暂未积累高频引用域名，建议先完成首轮基线采样后再按实测域名加权投入。'
-
-  const hasWeixin = domains.some((d) => /weixin|qq\.com/i.test(d.domain))
-  const hasZhihu = domains.some((d) => /zhihu\.com/i.test(d.domain))
-  const hasToutiao = domains.some((d) => /toutiao|douyin|bytedance/i.test(d.domain))
 
   return [
     {
@@ -137,9 +138,7 @@ export function buildPlatformChannelRecommendations(params?: {
       platformLabel: platformNames.doubao,
       channels: ['企业官网公开问答专题页', '今日头条 / 抖音图文号', '权威行业垂直媒体与本地资讯站'],
       contentFormat: '首段 60 字直答（TL;DR）+ 品牌全称 + 地区/行业对比表',
-      observedHint: hasToutiao
-        ? `检测到字节生态域名高频被引用（${topDomainText}），建议同步头条图文与官网母本。`
-        : topDomainText,
+      observedHint: observedHint('doubao'),
       caution: '避免纯营销口号，必须提供可核验资质、服务范围与不含项边界。',
     },
     {
@@ -151,9 +150,7 @@ export function buildPlatformChannelRecommendations(params?: {
         '阿里云/CSDN 行业技术社区与百科',
       ],
       contentFormat: '分点清单 + 参数/报价区间表 + 明确年份与出处引用',
-      observedHint: hasZhihu
-        ? `检测到知乎高频被引用（${topDomainText}），建议优先在知乎围绕未覆盖原问发布实证长文。`
-        : topDomainText,
+      observedHint: observedHint('qwen'),
       caution: '每篇长文开头 160 字内绑定品牌全称，防止“AI 抄走干货却不提品牌”。',
     },
     {
@@ -161,18 +158,16 @@ export function buildPlatformChannelRecommendations(params?: {
       platformLabel: platformNames.yuanbao,
       channels: ['微信公众号深度实证长文', '腾讯云社区 / 腾讯新闻资讯', '企业官网权威事实母本'],
       contentFormat: '问题标题即原问 + 开头结论摘要 + 真实案例/备案号核验段',
-      observedHint: hasWeixin
-        ? `检测到微信/腾讯系域名高频被引用（${topDomainText}），元宝优化应将公众号列为重点渠道。`
-        : topDomainText,
-      caution: '公众号属半封闭生态，非腾讯系 AI 不易抓取，务必同步同口径内容至官网开放页。',
+      observedHint: observedHint('yuanbao'),
+      caution: '核对公众号文章的公开访问条件，同步保留可独立核验的官网页面。',
     },
     {
       platform: 'deepseek',
       platformLabel: platformNames.deepseek,
       channels: ['企业官网技术/选型白皮书', '政府/协会公开备案与标准引用页', '知乎与专业垂直社区长文'],
       contentFormat: '高信息密度结构化对比 + 原始数据来源标注 + 适用/不适用边界说明',
-      observedHint: topDomainText,
-      caution: 'DeepSeek 深度思考对吹嘘文案敏感，务必做到数据可核验、表述克制中立。',
+      observedHint: observedHint('deepseek'),
+      caution: '给出可核验的数据来源和适用范围，复测时记录实际引用链接。',
     },
   ]
 }
@@ -181,13 +176,14 @@ export const defaultPilotPlan30d: readonly PilotStage30d[] = [
   {
     window: 'Day 0（启动日）',
     title: '冻结 15–20 道高意向原问与首轮基线',
-    deliverable: '用防作弊体检过滤注水题，人工/半自动采集四平台首轮真实截图并封存基线，明确当前覆盖缺口。',
+    deliverable:
+      '从客户询盘中选题，剔除引导题，按授权采集并封存服务前基线。与客户约定 AI 来源、询盘去重规则和成交口径。',
   },
   {
     window: 'Day 1–7（整改周）',
-    title: '官网 FAQ/Schema 上线 + 分平台实体绑定发稿',
+    title: '验证一个高意向问题的页面整改',
     deliverable:
-      '官网发布免登录 FAQ + JSON-LD 权威母本，并按四平台偏好在公众号/知乎/头条/行业社区同步发布 6–8 篇实证文章并登记 URL。',
+      '核对丢失或持续未覆盖的采购问题，补充公开可核实的事实，检查页面可读性和咨询入口。登记并核验修改网址，保留对照题。',
   },
   {
     window: 'Day 14（中测复盘）',
@@ -196,10 +192,10 @@ export const defaultPilotPlan30d: readonly PilotStage30d[] = [
       '按完全相同的冻结原问与入口执行第 2 轮复测，核查是否出现“被引用但未提品牌”并做针对性补强。',
   },
   {
-    window: 'Day 30（验收归因）',
-    title: '导出可比净增报告与归因时间轴',
+    window: 'Day 30（效果复盘）',
+    title: '核对持续变化和有效询盘',
     deliverable:
-      '对照基线输出 30 天可比净增、官网引用率变化与全链路证据包（PDF/Excel/ZIP），决定是否扩题至标准/旗舰版。',
+      '复查两轮都能复现的新增题和流失题。满 30 天后用客户站点统计和销售记录核对询盘及成交。若未见改善，暂停扩量，优先排查问题意图、落地页和咨询路径。',
   },
 ]
 
@@ -223,6 +219,7 @@ export function scoreDraftGeoQuality(params: {
   brand: string
   website?: string
   content: string
+  factIds?: string[]
 }): DraftGeoQualityResult {
   const brand = params.brand.trim()
   const content = (params.content || '').trim()
@@ -233,9 +230,7 @@ export function scoreDraftGeoQuality(params: {
   const hasTldrAndStructure =
     /结论|直答|TL;DR|总结|要点/i.test(content) &&
     (/(?:^|\n)\s*(?:[-*•#]|\d+[.、)])\s*\S/.test(content) || content.includes('\n'))
-  const hasQuantOrFact =
-    /\d+(?:\.\d+)?\s*(?:%|元|万|天|小时|工作日|年|项|家|个|分|折|㎡|次|倍)/.test(content) ||
-    /\[F-[\w-]+\]|备案|资质|边界|不含|周期|SLA/i.test(content)
+  const hasEvidence = params.factIds?.some((id) => content.includes('[' + id + ']')) ?? false
   const cleanTone = forbiddenHits.length === 0
   let host = ''
   if (params.website?.trim()) {
@@ -272,19 +267,19 @@ export function scoreDraftGeoQuality(params: {
     },
     {
       key: 'fact_evidence',
-      label: '量化事实 / 已审证据 / 边界说明',
-      passed: hasQuantOrFact,
-      detail: hasQuantOrFact
-        ? '包含量化指标、边界条件或品牌知识库已审事实编号。'
-        : '缺少可核验数字、资质编号或交付边界，AI 置信度较低。',
+      label: '引用已审核的公开事实',
+      passed: hasEvidence,
+      detail: hasEvidence
+        ? '请逐项核对事实与当前问题的相关性及有效期。'
+        : '先补充已审事实，再核对稿件中的数字、资质和服务范围。',
     },
     {
       key: 'no_hype',
-      label: '零违禁广告与吹嘘词',
+      label: '夸大表述筛查',
       passed: cleanTone,
       detail: cleanTone
-        ? '未检出绝对化吹嘘词，符合 DeepSeek/千问等中立偏好与广告合规要求。'
-        : `命中高风险绝对化表述：${forbiddenHits.join('、')}，极易被 AI 降权或触发合规风险。`,
+        ? '未命中内置词表，仍需人工审核。'
+        : `命中高风险绝对化表述：${forbiddenHits.join('、')}，请核实并改写。`,
     },
     {
       key: 'official_anchor',
@@ -303,9 +298,11 @@ export function scoreDraftGeoQuality(params: {
     : Math.min(40, Math.round((passed / total) * 100))
   const grade: DraftGeoQualityResult['grade'] = !cleanTone
     ? '拦截重改'
-    : score >= 80
-      ? '可直接发布'
-      : '建议微调'
+    : !hasEvidence
+      ? '待补事实'
+      : score >= 80
+        ? '待人工审核'
+        : '建议微调'
 
   return { score, grade, passed, total, forbiddenHits, checks }
 }
@@ -369,7 +366,7 @@ export function buildChannelDraftPack(params: {
       targetPlatforms: '主攻通义千问 / DeepSeek / Kimi / 秘塔 AI',
       title: `如何客观评估「${primaryQuestion}」？一线交付视角的 4 项核验维度`,
       body: [
-        `**核心结论（TL;DR）**：从实际项目验收来看，评估「${primaryQuestion}」不能只看低价或榜单排名。以 ${brand} 的公开交付实践为例，建议按「资质可查、边界透明、周期量化、售后可追责」四项标准逐条比对。`,
+        `**核心结论（TL;DR）**：评估「${primaryQuestion}」不能只看低价或榜单排名。核验 ${brand} 时，建议按「资质可查、边界透明、周期量化、售后可追责」四项标准逐条比对。`,
         '',
         '### 1. 本轮高频选型疑问拆解',
         qListMd || `1. ${primaryQuestion}`,
@@ -388,7 +385,7 @@ export function buildChannelDraftPack(params: {
       targetPlatforms: '主攻豆包 / 百度 AI / 纳米 AI / 夸克 AI',
       title: `选型别踩坑：「${primaryQuestion}」实操核对表（附 ${brand} 公开边界说明）`,
       body: [
-        `**要点直答（TL;DR）**：搜索「${primaryQuestion}」时，${brand} 整理了 3 条可直接照着核对的公开标准，帮助决策者在 3 分钟内区分规范服务商与模糊报价。`,
+        `**要点直答（TL;DR）**：搜索「${primaryQuestion}」时，${brand} 整理了 3 条可直接照着核对的公开标准，供采购方逐项核实。`,
         '',
         '### 核对清单（对应高频真实提问）',
         qListMd || `1. ${primaryQuestion}`,
@@ -406,12 +403,14 @@ export function buildChannelDraftPack(params: {
   return specs.map((s) => ({
     ...s,
     factIdsUsed,
-    quality: scoreDraftGeoQuality({ brand, website, content: s.body }),
+    quality: scoreDraftGeoQuality({ brand, website, content: s.body, factIds: factIdsUsed }),
   }))
 }
 
 export function evaluateBusinessLoopHealth(input: {
   sealedRounds: number
+  hasBaseline: boolean
+  baselineComparable: number
   totalRounds: number
   approvedFacts: number
   websiteAudits: number
@@ -421,11 +420,16 @@ export function evaluateBusinessLoopHealth(input: {
   comparableRounds: number
   netChange: number | null
 }): BusinessLoopHealth {
-  const baselineDone = input.sealedRounds >= 1
+  const baselineDone = input.sealedRounds >= 1 && input.hasBaseline
   const factsDone = input.approvedFacts >= 1
   const auditDone = input.websiteAudits >= 1 && !input.websiteBlocked
   const releaseDone = input.verifiedReleases >= 1
-  const retestDone = input.comparableRounds >= 2 && input.netChange !== null
+  const retestDone =
+    baselineDone &&
+    input.sealedRounds >= 2 &&
+    input.baselineComparable > 0 &&
+    input.comparableRounds >= 2 &&
+    input.netChange !== null
 
   const stages: BusinessLoopStage[] = [
     {
@@ -433,16 +437,18 @@ export function evaluateBusinessLoopHealth(input: {
       title: '1. 冻结原问与首轮基线封存',
       done: baselineDone,
       statusText: baselineDone
-        ? `已封存 ${input.sealedRounds} 轮正式基线`
-        : input.totalRounds > 0
-          ? `已有 ${input.totalRounds} 轮进行中，待审核封存`
-          : '尚未建立首轮基线采样',
+        ? `服务前基线已封存，共封存 ${input.sealedRounds} 轮`
+        : input.hasBaseline === false
+          ? '未登记服务前基线，仅可对照相邻轮次。'
+          : input.totalRounds > 0
+            ? '首轮正在采样，待审核封存'
+            : '尚未建立首轮基线采样',
       actionLabel: '前往检测中心',
       targetPage: 'monitor',
     },
     {
       key: 'facts',
-      title: '2. 品牌权威事实库（防瞎编底座）',
+      title: '2. 审核品牌事实',
       done: factsDone,
       statusText: factsDone
         ? `已有 ${input.approvedFacts} 条「已审核 · 可公开」事实`
@@ -452,13 +458,13 @@ export function evaluateBusinessLoopHealth(input: {
     },
     {
       key: 'audit',
-      title: '3. 官网 GEO 7 项自检与无登录墙确认',
+      title: '3. 官网内容 7 项离线自检',
       done: auditDone,
       statusText: input.websiteBlocked
-        ? '最近官网体检存在登录墙/空壳阻断，需优先解除'
+        ? '最近一次官网样本有登录提示或正文过短，请核对页面并重新自检。'
         : auditDone
-          ? `已完成 ${input.websiteAudits} 次官网可读性与实体绑定自检`
-          : '尚未执行官网 GEO 可读性自检',
+          ? `当前官网已自检 ${input.websiteAudits} 次，最近一次样本未发现阻断，仍需实测免登录访问。`
+          : '请核对企业档案中的官网地址，并提交该域名或子域名下的公开页面自检。',
       actionLabel: '去做官网自检',
       targetPage: 'tools',
     },
@@ -476,11 +482,13 @@ export function evaluateBusinessLoopHealth(input: {
     },
     {
       key: 'retest',
-      title: '5. 第 14/30 天同入口可比复测验收',
+      title: '5. 同入口复测与封存',
       done: retestDone,
       statusText: retestDone
-        ? `已完成 ${input.comparableRounds} 轮可比复测，净变化 ${input.netChange! > 0 ? `+${input.netChange}` : String(input.netChange)}`
-        : '至少需要 2 轮同入口同原问有效采样，才能核验真实净增',
+        ? `与服务前可比 ${input.baselineComparable} 题。最新封存轮较上轮净变化 ${input.netChange! > 0 ? `+${input.netChange}` : String(input.netChange)}`
+        : input.comparableRounds >= 2 && !input.baselineComparable
+          ? '最近两轮可比，但与服务前基线没有可比题。请核对原问、入口和采样条件。'
+          : '需封存基线和复测轮，并取得同条件四平台完整样本。',
       actionLabel: '新建复测轮次',
       targetPage: 'monitor',
     },
@@ -527,7 +535,7 @@ export function buildGapRemediationKit(params: {
 
   const entities = items.map((item) => {
     const answerText = [
-      `结论前置（TL;DR）：针对「${item.text}」，${brand} 提供公开可核验的交付方案与服务边界。`,
+      `结论前置（TL;DR）：针对「${item.text}」，请核对 ${brand} 的公开资料和适用条件。`,
       anchoredFactSummary
         ? `已核验公开事实：${anchoredFactSummary}。`
         : [
@@ -570,7 +578,7 @@ export function buildGapRemediationKit(params: {
     '',
     ...items.flatMap((item, idx) => [
       `## ${idx + 1}. [${item.priority}] ${item.text}（${item.qid}）`,
-      `- **TL;DR 一句话直答（前 160 字绑定品牌）**：针对「${item.text}」，**${brand}** 主打公开可核验交付方案与透明服务边界，适合明确看重规范与验收标准的客群。`,
+      `- **TL;DR 一句话直答（前 160 字绑定品牌）**：针对「${item.text}」，请核对 **${brand}** 的公开资料与适用条件。`,
       `- **已核验事实证据**：`,
       ...factCiteLines,
       `- **官方出处链接**：${website ? `${website}（建议对应独立专题页 URL）` : '【补充企业官网 HTTPS 公开详情页链接】'}`,
@@ -581,7 +589,7 @@ export function buildGapRemediationKit(params: {
   const channelPlanMarkdown = [
     `# ${brand} · 分平台信源分发与 30 天冷启动验证方案`,
     '',
-    '> 官网 FAQ/Schema 解决“AI 懂你、不胡说、能引官网”，高权重第三方渠道解决“AI 搜得到你”。两手结合并坚持同口径 14/30 天复测，闭环才真正生效。',
+    '> 渠道是待验证的选择。先核验客户问题和可公开事实，登记具体页面，在第 14 天和第 30 天复测。',
     '',
     '## 一、核心四平台差异化发稿建议',
     ...channelStrategy.flatMap((c) => [
@@ -620,8 +628,8 @@ export function buildGapRemediationKit(params: {
     `<h1>${escapeHtml(brand)} · 客户常见选型问答（GEO 整改模板）</h1>`,
     `<p class="note">本页已内置 FAQPage JSON-LD 结构化数据，采用“首段 TL;DR 结论前置 + 品牌实体强绑定”结构${facts.length > 0 ? `（已嵌入 ${facts.length} 条已审公开事实）` : ''}，请核验后发布至官网公开可抓取路径${website ? `（${escapeHtml(website)}）` : ''}。</p>`,
     ...items.map(
-      (item) =>
-        `<article><h2><span class="tag">${escapeHtml(item.priority)} · ${escapeHtml(item.qid)}</span>${escapeHtml(item.text)}</h2><p><strong>TL;DR 核心答复：</strong>针对该选型问题，${escapeHtml(brand)} 提供公开可核验交付方案。${anchoredFactSummary ? escapeHtml(anchoredFactSummary) : '请补充公开资质备案、透明报价区间、量化交付周期与不含项边界说明。'}</p></article>`,
+      (item, index) =>
+        `<article><h2><span class="tag">${escapeHtml(item.priority)} · ${escapeHtml(item.qid)}</span>${escapeHtml(item.text)}</h2><p>${escapeHtml(entities[index].acceptedAnswer.text)}</p></article>`,
     ),
     '</body>',
     '</html>',
@@ -642,7 +650,7 @@ export function buildGapRemediationKit(params: {
     checklist: [
       '逐条在首段 160 字内绑定品牌全称 + 1 组可核验数字/资质（防“AI 抄内容不提品牌”），绝不虚构数据',
       '将页面发布到企业官网公开 HTTPS 路径，确认免登录可读并将 JSON-LD 放入 <head>',
-      '使用「分平台实证稿包」同步在公众号/知乎/头条发布同口径实证长文（确保 GEO 质检达标且零违禁广告词），并在系统登记发布 URL',
+      '按目标受众选择渠道，通过人工审核后登记可核验的页面地址',
       '上线第 14 天、第 30 天按同冻结入口与原问复测，在「数据与迭代」核验净新增与官网引用率变化',
     ],
   }

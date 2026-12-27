@@ -26,9 +26,13 @@ type FilterMode = 'all' | 'gaps' | 'official'
 export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitchTools?: () => void }) {
   const { state, ops, canReview, go, act, notify, handle } = useApp()
   const rounds = state?.rounds || []
-  const [rid, setRid] = useState<string>(rounds[0]?.id || '')
-  const [trace, setTrace] = useState<TraceData | null>(null)
-  const [benchmarks, setBenchmarks] = useState<CompetitorBenchmarks | null>(null)
+  const [selectedRid, setRid] = useState<string>(rounds[0]?.id || '')
+  const selectedRound = rounds.find((r) => r.id === selectedRid) ?? rounds[0]
+  const rid = selectedRound?.id || ''
+  const [loadedTrace, setTrace] = useState<TraceData | null>(null)
+  const [loadedBenchmarks, setBenchmarks] = useState<CompetitorBenchmarks | null>(null)
+  const trace = loadedTrace?.rid === rid ? loadedTrace : null
+  const benchmarks = (ops || canReview) && loadedBenchmarks?.rid === rid ? loadedBenchmarks : null
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [filter, setFilter] = useState<FilterMode>('all')
@@ -41,12 +45,6 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
   const [savingFreq, setSavingFreq] = useState(false)
 
   useEffect(() => {
-    if (rounds.length && !rounds.some((r) => r.id === rid)) {
-      setRid(rounds[0].id)
-    }
-  }, [rounds, rid])
-
-  useEffect(() => {
     if (currentSchedule) {
       setFreq(currentSchedule.frequency)
       setFreqNote(currentSchedule.note)
@@ -54,14 +52,15 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
   }, [currentSchedule?.frequency, currentSchedule?.note])
 
   useEffect(() => {
+    setTrace(null)
+    setBenchmarks(null)
+    setLoadError('')
     if (!state?.project.id || !rid) {
-      setTrace(null)
-      setBenchmarks(null)
+      setLoading(false)
       return
     }
     let cancelled = false
     setLoading(true)
-    setLoadError('')
     request<TraceData>(`/projects/${state.project.id}/diagnosis-trace/${rid}`)
       .then((data) => {
         if (!cancelled) setTrace(data)
@@ -80,8 +79,6 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
         .catch(() => {
           if (!cancelled) setBenchmarks(null)
         })
-    } else {
-      setBenchmarks(null)
     }
     return () => {
       cancelled = true
@@ -128,17 +125,24 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
 
   if (props.mode === 'knowledge') {
     const facts = state?.facts || []
-    const approvedFacts = facts.filter((f) => Boolean(f.reviewed && f.publishable))
+    const now = Date.now()
+    const publicIds = new Set((state?.validFacts || []).filter((f) => f.expires > now).map((f) => f.id))
     const materials = state?.materials || []
     const materialById = new Map(materials.map((m) => [m.id, m]))
     const refs = trace?.highCitationRefs || []
+    function factStatus(fact: (typeof facts)[number]) {
+      if (publicIds.has(fact.id)) return '已审核 · 可公开'
+      if (facts.some((f) => f.label === fact.label && f.version > fact.version)) return '已被新版替代'
+      if (fact.expires <= now) return '已过期'
+      return fact.reviewed ? '已审核 · 内部' : '待审核'
+    }
 
     return (
       <section className="diag-panel" aria-label="品牌知识库与高引用参考">
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
             <h2>品牌知识库与高引用参考</h2>
-            <small>汇总当前企业调研中心已核验事实，以及本轮 AI 回答中高频出现的公开引用链接。</small>
+            <small>核对当前企业的事实版本、有效期，以及本轮 AI 回答引用的公开链接。</small>
           </div>
           <div className="actions">
             <Button className="small" onClick={() => go('research')}>
@@ -159,7 +163,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
               品牌知识库（调研中心事实汇总）
             </h3>
             <Tag tone="ok">
-              可公开已审 {approvedFacts.length} / 共 {facts.length} 条 · 材料 {materials.length} 份
+              可公开已审 {publicIds.size} / 共 {facts.length} 条 · 材料 {materials.length} 份
             </Tag>
           </div>
           {facts.length === 0 ? (
@@ -171,13 +175,10 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
             <div className="diag-kb-list">
               {facts.slice(0, 12).map((fact) => {
                 const mat = materialById.get(fact.material)
-                const ready = Boolean(fact.reviewed && fact.publishable)
                 return (
                   <div key={fact.id} className="diag-kb-card">
                     <div className="diag-kb-top">
-                      <Tag tone={ready ? 'ok' : 'warn'}>
-                        {ready ? '已审核 · 可公开' : fact.reviewed ? '已审核 · 内部' : '待审核'}
-                      </Tag>
+                      <Tag tone={publicIds.has(fact.id) ? 'ok' : 'warn'}>{factStatus(fact)}</Tag>
                       <span className="diag-kb-id">
                         {fact.id} · v{fact.version}
                       </span>
@@ -185,6 +186,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
                     <p className="diag-kb-claim">{fact.content}</p>
                     <div className="diag-q-meta">
                       <span>标签：{fact.label || '通用事实'}</span>
+                      <span>有效期至 {fmt(fact.expires)}</span>
                       <span>来源：{mat?.category || '企业资料'}</span>
                       <span>授权：{mat?.permission || '见原资料'}</span>
                     </div>
@@ -210,7 +212,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
               >
                 {rounds.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.label}（{entries[r.entry]}）
+                    第 {r.no} 轮 · {r.label}（{entries[r.entry]}）
                   </option>
                 ))}
               </select>
@@ -250,11 +252,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
 
   const oc = trace?.officialCitation
   const ocText =
-    !oc || oc.status === 'no_website'
-      ? '未配官网'
-      : oc.status === 'pending'
-        ? '待核（无有效采样）'
-        : `${oc.rate}%`
+    !oc || oc.status === 'no_website' ? '未配官网' : oc.status === 'pending' ? '待核' : `${oc.rate}%`
 
   return (
     <section className="diag-panel" aria-label="逐题溯源与官网引用率">
@@ -275,7 +273,8 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
             >
               {rounds.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.label}（{entries[r.entry]} · {r.sealed ? '已封存' : '进行中'}）
+                  第 {r.no} 轮 · {r.label}（{entries[r.entry]} · {r.scope === 'explore' ? '探索 · ' : ''}
+                  {r.sealed ? '已封存' : '进行中'}）
                 </option>
               ))}
             </select>
@@ -292,20 +291,12 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
 
       {rounds.length > 0 && (
         <DiagnosisIterationPanel
+          key={state.project.id + ':' + selectedRound?.entry}
           selectedRid={rid}
+          selectedEntry={selectedRound?.entry}
           onSelectRound={setRid}
           onSwitchTools={props.onSwitchTools}
-          citedDomains={
-            trace?.highCitationRefs?.map((ref) => {
-              let domain = ref.url
-              try {
-                domain = new URL(ref.url).hostname.replace(/^www\./, '')
-              } catch {
-                domain = ref.url
-              }
-              return { domain, count: ref.questionCount }
-            }) || []
-          }
+          citedDomains={trace?.citedDomains}
         />
       )}
 
@@ -320,7 +311,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
           {trace && (
             <div className="diag-trace-kpis">
               <div className="diag-trace-kpi">
-                <small>自然发现已搜到</small>
+                <small>{selectedRound?.scope === 'explore' ? '探索样本已搜到' : '自然发现已搜到'}</small>
                 <strong>
                   {trace.foundCount} / {trace.questions.length}
                 </strong>
@@ -331,11 +322,14 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
                 <strong>{ocText}</strong>
                 <span>
                   {oc?.status === 'ready'
-                    ? `${oc.citedQuestions} / ${oc.effectiveQuestions} 有效题引用 ${oc.host}（${oc.pendingQuestions} 题待核不计分母）`
+                    ? `${oc.citedQuestions} / ${oc.effectiveQuestions} 题在可分析回答中引用了 ${oc.host}。另有 ${oc.pendingQuestions} 题无可分析副本，已排除。`
                     : oc?.status === 'no_website'
-                      ? '请在企业档案补充官网地址后再计算'
-                      : '空格归待核，不计入有效分母'}
+                      ? '本轮冻结时未配置有效官网，请在下轮前补充档案。'
+                      : '暂无可分析的有效回答，请核对采样、引用分析授权和留存期限。'}
                 </span>
+                {oc?.status === 'ready' && oc.partialUncitedQuestions > 0 && (
+                  <span>分母中有 {oc.partialUncitedQuestions} 题尚未观察到官网链接，部分平台仍待核。</span>
+                )}
               </div>
               <div className="diag-trace-kpi">
                 <small>四平台均未搜到</small>
@@ -368,7 +362,8 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
                       <span>首推格数：{entity.firstRecommend}</span>
                       <span>被推荐格：{entity.recommended}</span>
                       <span>
-                        口碑：正向 {entity.positive} / 中立 {entity.neutral} / 风险 {entity.risk}
+                        所在回答整体语气：正向 {entity.positive} / 中立 {entity.neutral} / 风险{' '}
+                        {entity.risk}
                       </span>
                     </div>
                     {entity.topDomains.length > 0 && (
@@ -493,6 +488,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
                         <span>主题：{q.topic}</span>
                         <span>类型：{q.kind}</span>
                         <span>有效采样：{q.valid}/4</span>
+                        <span>可分析引用：{q.details.length}/4</span>
                       </div>
                     </div>
                     {(q.result === 'NOT_FOUND' || q.result === 'PENDING') && ops && (
@@ -534,7 +530,7 @@ export function DiagnosisTraceView(props: { mode: 'trace' | 'knowledge'; onSwitc
                           {d.citations.length > 0 && (
                             <div className="diag-trace-links">
                               <span>引用来源：</span>
-                              {d.citations.slice(0, 3).map((url) => (
+                              {d.citations.map((url) => (
                                 <a
                                   key={url}
                                   href={url}

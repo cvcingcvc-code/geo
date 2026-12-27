@@ -54,6 +54,7 @@ import { addQuestion, questions, counts, trial, transition, importCSV, extract }
 import { type Ctx, memberList, revoke, audit } from './auth'
 import { ensure, json } from './db'
 import { project, saveProject } from './services/enterprise'
+import { confirmCustomerOutcomes, customerOutcomes } from './services/customer-outcomes'
 import {
   deleteSamplingDraft,
   getDiagnosisSchedule,
@@ -121,6 +122,7 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   删除采样草稿: deleteSamplingDraft,
   创建会员订单: createBillingOrder,
   确认收款开通: confirmBillingOrder,
+  确认首月实绩: confirmCustomerOutcomes,
   取消或作废订单: cancelBillingOrder,
   更新档案: saveProject,
   移除成员: revoke,
@@ -157,6 +159,7 @@ export function dispatch(ctx: Ctx, body: unknown) {
   })
 }
 export function workspace(ctx: Ctx, query: Record<string, string>) {
+  const profile = project(ctx)
   const all = questions(ctx)
   const history = ctx.db.all<{
     qid: string
@@ -205,7 +208,8 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
     facts: facts(ctx),
     research: researchReport(ctx),
     diagnosisSchedule: getDiagnosisSchedule(ctx),
-    project: project(ctx),
+    project: profile,
+    customerOutcomes: customerOutcomes(ctx, profile),
     role: ctx.role,
     members: memberList(ctx),
     logs:

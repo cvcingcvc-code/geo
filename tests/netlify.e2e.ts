@@ -146,6 +146,36 @@ test('按平台查看覆盖、分享指定问题并区分缺少采样', async ({
 
 const runtimeScript = /\/assets\/runtime-[\w-]+\.js(?:\?.*)?$/
 
+test('演示引擎遇到临时下载故障时自动恢复，保留已选角色', async ({ page, context }) => {
+  let requests = 0
+  await context.route('**/assets/engine.wasm', async (route) => {
+    requests++
+    if (requests !== 1) return route.continue()
+    await expect(page.locator('.account b')).toHaveText('切换中…')
+    await route.fulfill({ status: 503 })
+  })
+  await page.goto('/demo/')
+  await switchTo(page, '客户')
+  await expect(page.locator('.donut b')).toHaveText('68')
+  await expect(btn(page, '重试连接')).toHaveCount(0)
+  expect(requests).toBe(2)
+})
+
+test('演示缓存校验失败阻止启动，资源恢复后可手动重试', async ({ page, context }) => {
+  let requests = 0
+  await context.route('**/assets/demo-cache.bin', (route) => {
+    requests++
+    return route.fulfill({ status: 200, body: 'corrupt' })
+  })
+  await page.goto('/demo/')
+  await expect(btn(page, '重试连接')).toBeVisible()
+  await expect(page.locator('.donut b')).toHaveText('68')
+  expect(requests).toBe(1)
+  await context.unroute('**/assets/demo-cache.bin')
+  await btn(page, '重试连接').click()
+  await switchTo(page, '客户')
+})
+
 async function inspectDashboard(page: Page, path: string) {
   await page.goto(path, { waitUntil: 'domcontentloaded' })
   await expect(page.locator('.donut b')).toHaveText('68')

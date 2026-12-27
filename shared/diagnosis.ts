@@ -487,7 +487,7 @@ export function urlMatchesHost(url: string, targetHost: string): boolean {
 export interface OfficialCitationSample {
   qid: string
   cells: Cells
-  /** 仅包含通过授权与非歧义校验的有效平台引用列表 */
+  /** 通过授权与非歧义校验后记录引用，空数组代表已分析且无链接，缺省代表无法分析。 */
   citationsByPlatform: Partial<Record<Platform, readonly string[]>>
 }
 
@@ -497,6 +497,7 @@ export interface OfficialCitationSummary {
   citedQuestions: number
   effectiveQuestions: number
   pendingQuestions: number
+  partialUncitedQuestions: number
   totalQuestions: number
   /** 百分比 0-100（保留 1 位小数），无有效分母或未配官网时为 null */
   rate: number | null
@@ -506,65 +507,43 @@ export interface OfficialCitationSummary {
 /**
  * 官网引用率（与品牌提及率严格分离）：
  * - 以独立问题为单位，同一问题多平台引用官网只计 1 题；
- * - 分母仅计至少有 1 个平台完成有效采样（非 UNKNOWN）的独立问题；
- * - 空格/无效采样归「待核」，不计入分母，不因发文、历史提及或重复尝试增加引用率。
+ * - 分母仅计至少有一格有效且可分析引用的独立问题；
+ * - 仅能分析部分平台且尚未观察到官网链接时，单列缺口，避免误读为四平台均未引用。
  */
 export function officialSiteCitationRate(
   website: string | undefined,
   samples: readonly OfficialCitationSample[],
 ): OfficialCitationSummary {
   const host = normalizeHost(website)
-  const totalQuestions = samples.length
-  const effective = samples.filter((item) => validCount(item.cells) > 0)
-  const effectiveQuestions = effective.length
-  const pendingQuestions = totalQuestions - effectiveQuestions
-
-  if (!host) {
-    return {
-      status: 'no_website',
-      host: '',
-      citedQuestions: 0,
-      effectiveQuestions,
-      pendingQuestions,
-      totalQuestions,
-      rate: null,
-      citedQids: [],
-    }
-  }
-
-  if (effectiveQuestions === 0) {
-    return {
-      status: 'pending',
-      host,
-      citedQuestions: 0,
-      effectiveQuestions: 0,
-      pendingQuestions,
-      totalQuestions,
-      rate: null,
-      citedQids: [],
-    }
-  }
-
+  const questions = new Set<string>()
+  let effectiveQuestions = 0
+  let partialUncitedQuestions = 0
   const citedQids: string[] = []
-  for (const item of effective) {
-    const hitOfficial = platforms.some((p) => {
-      const cell = item.cells[p]
-      if (!cell || cell === 'UNKNOWN') return false
-      const urls = item.citationsByPlatform[p] || []
-      return urls.some((u) => urlMatchesHost(u, host))
-    })
-    if (hitOfficial) citedQids.push(item.qid)
+  for (const item of samples) {
+    if (questions.has(item.qid)) continue
+    questions.add(item.qid)
+    const eligible = platforms.filter(
+      (p) => item.cells[p] && item.cells[p] !== 'UNKNOWN' && item.citationsByPlatform[p] !== undefined,
+    )
+    if (!eligible.length) continue
+    effectiveQuestions++
+    if (!host) continue
+    if (eligible.some((p) => item.citationsByPlatform[p]?.some((url) => urlMatchesHost(url, host))))
+      citedQids.push(item.qid)
+    else if (eligible.length < platforms.length) partialUncitedQuestions++
   }
 
   const citedQuestions = citedQids.length
-  const rate = Math.round((citedQuestions / effectiveQuestions) * 1000) / 10
+  const rate =
+    host && effectiveQuestions ? Math.round((citedQuestions * 1000) / effectiveQuestions) / 10 : null
   return {
-    status: 'ready',
+    status: !host ? 'no_website' : effectiveQuestions ? 'ready' : 'pending',
     host,
     citedQuestions,
     effectiveQuestions,
-    pendingQuestions,
-    totalQuestions,
+    pendingQuestions: questions.size - effectiveQuestions,
+    partialUncitedQuestions,
+    totalQuestions: questions.size,
     rate,
     citedQids,
   }

@@ -116,6 +116,10 @@ function validate(files) {
   const evidence = JSON.parse(gunzipSync(files['assets/evidence.bin']).toString())
   assert.equal(snapshot.session.demo, true)
   assert.equal(snapshot.session.projects.length, 2)
+  for (const state of Object.values(snapshot.workspaces)) {
+    assert.equal(state.customerOutcomes.before, null)
+    assert.equal(state.customerOutcomes.current, null)
+  }
   const first = snapshot.workspaces[snapshot.session.projects[0].id]
   assert.equal(first.summary.FOUND, 68)
   assert.equal(first.rows.length, 150)
@@ -175,6 +179,7 @@ async function checkDatabase(files) {
       'sampling_drafts',
       'project_memberships',
       'billing_orders',
+      'customer_outcomes',
     ])
       assert.equal(count(table), 0, table)
     assert.equal(count('rounds'), 2)

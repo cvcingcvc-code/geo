@@ -25,7 +25,7 @@ export async function openPage(p: Page, name: string) {
   await p.locator('nav').getByText(name, { exact: true }).click()
   await expect(p.locator('nav .selected')).toHaveText(name)
 }
-export async function createOrg(p: Page, name: string, target = '150') {
+export async function createOrg(p: Page, name: string, target = '150', start?: string) {
   await gotoWorkspace(p)
   await p.locator('button.switcher').click()
   await p.locator('.dropdown').getByText('新建企业').click()
@@ -36,6 +36,7 @@ export async function createOrg(p: Page, name: string, target = '150') {
   await d.getByLabel('确认别名').fill('晴桥服务')
   await d.getByLabel('所属行业').fill('企业服务')
   await d.getByLabel('目标客群').fill('中小企业采购负责人')
+  if (start) await d.getByLabel('服务开始').fill(start)
   await btn(p, '创建企业').click()
   await expect(p.locator('.switcher')).toContainText(name)
   await expect(d).toHaveCount(0)

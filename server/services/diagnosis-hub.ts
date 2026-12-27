@@ -21,11 +21,12 @@ import {
   type LeadStatus,
   type WebsiteAuditCheckItem,
 } from '../../shared/sampling-assist'
-import { cleanBody } from '../../shared/monitor'
+import { byPlatform, cleanBody } from '../../shared/monitor'
 import { competition } from './competition'
-import { forEachPermitted } from './cockpit'
+import { cockpit, forEachPermitted } from './cockpit'
+import { releasesBefore } from './release-state'
 import { project } from './enterprise'
-import { dashboard, readRows, round } from './rounds'
+import { readRows, round, roundList } from './rounds'
 
 const frequencySchema = z.object({
   frequency: z.enum(['manual', 'weekly', 'biweekly', 'monthly']),
@@ -182,13 +183,14 @@ function safeExcerpt(body: string): string {
 
 export function diagnosisTrace(ctx: Ctx, rid: string) {
   const r = round(ctx, rid)
-  const p = project(ctx)
   const rows = readRows(ctx, r)
-  const host = normalizeHost(p.website)
+  const website = r.entity.website || ''
+  const host = normalizeHost(website)
 
   const detailsByQid = new Map<string, Map<Platform, TracePlatformDetail>>()
   const citationsByQid = new Map<string, Partial<Record<Platform, string[]>>>()
   const refMap = new Map<string, Set<string>>()
+  const domainCounts = byPlatform(() => new Map<string, number>())
 
   forEachPermitted(ctx, r, 'internal', rows, ({ row, platform, proof }) => {
     if (proof.ambiguous) return
@@ -207,6 +209,11 @@ export function diagnosisTrace(ctx: Ctx, rid: string) {
     })
     detailsByQid.set(row.qid, detailMap)
 
+    // 每题每平台只读一份有效副本，同域名的多篇文章只计一次。
+    const counts = domainCounts[platform]
+    for (const domain of new Set(urls.map(normalizeHost).filter(Boolean))) {
+      counts.set(domain, (counts.get(domain) || 0) + 1)
+    }
     for (const url of urls) {
       const qset = refMap.get(url) || new Set<string>()
       qset.add(row.qid)
@@ -232,7 +239,7 @@ export function diagnosisTrace(ctx: Ctx, rid: string) {
     cells: row.cells,
     citationsByPlatform: citationsByQid.get(row.qid) || {},
   }))
-  const officialCitation = officialSiteCitationRate(p.website, samples)
+  const officialCitation = officialSiteCitationRate(website, samples)
   const citedSet = new Set(officialCitation.citedQids)
 
   const questions: TraceQuestionRow[] = rows.map((row) => {
@@ -269,7 +276,7 @@ export function diagnosisTrace(ctx: Ctx, rid: string) {
     label: r.label,
     entry: r.entry,
     sealed: r.sealed,
-    website: p.website || '',
+    website,
     officialCitation,
     schedule: getDiagnosisSchedule(ctx),
     unmentionedCount: questions.filter((q) => q.result === 'NOT_FOUND').length,
@@ -277,6 +284,9 @@ export function diagnosisTrace(ctx: Ctx, rid: string) {
     foundCount: questions.filter((q) => q.result === 'FOUND').length,
     questions,
     highCitationRefs,
+    citedDomains: platforms.flatMap((platform) =>
+      [...domainCounts[platform]].map(([domain, count]) => ({ platform, domain, count })),
+    ),
   }
 }
 
@@ -301,7 +311,6 @@ export interface BenchmarkEntity {
 export function competitorBenchmarks(ctx: Ctx, rid: string) {
   allow(ctx, 'admin', 'operator', 'reviewer')
   const r = round(ctx, rid)
-  const p = project(ctx)
   const rows = readRows(ctx, r)
   const comp = competition(ctx, rid)
 
@@ -325,9 +334,10 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
     risk: number
     hosts: Map<string, number>
   }
-  const compMap = new Map<string, CompAcc>()
+  const compList: CompAcc[] = []
+  const matchesByCell = new Map<string, CompAcc[]>()
   for (const score of comp.scores) {
-    compMap.set(score.name, {
+    const acc: CompAcc = {
       name: score.name,
       qids: new Set(),
       cells: 0,
@@ -337,7 +347,17 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
       neutral: 0,
       risk: 0,
       hosts: new Map(),
-    })
+    }
+    compList.push(acc)
+    // 沿用竞品分析的词界、长名称优先及同名消歧结果。
+    for (const item of score.matches) {
+      for (const signal of item.signals) {
+        const key = `${item.qid}:${signal.platform}`
+        const matches = matchesByCell.get(key) || []
+        matches.push(acc)
+        matchesByCell.set(key, matches)
+      }
+    }
   }
 
   forEachPermitted(ctx, r, 'internal', rows, ({ row, platform, proof, match }) => {
@@ -348,7 +368,7 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
     if (row.cells[platform] === 'HIT') {
       ownQids.add(row.qid)
       ownCells++
-      const pos = recommendation(proof.body, match)
+      const pos = row.meta[platform].risk ? null : recommendation(proof.body, match)
       if (pos) {
         ownRec++
         if (pos === 'first') ownFirst++
@@ -359,9 +379,7 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
       for (const h of hosts) ownHosts.set(h, (ownHosts.get(h) || 0) + 1)
     }
 
-    const cleaned = cleanBody(proof.body)
-    for (const acc of compMap.values()) {
-      if (!cleaned.toLowerCase().includes(acc.name.toLowerCase())) continue
+    for (const acc of matchesByCell.get(`${row.qid}:${platform}`) || []) {
       acc.qids.add(row.qid)
       acc.cells++
       const pos = recommendation(proof.body, acc.name)
@@ -383,7 +401,7 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
       .slice(0, 5)
 
   const own: BenchmarkEntity = {
-    name: p.brand || p.name,
+    name: r.entity.brand || r.entity.name,
     isOwn: true,
     questions: ownQids.size,
     cells: ownCells,
@@ -395,7 +413,7 @@ export function competitorBenchmarks(ctx: Ctx, rid: string) {
     topDomains: toTopDomains(ownHosts),
   }
 
-  const competitors: BenchmarkEntity[] = [...compMap.values()]
+  const competitors: BenchmarkEntity[] = compList
     .map((acc) => ({
       name: acc.name,
       isOwn: false,
@@ -606,9 +624,11 @@ export function listSamplingDrafts(ctx: Ctx): SamplingDraftRecord[] {
 
 export interface IterationRoundPoint {
   rid: string
+  serviceBefore: boolean
   label: string
   entry: Entry
   sealed: boolean
+  sealedAt: number | null
   created: number
   total: number
   found: number
@@ -645,6 +665,9 @@ export interface AttributionTimelineEvent {
 
 export interface DiagnosisIterations {
   entry: Entry
+  baselineComparable: number
+  latestAuditBlocked: boolean
+  auditCount: number
   entriesAvailable: Entry[]
   timeline: IterationRoundPoint[]
   latestRid: string | null
@@ -659,38 +682,30 @@ export interface DiagnosisIterations {
 }
 
 export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIterations {
-  const allRounds = ctx.db.all<{
-    id: string
-    label: string
-    entry: Entry
-    sealed: number
-    created: number
-  }>(
-    'SELECT id, label, entry, sealed, created FROM rounds WHERE pid=? ORDER BY created ASC, id ASC',
-    ctx.pid,
-  )
+  const allRounds = roundList(ctx)
+    .filter((r) => r.scope === 'formal')
+    .reverse()
 
   const entriesAvailable = [...new Set(allRounds.map((r) => r.entry))]
   const requestedEntry =
     entryParam && Object.hasOwn(entries, entryParam) ? (entryParam as Entry) : undefined
   const activeEntry: Entry = requestedEntry || allRounds[allRounds.length - 1]?.entry || ('app' as Entry)
 
-  const entryRounds = allRounds.filter((r) => r.entry === activeEntry)
+  const latest = allRounds.findLast((r) => r.entry === activeEntry)
+  const view = latest && cockpit(ctx, latest.id)
   const timeline: IterationRoundPoint[] = []
 
-  let latestRows: ReturnType<typeof dashboard>['rows'] = []
-  let latestSummary: ReturnType<typeof dashboard>['summary'] | null = null
-
-  for (const r of entryRounds) {
-    const view = dashboard(ctx, activeEntry, r.id)
-    const s = view.summary
+  for (const r of view?.trend ?? []) {
+    const s = r.summary
     const effective = s.FOUND + s.NOT_FOUND
     const hitRate = effective > 0 ? Math.round((s.FOUND / effective) * 1000) / 10 : null
     timeline.push({
       rid: r.id,
       label: r.label,
-      entry: r.entry,
+      entry: activeEntry,
+      serviceBefore: view?.baseline?.id === r.id,
       sealed: Boolean(r.sealed),
+      sealedAt: r.sealed ?? null,
       created: r.created,
       total: s.total,
       found: s.FOUND,
@@ -707,15 +722,13 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
       net: s.net,
       comparableWithPrev: s.comparable > 0,
     })
-    latestRows = view.rows
-    latestSummary = s
   }
 
   const gainedItems: IterationDiffItem[] = []
   const lostItems: IterationDiffItem[] = []
   const persistentGaps: IterationDiffItem[] = []
 
-  for (const row of latestRows) {
+  for (const row of view?.rows ?? []) {
     const item = { qid: row.qid, text: row.text, topic: row.topic }
     if (row.change === 'gained') gainedItems.push(item)
     else if (row.change === 'lost') lostItems.push(item)
@@ -730,8 +743,8 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
     events.push({
       id: `round:${pt.rid}`,
       kind: 'round',
-      timestamp: pt.created,
-      title: `${pt.label}（${pt.sealed ? '已封存' : '进行中'}）`,
+      timestamp: pt.sealedAt ?? pt.created,
+      title: `${pt.label}（${pt.sealed ? '封存时间' : '建轮时间，采样中'}）`,
       summary: `有效 ${pt.effective} 题 · 命中 ${pt.found}（${pt.hitRate === null ? '—' : `${pt.hitRate}%`}）${diffPart}`,
       tone:
         pt.comparableWithPrev && (pt.net ?? 0) > 0
@@ -743,6 +756,8 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
     })
   }
 
+  // 时间轴保留历史自检，官网进度只统计与当前企业档案域名匹配的记录。
+  const websiteHost = normalizeHost(project(ctx).website)
   const audits = ctx.db.all<{
     id: string
     url: string
@@ -751,57 +766,65 @@ export function diagnosisIterations(ctx: Ctx, entryParam?: string): DiagnosisIte
     blocked: number
     created: number
   }>(
-    'SELECT id, url, passed, total, blocked, created FROM website_audits WHERE pid=? ORDER BY created DESC LIMIT 12',
+    'SELECT id, url, passed, total, blocked, created FROM website_audits WHERE pid=? ORDER BY created DESC, rowid DESC',
     ctx.pid,
   )
-  for (const a of audits) {
+  const officialAudits = audits.filter((a) => urlMatchesHost(a.url, websiteHost))
+  for (const a of audits.slice(0, 12)) {
     const score = a.total > 0 ? Math.round((a.passed / a.total) * 100) : 0
+    const official = urlMatchesHost(a.url, websiteHost)
     events.push({
       id: `audit:${a.id}`,
       kind: 'audit',
       timestamp: a.created,
-      title: `官网 GEO 可读性自检（${a.blocked ? '被拦截' : `${score} 分`}）`,
+      title: official
+        ? `官网 GEO 可读性自检（${a.blocked ? '被拦截' : `${score} 分`}）`
+        : '页面自检（域名与当前档案不符，未计入官网进度）',
       summary: `通过 ${a.passed}/${a.total} 项结构化体检 · ${a.url}`,
-      tone: a.blocked ? 'danger' : score >= 80 ? 'good' : score >= 60 ? 'warn' : 'danger',
+      tone: !official ? 'neutral' : a.blocked || score < 60 ? 'danger' : score >= 80 ? 'good' : 'warn',
       url: a.url,
     })
   }
 
+  const snapshot = releasesBefore(ctx.pid, Date.now() + 1)
   const releases = ctx.db.all<{
     id: string
     url: string
     channel: string
     published: number
-    created: number
-    verified: number | null
+    result: string | null
     title: string
   }>(
-    `SELECT r.id, r.url, r.channel, r.published, r.created, r.verified, v.title
-     FROM releases r JOIN versions v ON v.id = r.versionId
-     WHERE r.pid=? ORDER BY COALESCE(r.published, r.created) DESC LIMIT 12`,
-    ctx.pid,
+    `SELECT r.id, r.url, r.channel, r.published, r.result, v.title
+     FROM (${snapshot.sql}) r JOIN versions v ON v.id = r.versionId AND v.pid = r.pid
+     ORDER BY r.published DESC, r.id DESC LIMIT 12`,
+    ...snapshot.params,
   )
   for (const rel of releases) {
     events.push({
       id: `release:${rel.id}`,
       kind: 'release',
-      timestamp: rel.published || rel.created,
-      title: `人工发布登记 · ${rel.channel}（${rel.verified ? '已核验' : '待核验'}）`,
+      timestamp: rel.published,
+      title: `人工发布登记 · ${rel.channel}（${rel.result || '待核验'}）`,
       summary: rel.title,
-      tone: rel.verified ? 'good' : 'neutral',
+      tone: rel.result === '通过' ? 'good' : 'neutral',
       url: rel.url,
     })
   }
 
   events.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
   const actionTimeline = events.slice(-30)
+  const latestSummary = view?.current.summary
 
   return {
     entry: activeEntry,
+    latestAuditBlocked: Boolean(officialAudits[0]?.blocked),
+    auditCount: officialAudits.length,
     entriesAvailable,
     timeline,
-    latestRid: entryRounds[entryRounds.length - 1]?.id || null,
-    prevRid: entryRounds.length >= 2 ? entryRounds[entryRounds.length - 2].id : null,
+    latestRid: view?.current.id ?? null,
+    baselineComparable: view?.cumulative.comparable ?? 0,
+    prevRid: view?.previous?.id ?? null,
     gainedItems,
     lostItems,
     persistentGaps,

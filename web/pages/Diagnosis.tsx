@@ -566,7 +566,7 @@ export function Diagnosis() {
 
               <div className={`diag-lab-result ${labResult.verdict}`}>
                 <div>
-                  <small>本问题最终判定（shared/coverage.ts）</small>
+                  <small>本问题的判定结果</small>
                   <div className="diag-lab-verdict">{labResult.verdictLabel}</div>
                 </div>
                 <p style={{ fontSize: 12, lineHeight: 1.65 }}>{labResult.explanation}</p>
@@ -580,23 +580,21 @@ export function Diagnosis() {
               <div className="diag-compare-card">
                 <strong>对照示例：同样 10 题、12 个命中格</strong>
                 <div className="diag-compare-num">甲企业：仅 3 条独立覆盖</div>
-                <small>集中命中 3 题 × 每题 4 平台，按“次数”算很虚胖，实际只覆盖 3 个问题。</small>
+                <small>3 题各在 4 个平台搜到品牌，共覆盖 3 道独立问题。</small>
               </div>
               <div className="diag-compare-card">
-                <strong>同一份投入，真实独立问题口径</strong>
+                <strong>相同的命中次数，覆盖不同的问题</strong>
                 <div className="diag-compare-num">乙企业：9 条独立覆盖</div>
-                <small>3 题各 2 格 + 6 题各 1 格，真实触达范围是甲企业的 3 倍。</small>
+                <small>3 题各 2 格，6 题各 1 格。根据覆盖题数无法推算实际访客数。</small>
               </div>
             </div>
           </section>
 
           <section className="diag-why" aria-label="为什么要做 AI 可见度诊断">
             <span className="diag-why-eyebrow">为什么要做 AI 可见度诊断</span>
-            <h2>客户不用搜索引擎，直接问 AI 工具</h2>
+            <h2>客户向 AI 询价时，能找到准确的服务说明吗？</h2>
             <p className="diag-why-sub">
-              过去，用户在搜索引擎里翻找
-              <br />
-              现在，用户直接看 AI 给出的回答
+              从客户真正问过的问题出发，核对回答中的价格、适用范围和信息来源，找出最需要补充的页面。
             </p>
             <div className="diag-value-grid">
               <div className="diag-value-card">

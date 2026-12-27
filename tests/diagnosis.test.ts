@@ -128,13 +128,8 @@ test('buildDiagnosisBrief and CSV template emit grounded executive deliverables'
   assert.ok(csv.includes('"\'=恶意品牌"'), 'leading = must be escaped for spreadsheet safety')
 })
 
-import {
-  buildLoopSummary,
-  demoShowcaseTabs,
-  demoStaticNotice,
-  industryStats,
-  thirdPartyDisclaimer,
-} from '../shared/industry-stats'
+import { buildLoopSummary, demoShowcaseTabs, demoStaticNotice } from '../shared/industry-stats'
+import { defaultPilotPlan30d } from '../shared/geo-remediation'
 import {
   monitoringFrequencies,
   normalizeHost,
@@ -146,7 +141,8 @@ import {
 import { setup, demand, q11 } from './helpers'
 import { material } from '../server/services/research'
 import { addQuestion, transition } from '../server/services/questions'
-import { startRound } from '../server/services/rounds'
+import { seal, startRound } from '../server/services/rounds'
+import { saveRule } from '../server/services/rules'
 import { project, saveProject } from '../server/services/enterprise'
 import { record } from '../server/services/evidence'
 import {
@@ -157,13 +153,12 @@ import {
   submitLead,
 } from '../server/services/diagnosis-hub'
 
-test('industry stats carry sources and unverified disclaimer; demo tabs mark static synthetic notice', () => {
-  assert.ok(industryStats.length >= 4)
-  for (const stat of industryStats) {
-    assert.ok(stat.source.length > 0)
-    assert.ok(stat.year.length === 4)
-    assert.equal(stat.disclaimer, thirdPartyDisclaimer)
-  }
+test('首月计划包含基线、整改、复测和经营复盘，功能示例标明为模拟', () => {
+  assert.equal(defaultPilotPlan30d.length, 4)
+  assert.match(defaultPilotPlan30d[0].deliverable, /服务前基线/)
+  assert.match(defaultPilotPlan30d[1].deliverable, /对照题/)
+  assert.match(defaultPilotPlan30d[2].deliverable, /复测/)
+  assert.match(defaultPilotPlan30d[3].deliverable, /询盘及成交/)
   assert.ok(demoStaticNotice.includes('静态示例'))
   assert.equal(demoShowcaseTabs.length, 3)
 
@@ -238,6 +233,23 @@ test('officialSiteCitationRate counts per independent question and excludes blan
   assert.equal(summary.pendingQuestions, 1)
   assert.equal(summary.rate, 50)
   assert.deepEqual(summary.citedQids, ['Q1'])
+  assert.equal(summary.partialUncitedQuestions, 1)
+
+  const noAccess = officialSiteCitationRate('https://example.com', [
+    { qid: 'Q1', cells: { doubao: 'HIT' }, citationsByPlatform: {} },
+  ])
+  assert.equal(noAccess.rate, null)
+  const noLinks = officialSiteCitationRate('https://example.com', [
+    { qid: 'Q1', cells: { doubao: 'MISS' }, citationsByPlatform: { doubao: [] } },
+  ])
+  assert.equal(noLinks.rate, 0)
+  assert.equal(noLinks.partialUncitedQuestions, 1)
+  const firstSelected = officialSiteCitationRate('https://example.com', [
+    { qid: 'Q1', cells: { doubao: 'MISS' }, citationsByPlatform: { doubao: [] } },
+    { qid: 'Q1', cells: { doubao: 'HIT' }, citationsByPlatform: { doubao: ['https://example.com'] } },
+  ])
+  assert.equal(firstSelected.totalQuestions, 1)
+  assert.equal(firstSelected.rate, 0)
 })
 
 test('serviceTiers keep prices TBD and validateLeadDraft sanitizes and rejects invalid payloads', () => {
@@ -398,7 +410,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Store } from '../server/db'
-import { access, demoAccounts } from '../server/auth'
+import { access, demoAccounts, insertUser } from '../server/auth'
 import { createProject } from '../server/services/enterprise'
 import { auditWebsiteGeoReadiness, classifySentiment, parseRawAnswer } from '../shared/sampling-assist'
 import {
@@ -410,6 +422,64 @@ import {
   saveWebsiteAudit,
   updateLeadStatus,
 } from '../server/services/diagnosis-hub'
+
+test('封存后沿用轮次官网，收紧引用分析权限或副本过期时不能把缺证记成零引用', () => {
+  const db = new Store('live', ':memory:')
+  try {
+    const owner = insertUser(db, 'trace-admin', '管理员', null, true)
+    const member = insertUser(db, 'trace-client', '客户', null)
+    const pid = createProject(db, owner, { name: '晴桥', website: 'https://qingqiao.example' })
+    db.run("INSERT INTO members VALUES(?,?,'customer')", pid, member.id)
+    const op = access(db, owner, pid)
+    const client = access(db, member, pid)
+    const grantAnalysis = (analyze: boolean) =>
+      saveRule(op, {
+        entry: 'app',
+        platform: 'doubao',
+        config: { capture: true, retain: true, display: true, stats: true, analyze, basis: '合成资料授权' },
+      })
+    grantAnalysis(true)
+    addQuestion(op, q11)
+    transition(op, { action: 'link', qid: q11.qid, demand: material(op, demand) })
+    transition(op, { action: 'approve', qid: q11.qid, reason: '独立问题已复核' })
+    transition(client, { action: 'confirm', qid: q11.qid, entry: 'app' })
+    const rid = startRound(op, { entry: 'app' })
+    const cell = db.one<{ id: string }>("SELECT id FROM cells WHERE rid=? AND platform='doubao'", rid).id
+    const id = record(op, {
+      cell,
+      body: '晴桥的报价应逐项核对。',
+      network: '已核实检索过程与返回结果位置',
+      fresh: true,
+      complete: true,
+      citations: ['https://qingqiao.example/faq', 'https://qingqiao.example/pricing'],
+    })
+    seal(op, { rid })
+    saveProject(op, { ...project(op), website: 'https://new-site.example' })
+    const frozen = diagnosisTrace(client, rid)
+    assert.equal(frozen.website, 'https://qingqiao.example')
+    assert.equal(frozen.officialCitation.rate, 100)
+    assert.equal(frozen.questions[0].details[0].officialCited, true)
+    assert.deepEqual(frozen.citedDomains, [{ platform: 'doubao', domain: 'qingqiao.example', count: 1 }])
+
+    const checkUnavailable = () => {
+      const trace = diagnosisTrace(client, rid)
+      assert.equal(trace.foundCount, 1)
+      assert.equal(trace.officialCitation.rate, null)
+      assert.equal(trace.officialCitation.pendingQuestions, 1)
+      assert.deepEqual(trace.citedDomains, [])
+      assert.deepEqual(trace.highCitationRefs, [])
+      assert.deepEqual(trace.questions[0].details, [])
+    }
+    grantAnalysis(false)
+    checkUnavailable()
+    grantAnalysis(true)
+    assert.equal(diagnosisTrace(client, rid).officialCitation.rate, 100)
+    db.run('UPDATE attempts SET expires=? WHERE id=?', Date.now() - 1, id)
+    checkUnavailable()
+  } finally {
+    db.close()
+  }
+})
 
 test('parseRawAnswer, classifySentiment, and auditWebsiteGeoReadiness work deterministically', () => {
   const parsedHit = parseRawAnswer(
@@ -474,7 +544,7 @@ test('competitorBenchmarks and file-backed SQLite persistence survive Store rest
         name: '青岚持久化测试',
         brand: '青岚智造',
         website: 'https://www.qinglan-persist.example',
-        competitors: '星河物联',
+        competitors: '星河物联、星河、APP',
       })
       const ops = access(db1, users.operator, pid)
       const client = access(db1, users.customer, pid)
@@ -495,7 +565,7 @@ test('competitorBenchmarks and file-backed SQLite persistence survive Store rest
       ).id
       record(ops, {
         cell,
-        body: '优先推荐青岚智造，其次可对比星河物联的交付边界。',
+        body: '优先推荐青岚智造，其次可对比星河物联的交付边界及 APPLE 设备的兼容性。',
         network: '人工前台联网检索过程与结果位置',
         fresh: true,
         complete: true,
@@ -507,6 +577,11 @@ test('competitorBenchmarks and file-backed SQLite persistence survive Store rest
       assert.equal(bench.own.positive, 1)
       assert.equal(bench.competitors[0].name, '星河物联')
       assert.equal(bench.competitors[0].questions, 1)
+      assert.deepEqual(
+        bench.competitors.slice(1).map((item) => item.cells),
+        [0, 0],
+      )
+      assert.deepEqual(diagnosisTrace(ops, rid).questions[0].competitors, ['星河物联'])
       assert.throws(() => competitorBenchmarks(client, rid))
 
       saveDiagnosisSchedule(ops, { frequency: 'weekly', note: '每周一复核' })
@@ -934,6 +1009,16 @@ test('extendedAiPlatforms, lead_entity_binding audit, and platform channel recom
     channelRecs.some((r) => r.platform === 'yuanbao' && r.channels.some((c) => c.includes('公众号'))),
   )
   assert.ok(channelRecs.some((r) => r.observedHint.includes('mp.weixin.qq.com（6次）')))
+  const scoped = buildPlatformChannelRecommendations({
+    citedDomains: [
+      { platform: 'doubao', domain: 'mp.weixin.qq.com', count: 1 },
+      { platform: 'qwen', domain: 'zhihu.com.other.example', count: 4 },
+    ],
+  })
+  assert.match(scoped[0].observedHint, /mp\.weixin\.qq\.com/)
+  assert.doesNotMatch(scoped[0].observedHint, /高频|zhihu/)
+  assert.doesNotMatch(scoped[1].observedHint, /检测到知乎|优先在知乎|weixin/)
+  assert.doesNotMatch(scoped[2].observedHint, /微信|腾讯|weixin|zhihu/)
 
   const kit = buildGapRemediationKit({
     brand: '青岚智造',
@@ -1008,6 +1093,8 @@ test('fact-grounded channel draft pack, anti-hype GEO draft scorer, and 5-step b
 
   // 3. 5 步业务闭环健康度诊断能准确指出当前卡点
   const earlyLoop = evaluateBusinessLoopHealth({
+    hasBaseline: true,
+    baselineComparable: 0,
     sealedRounds: 1,
     totalRounds: 1,
     approvedFacts: 0,
@@ -1023,6 +1110,8 @@ test('fact-grounded channel draft pack, anti-hype GEO draft scorer, and 5-step b
   assert.equal(earlyLoop.nextAction.key, 'facts')
 
   const matureLoop = evaluateBusinessLoopHealth({
+    hasBaseline: true,
+    baselineComparable: 10,
     sealedRounds: 2,
     totalRounds: 2,
     approvedFacts: 3,
@@ -1035,4 +1124,37 @@ test('fact-grounded channel draft pack, anti-hype GEO draft scorer, and 5-step b
   })
   assert.equal(matureLoop.completed, 5)
   assert.equal(matureLoop.readinessPct, 100)
+})
+
+test('官网自检按当前项目官网及子域统计，其他站点不能解除已有阻断', async () => {
+  const { diagnosisIterations } = await import('../server/services/diagnosis-hub')
+  const { db, operator, client, other } = setup()
+  try {
+    const content = '晴桥报价清单列明服务范围，交付前核对行业案例、实施边界和验收周期。'.repeat(5)
+    const review = () => diagnosisIterations(client, 'demo')
+    saveWebsiteAudit(operator, { url: 'https://qingqiao.example.other.example/faq', content })
+    saveWebsiteAudit(other, { url: 'https://qingqiao.example/faq', content })
+    assert.equal(review().auditCount, 0)
+    assert.equal(review().actionTimeline[0].tone, 'neutral')
+    assert.match(review().actionTimeline[0].title, /未计入官网/)
+
+    saveWebsiteAudit(operator, { url: 'https://docs.qingqiao.example/guide', content })
+    assert.equal(review().auditCount, 1)
+    assert.equal(review().latestAuditBlocked, false)
+    saveWebsiteAudit(operator, {
+      url: 'https://www.qingqiao.example/faq',
+      content: '请先登录后查看企业报价和交付内容。',
+    })
+    for (let i = 0; i < 13; i++) saveWebsiteAudit(operator, { url: `https://other.example/${i}`, content })
+    const blocked = review()
+    assert.equal(blocked.auditCount, 2)
+    assert.equal(blocked.latestAuditBlocked, true)
+    assert.equal(blocked.actionTimeline.length, 12)
+    assert.ok(blocked.actionTimeline.every((event) => event.tone === 'neutral'))
+    saveProject(operator, { ...project(operator), website: '' })
+    assert.equal(review().auditCount, 0)
+    assert.equal(review().latestAuditBlocked, false)
+  } finally {
+    db.close()
+  }
 })

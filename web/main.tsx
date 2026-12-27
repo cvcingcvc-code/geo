@@ -223,7 +223,7 @@ function App() {
   }
   async function read(initial = false) {
     const current = ++generation.current
-    const next = await request<Identity>('/session')
+    let next = await request<Identity>('/session')
     if (generation.current !== current) return
     const atLogin = location.pathname === '/login' || (portable && location.pathname === '/login/')
     if (
@@ -235,7 +235,9 @@ function App() {
     ) {
       await request('/demo', { role: 'admin' })
       if (generation.current !== current) return
-      return read()
+      // 续用本次加载的序号，让登录后的首次读取错误仍能由 load 处理。
+      next = await request<Identity>('/session')
+      if (generation.current !== current) return
     }
     if (initial && atLogin && next.demo) {
       next.user = null
@@ -268,7 +270,7 @@ function App() {
     update(data)
     navigate(nextRoute)
   }
-  function load(first = false) {
+  async function load(first = false) {
     const sample = portable ? sampleView() : undefined
     if (sample && !first) {
       identity(sample.session)
@@ -277,11 +279,14 @@ function App() {
     }
     const pending = read(first)
     const current = generation.current
-    pending.catch((e) => {
+    try {
+      await pending
+      return current === generation.current
+    } catch (e) {
       if (current !== generation.current) return
       if (sample) setConnection('failed')
       else fail(errorText(e))
-    })
+    }
   }
   useEffect(() => {
     initial = undefined
@@ -325,10 +330,14 @@ function App() {
           ? (portable ? '/demo/' : '/demo') + (location.hash || '')
           : '/' + (location.hash.includes('share-') ? location.hash : ''),
       )
-      if (!portable) update(undefined)
-      await read()
+      // 登录已提交，重新读取权限前不再展示旧身份的操作或静态样本。
       close()
-      if (targetRole) notify('已切换为「' + roles[targetRole] + '」视角（' + roleHints[targetRole] + '）')
+      if (portable) finishSample()
+      identity(undefined)
+      update(undefined)
+      const ready = await load()
+      if (ready && targetRole)
+        notify('已切换为「' + roles[targetRole] + '」视角（' + roleHints[targetRole] + '）')
     } catch (err) {
       if (portable && targetRole) setConnection('failed')
       throw err
@@ -340,6 +349,9 @@ function App() {
     return (
       <main className="center stack">
         <Alert kind="bad">{error}</Alert>
+        <Button className="primary" onClick={() => location.reload()}>
+          重新加载页面
+        </Button>
         <Button onClick={() => location.assign('/')}>返回首页</Button>
         <Button onClick={() => location.assign('/login')}>重新登录</Button>
       </main>
@@ -353,7 +365,7 @@ function App() {
   if (!session.user) return <Login demo={session.demoEnabled} onLogin={logIn} />
   function select(changes: Partial<Route>) {
     const next = { ...route!, ...changes }
-    if (changes.pid || (changes.entry && !changes.round)) next.round = ''
+    if ((changes.pid || changes.entry) && changes.round === undefined) next.round = ''
     if (changes.pid) next.focus = ''
     const hash = new URLSearchParams(next).toString()
     if (location.hash.slice(1) === hash) load()

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { btn, fits, gotoWorkspace, openPage, switchTo } from './browser'
+import { readFile } from 'node:fs/promises'
+import { btn, createOrg, fits, gotoWorkspace, openPage, switchTo } from './browser'
 
 test('客户驾驶舱从独立问题追溯优化前后证据、切换周期和历史轮次', async ({ page }) => {
   await gotoWorkspace(page)
@@ -11,6 +12,27 @@ test('客户驾驶舱从独立问题追溯优化前后证据、切换周期和�
   await expect(btn(page, '累计净新增')).toContainText('+8')
   await expect(btn(page, '有效采样')).toContainText('580')
   await expect(btn(page, '正式引用')).toContainText('386')
+  const review = page.locator('.cp-pilot')
+  await expect(review).toContainText('首月经营复盘')
+  await expect(review).toContainText('未核实')
+  await btn(page, '待跨日复测 10 题').click()
+  await expect(page.getByRole('dialog')).toContainText('共 10 个独立问题')
+  await page.getByLabel('关闭', { exact: true }).click()
+  await btn(page, '核对首月实绩').click()
+  const outcome = page.getByRole('dialog')
+  await outcome.getByLabel('AI 引荐访问').fill('35')
+  await outcome.getByLabel('有效询盘').fill('3')
+  await outcome.getByLabel('其中成交').fill('4')
+  await btn(page, '确认实绩').click()
+  await expect(outcome).toContainText('成交不能超过询盘')
+  await outcome.getByLabel('其中成交').fill('0')
+  await btn(page, '确认实绩').click()
+  await expect(outcome).toHaveCount(0)
+  await page.reload()
+  await expect(review).toContainText('客户已确认')
+  await expect(review.locator('tr').filter({ hasText: '其中成交' }).locator('td').nth(1)).toHaveText('0')
+  await expect(review.locator('tr').filter({ hasText: '有效询盘' }).locator('td').nth(1)).toHaveText('3')
+  await expect(review.locator('tr').filter({ hasText: '有效询盘' }).locator('td').last()).toHaveText('—')
   await expect(dashboard.locator('.cp-chart')).toHaveCount(8)
   await fits(page)
   await btn(page, '新增覆盖').click()
@@ -40,4 +62,39 @@ test('客户驾驶舱从独立问题追溯优化前后证据、切换周期和�
   await expect(btn(page, '当前覆盖')).toContainText('60')
   await expect(btn(page, '累计净新增')).toContainText('—')
   await fits(page)
+})
+
+test('满月后访问上升而询盘减少，建议暂停扩量，运营只能查看', async ({ page }, info) => {
+  const start = new Date(Date.now() - 31 * 86_400_000).toISOString().slice(0, 10)
+  await createOrg(page, '首月经营演练 · ' + info.project.name, '20', start)
+  await switchTo(page, '客户')
+  await openPage(page, '客户驾驶舱')
+  const review = page.locator('.cp-pilot')
+  await expect(review).toContainText('已过 30 / 30 天')
+  for (const [period, visits, inquiries, deals] of [
+    ['服务前', '20', '4', '2'],
+    ['首月', '35', '3', '1'],
+  ]) {
+    await btn(page, '核对' + period + '实绩').click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('AI 引荐访问').fill(visits)
+    await dialog.getByLabel('有效询盘').fill(inquiries)
+    await dialog.getByLabel('其中成交').fill(deals)
+    await btn(page, '确认实绩').click()
+    await expect(dialog).toHaveCount(0)
+  }
+  await expect(review.locator('tbody td:last-child')).toHaveText(['+15', '-1', '-1'])
+  await expect(review).toContainText('先暂停扩量')
+  const download = page.waitForEvent('download')
+  await btn(page, '下载复盘表').click()
+  const content = await readFile(await (await download).path(), 'utf8')
+  expect(content).toContain('合成演练')
+  expect(content).toContain('"有效询盘","4","3","减少 1"')
+  expect(content).toContain('站点统计和销售记录')
+  expect(content).toContain('暂停扩量')
+  await fits(page)
+  await switchTo(page, '运营')
+  await expect(review).toContainText('先暂停扩量')
+  await expect(btn(page, '核对首月实绩')).toHaveCount(0)
+  await expect(btn(page, '下载复盘表')).toHaveCount(0)
 })

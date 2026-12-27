@@ -21,7 +21,7 @@ export interface RealIndustryCase {
 
 export const realCasesVerifiedDate = '2026-12-24'
 export const realCasesDisclaimer =
-  '以上上榜文章均来自 2026-12-24 公开搜索引擎实测索引（非豆包/千问/元宝/DeepSeek 付费 API 实测），外链内容由原发布方维护。'
+  '公开搜索引擎收录的页面仅供选题和核对事实。四平台是否提及品牌、是否引用这些页面，需以逐题采样记录为准。'
 
 export const realIndustryCases: readonly RealIndustryCase[] = [
   {
@@ -31,8 +31,7 @@ export const realIndustryCases: readonly RealIndustryCase[] = [
     region: '上海长宁区',
     industryKey: 'training',
     sampleBrand: '上海长宁泰尼汉托育有限公司',
-    unrankedInsight:
-      '长宁区政府官网备案在册（周家桥街道长宁路 1946 号），但在 5 道商业选型题中 4 题缺席、无独立官网，公开页自检仅 2/6 通过。',
+    unrankedInsight: '核对备案主体、机构地址和招生年龄。托育、午晚托与暑托的服务对象不同，应分别提问。',
     winningPattern: '政务/官媒背书 + 行业榜单（买购/教育宝） + 透明师资配比与午晚托套餐说明。',
     articles: [
       {
@@ -74,8 +73,7 @@ export const realIndustryCases: readonly RealIndustryCase[] = [
     region: '上海',
     industryKey: 'local',
     sampleBrand: '上海本地家装样本',
-    unrankedInsight:
-      '缺少协会公约引用、工地验收标准与报价不含项清单的中小装企，在选型问句中极难获得 AI 推荐。',
+    unrankedInsight: '同一户型的报价包含哪些施工项目？用公开报价单、验收标准和增项规则核对回答。',
     winningPattern: '行业协会背书 + 防增项避坑清单 + 头部装企自建官网选型指南页。',
     articles: [
       {
@@ -117,8 +115,7 @@ export const realIndustryCases: readonly RealIndustryCase[] = [
     region: '上海',
     industryKey: 'local',
     sampleBrand: '上海本地口腔样本',
-    unrankedInsight:
-      '未公开集采后透明价目、医生履历与区域分院地址的门诊，几乎全部被公立标杆和连锁品牌挤出推荐位。',
+    unrankedInsight: '核对集采后的价格构成、医生执业信息和分院地址，特别标记过期的价格或地址。',
     winningPattern: '公立标杆（九院）对照 + 集采后透明价格表 + 医生名单与分院区域覆盖。',
     articles: [
       {
@@ -154,8 +151,7 @@ export const realIndustryCases: readonly RealIndustryCase[] = [
     region: '上海',
     industryKey: 'software',
     sampleBrand: '上海本地财税样本',
-    unrankedInsight:
-      '只做低价引流、未写清财政局代理记账资质与记账/报税/年报边界的机构，在避坑型问句中容易被归为风险项。',
+    unrankedInsight: '核对代理记账许可、记账和报税服务范围，并检查年报等项目是否另行收费。',
     winningPattern: '第一人称实探 + 财政局资质三要素 + 拆穿低价隐性收费 + 合规交付边界。',
     articles: [
       {

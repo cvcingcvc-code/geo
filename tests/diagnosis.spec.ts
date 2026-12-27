@@ -18,7 +18,7 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.locator('.diag-lab-verdict')).toHaveText('四平台均未搜到')
   await fits(page)
 
-  // 验证 P1：四步闭环、静态功能演示 Tab、带出处行业数据卡
+  // 验证四步导航、静态功能演示和首月试点计划
   await expect(
     page.getByRole('heading', { name: '看清现状 → 规划选题 → 创作内容 → 分发登记与复测' }),
   ).toBeVisible()
@@ -26,7 +26,10 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.getByText('将诊断中「未提及」的独立问题转为候选选题')).toBeVisible()
   await page.getByRole('tab', { name: 'GEO 内容创作' }).click()
   await expect(page.getByText('基于品牌知识库中已审核事实生成结构化草稿')).toBeVisible()
-  await expect(page.getByText('第三方公开数据，未经本公司核实').first()).toBeVisible()
+  const plan = page.getByRole('region', { name: '首月试点计划' })
+  await expect(plan.locator('article')).toHaveCount(4)
+  await expect(plan).toContainText('暂停扩量')
+  await expect(page.locator('.diag-lab-compare')).toContainText('无法推算实际访客数')
 
   // 验证多行业真实公开信源案例（4 大类实时切换 + 真实可点击外链）
   await expect(page.getByText('上海长宁泰尼汉托育有限公司')).toBeVisible()
@@ -39,6 +42,12 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.getByRole('heading', { name: '逐题溯源与未被提及定位' })).toBeVisible()
   await expect(page.getByText('官网引用率（独立指标）')).toBeVisible()
   await expect(page.getByText('竞品深度对比与品牌口碑倾向')).toBeVisible()
+  const iteration = page.locator('.diag-iter-kpis')
+  await expect(iteration.locator('.diag-iter-kpi-val')).toHaveText(['+8', '+10', '2', '60'])
+  await expect(iteration).not.toContainText('净新增上榜')
+  await page.getByRole('button', { name: /一键生成整改 FAQ/ }).click()
+  await page.getByRole('tab', { name: /分平台实证稿包/ }).click()
+  await expect(page.locator('.diag-draft-score')).toContainText('待补事实')
   await fits(page)
 
   // 验证核心交付提效与持久化：采样半自动解析草稿 + 官网 GEO 离线自检

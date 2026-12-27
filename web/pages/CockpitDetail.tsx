@@ -249,6 +249,18 @@ function Compare({
           title={('ids' in row ? '服务前' : '本轮') + '回答 · ' + platformNames[p]}
         />
       </div>
+      {base && 'repeatedGain' in row && row.repeatedGain && (
+        <details>
+          <summary>
+            核对上轮回答 · 搜到平台为
+            {platforms
+              .filter((key) => row.previous?.cells[key] === 'HIT')
+              .map((key) => platformNames[key])
+              .join('、')}
+          </summary>
+          <Proof key={'prior-' + p} cell={row.previous?.ids[p]} title={'上轮回答 · ' + platformNames[p]} />
+        </details>
+      )}
       <div className="row">
         {live && (
           <Button className="primary" onClick={() => show(true)}>

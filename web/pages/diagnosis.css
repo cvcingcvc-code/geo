@@ -1317,19 +1317,8 @@
   flex: 1;
 }
 
-.diag-stat-source {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px dashed var(--diag-line);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 11px;
-  color: #475569;
-}
-
-.diag-stat-unverified {
-  color: #b45309;
+.diag-stats-grid + button {
+  margin-top: 12px;
 }
 
 /* ---- P2 & P3: 逐题溯源、官网引用率、知识库与高引用参考 ---- */

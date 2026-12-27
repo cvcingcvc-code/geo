@@ -4,10 +4,9 @@ import {
   buildLoopSummary,
   demoShowcaseTabs,
   demoStaticNotice,
-  industryStats,
-  thirdPartyDisclaimer,
   type DemoTabId,
 } from '../../shared/industry-stats'
+import { defaultPilotPlan30d } from '../../shared/geo-remediation'
 import {
   realCasesDisclaimer,
   realCasesVerifiedDate,
@@ -27,7 +26,7 @@ export function DiagnosisLandingExtras(props: { onTryCase?: (item: RealIndustryC
   const loopSteps = buildLoopSummary(
     state
       ? {
-          roundCount: state.rounds.length,
+          roundCount: state.rounds.filter((r) => r.scope === 'formal').length,
           questionCount: state.counts.total,
           confirmedCount: state.counts.confirmed,
           articleCount: state.articles.length,
@@ -118,47 +117,43 @@ export function DiagnosisLandingExtras(props: { onTryCase?: (item: RealIndustryC
         </div>
       </section>
 
-      {/* P1-3: 带出处的行业趋势数据卡 */}
-      <section className="diag-section" aria-label="行业趋势与公开数据参考">
+      <section className="diag-section" aria-label="首月试点计划">
         <div className="diag-section-head">
           <div>
             <span className="diag-section-eyebrow">
               <Layers size={14} />
-              为什么现在开始布局 GEO
+              首月试点计划
             </span>
-            <h2>搜索习惯正在向 AI 问答迁移</h2>
+            <h2>30 天后，哪些变化值得继续投入？</h2>
             <p className="diag-disclaimer-line">
               <Info size={13} aria-hidden="true" />
-              以下均为外部公开报告引用数据（{thirdPartyDisclaimer}），对外使用前请自行核验原报告。
+              先选一组采购问题，验证一项页面改动。把可见度、引荐访问和有效询盘分开核对。
             </p>
           </div>
         </div>
         <div className="diag-stats-grid">
-          {industryStats.map((card) => (
-            <article key={card.id} className="diag-stat-card">
-              <div className="diag-stat-metric">{card.metric}</div>
-              <h3>{card.label}</h3>
-              <p>{card.detail}</p>
-              <div className="diag-stat-source">
-                <span>
-                  来源：{card.source}（{card.year}）
-                </span>
-                <span className="diag-stat-unverified">{card.disclaimer}</span>
-              </div>
+          {defaultPilotPlan30d.map((stage) => (
+            <article key={stage.window} className="diag-stat-card">
+              <div className="diag-stat-metric">{stage.window.split('（')[0]}</div>
+              <h3>{stage.title}</h3>
+              <p>{stage.deliverable}</p>
             </article>
           ))}
         </div>
+        <Button className="small" onClick={() => go('cockpit')}>
+          查看首月经营复盘 <ArrowRight size={14} />
+        </Button>
       </section>
 
-      {/* 真实公开数据多行业案例（带可点击上榜原文链接 + 一键带入诊断） */}
+      {/* 公开资料供选题核查，不能据此推断 AI 推荐情况。 */}
       <section className="diag-section" aria-label="多行业真实公开信源案例">
         <div className="diag-section-head">
           <div>
             <span className="diag-section-eyebrow">
               <Globe size={14} />
-              多行业真实上榜信源案例（{realCasesVerifiedDate} 公开实测）
+              公开资料选题示例 · {realCasesVerifiedDate}
             </span>
-            <h2>除餐饮外 4 大高频行业：为什么有的机构上榜、有的隐身？</h2>
+            <h2>四个行业的客户会怎么问？哪些资料能核实回答？</h2>
             <p className="diag-disclaimer-line">
               <Info size={13} aria-hidden="true" />
               {realCasesDisclaimer}
@@ -184,15 +179,14 @@ export function DiagnosisLandingExtras(props: { onTryCase?: (item: RealIndustryC
           <div className="diag-case-top">
             <div>
               <div className="diag-trace-badges">
-                <Tag tone="ok">实测原问：{activeCase.query}</Tag>
-                <Tag tone="warn">核验日期：{realCasesVerifiedDate}</Tag>
+                <Tag tone="ok">示例问题 · {activeCase.query}</Tag>
               </div>
               <p className="diag-demo-summary" style={{ marginTop: 8 }}>
-                <strong>未上榜/缺口诊断（{activeCase.sampleBrand}）：</strong>
+                <strong>核查要点（{activeCase.sampleBrand}）　</strong>
                 {activeCase.unrankedInsight}
               </p>
               <p className="diag-demo-summary" style={{ marginTop: 4, color: '#475569' }}>
-                <strong>上榜内容共性骨架：</strong>
+                <strong>可参考的内容　</strong>
                 {activeCase.winningPattern}
               </p>
             </div>

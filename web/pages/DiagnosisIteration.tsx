@@ -24,15 +24,18 @@ import { Button, Tag } from '../components/UI'
 
 export function DiagnosisIterationPanel(props: {
   selectedRid: string
+  selectedEntry?: Entry
   onSelectRound: (rid: string) => void
   citedDomains?: CitedDomainSignal[]
   onSwitchTools?: () => void
 }) {
   const { state, go, notify } = useApp()
   const pid = state?.project.id
-  const [entry, setEntry] = useState<Entry | ''>('')
+  const entry = props.selectedEntry
   const [data, setData] = useState<DiagnosisIterations | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+  const [attempt, retry] = useState(0)
   const [showKit, setShowKit] = useState(false)
   const [kitTab, setKitTab] = useState<'faq' | 'schema' | 'drafts' | 'channels'>('faq')
   const [draftChannel, setDraftChannel] = useState<'wechat' | 'zhihu' | 'toutiao'>('wechat')
@@ -44,13 +47,15 @@ export function DiagnosisIterationPanel(props: {
     }
     let cancelled = false
     setLoading(true)
+    setError(false)
+    setData(null)
     const qs = entry ? `?entry=${encodeURIComponent(entry)}` : ''
     request<DiagnosisIterations>(`/projects/${pid}/diagnosis-iterations${qs}`)
       .then((res) => {
         if (!cancelled) setData(res)
       })
       .catch(() => {
-        if (!cancelled) setData(null)
+        if (!cancelled) setError(true)
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -58,18 +63,18 @@ export function DiagnosisIterationPanel(props: {
     return () => {
       cancelled = true
     }
-  }, [pid, entry])
+  }, [pid, entry, state.rounds, attempt])
 
   const approvedFacts = useMemo(
     () =>
-      (state?.facts || [])
-        .filter((f) => Boolean(f.reviewed && f.publishable))
+      (state?.validFacts || [])
+        .filter((f) => f.expires > Date.now())
         .map((f) => ({ id: f.id, label: f.label, content: f.content })),
-    [state?.facts],
+    [state?.validFacts, showKit],
   )
 
   const remediationKit = useMemo(() => {
-    if (!data) return null
+    if (!data || data.latestRid !== props.selectedRid || !data.timeline.at(-1)?.sealed) return null
     const targetItems = [
       ...data.lostItems.map((item) => ({ ...item, priority: 'P0' as const })),
       ...data.persistentGaps.map((item) => ({ ...item, priority: 'P1' as const })),
@@ -84,6 +89,7 @@ export function DiagnosisIterationPanel(props: {
     })
   }, [
     data,
+    props.selectedRid,
     state?.project.brand,
     state?.project.name,
     state?.project.website,
@@ -93,28 +99,22 @@ export function DiagnosisIterationPanel(props: {
 
   const loopHealth = useMemo(() => {
     if (!data) return null
-    const events = data.actionTimeline || []
-    const auditEvents = events.filter((e) => e.kind === 'audit')
-    const latestAudit = auditEvents[auditEvents.length - 1]
-    const releaseEvents = events.filter((e) => e.kind === 'release')
-    const verifiedReleases = releaseEvents.filter((e) => e.tone === 'good').length
-    const sealedRounds = data.timeline.filter((r) => r.sealed).length
-    const comparableRounds =
-      data.timeline.filter((r) => r.comparableWithPrev).length + (data.timeline.length > 0 ? 1 : 0)
+    const latest = data.timeline.at(-1)
+    const comparablePair = latest?.sealed && latest.comparableWithPrev && data.timeline.at(-2)?.sealed
     return evaluateBusinessLoopHealth({
-      sealedRounds,
+      sealedRounds: data.timeline.filter((r) => r.sealed).length,
+      hasBaseline: Boolean(data.timeline[0]?.serviceBefore),
+      baselineComparable: data.baselineComparable,
       totalRounds: data.timeline.length,
       approvedFacts: approvedFacts.length,
-      websiteAudits: auditEvents.length,
-      websiteBlocked: Boolean(latestAudit && latestAudit.title.includes('被拦截')),
-      verifiedReleases,
-      totalReleases: releaseEvents.length,
-      comparableRounds: data.timeline.some((r) => r.comparableWithPrev)
-        ? comparableRounds
-        : data.timeline.length,
-      netChange: data.netChange,
+      websiteAudits: data.auditCount,
+      websiteBlocked: data.latestAuditBlocked,
+      verifiedReleases: state.releases.filter((r) => r.checks[0]?.result === '通过').length,
+      totalReleases: state.releases.length,
+      comparableRounds: comparablePair ? 2 : 0,
+      netChange: comparablePair ? data.netChange : null,
     })
-  }, [data, approvedFacts.length])
+  }, [data, approvedFacts.length, state.releases])
 
   function handleLoopAction(target: 'monitor' | 'research' | 'tools' | 'publication') {
     if (target === 'tools' && props.onSwitchTools) {
@@ -149,7 +149,14 @@ export function DiagnosisIterationPanel(props: {
     notify('已下载官网整改 FAQ + Schema 模板页 (.html)')
   }
 
-  if (!pid || (!loading && (!data || data.timeline.length === 0))) return null
+  if (error)
+    return (
+      <p role="alert">
+        暂时无法读取正式轮次。<Button onClick={() => retry(attempt + 1)}>重新加载趋势</Button>
+      </p>
+    )
+  if (data && !data.timeline.length) return <p>此入口暂无正式检测轮次，探索数据单独查看。</p>
+  if (!pid || (!loading && !data)) return null
 
   const timeline = data?.timeline || []
   const latest = timeline[timeline.length - 1]
@@ -169,12 +176,19 @@ export function DiagnosisIterationPanel(props: {
   })
 
   const linePath = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .map((p, i) => {
+      const prior = points[i - 1]
+      if (
+        !prior?.sealed ||
+        !p.sealed ||
+        !p.comparable ||
+        p.comparable !== p.total ||
+        p.total !== prior.total
+      )
+        return ''
+      return `M ${prior.x} ${prior.y} L ${p.x} ${p.y}`
+    })
     .join(' ')
-  const areaPath =
-    points.length > 0
-      ? `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`
-      : ''
 
   const netTone =
     data?.netChange === null || data?.netChange === undefined
@@ -194,8 +208,7 @@ export function DiagnosisIterationPanel(props: {
           </span>
           <h3>多轮覆盖率趋势与净增 / 流失追踪</h3>
           <p className="diag-iter-sub">
-            严格复用 <code>shared/coverage.ts</code>{' '}
-            可比规则：仅在同冻结入口、同原问且四平台有效核验完整时计算净增/掉出，空白格归待核实，绝不跨入口拼接。
+            仅对照同入口、同原问、同检测条件且四平台记录完整的正式轮次。新增减去流失，才是净变化。
           </p>
         </div>
 
@@ -208,7 +221,10 @@ export function DiagnosisIterationPanel(props: {
                 role="tab"
                 aria-selected={data.entry === e}
                 className={data.entry === e ? 'active' : ''}
-                onClick={() => setEntry(e)}
+                onClick={() => {
+                  const r = state.rounds.find((r) => r.entry === e && r.scope === 'formal')
+                  if (r) props.onSelectRound(r.id)
+                }}
               >
                 {entries[e]}
               </button>
@@ -222,7 +238,19 @@ export function DiagnosisIterationPanel(props: {
       ) : (
         data && (
           <>
-            {/* 4 张核心迭代 KPI */}
+            <div className="row">
+              <strong>
+                {entries[data.entry]} · 最新正式轮次 · {latest.label}
+              </strong>
+              <Tag tone={latest.sealed ? 'ok' : 'warn'}>
+                {latest.sealed ? '已封存' : '采样中，变化为暂估'}
+              </Tag>
+              {latest.rid !== props.selectedRid && (
+                <Button className="small" onClick={() => props.onSelectRound(latest.rid)}>
+                  回到最新轮次
+                </Button>
+              )}
+            </div>
             <div className="diag-iter-kpis">
               <div className={`diag-iter-kpi tone-${netTone}`}>
                 <span className="diag-iter-kpi-label">
@@ -239,18 +267,20 @@ export function DiagnosisIterationPanel(props: {
                   {latest?.comparableWithPrev
                     ? `共 ${latest.comparable} 道可比独立题`
                     : timeline.length < 2
-                      ? '当前仅 1 轮基线，待下轮复测对比'
+                      ? '当前仅 1 轮，待下轮复测对比'
                       : '条件变化或未满 4 平台有效样本'}
                 </span>
               </div>
 
               <div className="diag-iter-kpi tone-good">
                 <span className="diag-iter-kpi-label">
-                  <ArrowUpRight size={14} /> 净新增上榜
+                  <ArrowUpRight size={14} /> 新增覆盖
                 </span>
-                <strong className="diag-iter-kpi-val">+{data.gainedItems.length}</strong>
+                <strong className="diag-iter-kpi-val">
+                  {latest.comparable ? '+' + data.gainedItems.length : '—'}
+                </strong>
                 <span className="diag-iter-kpi-note">
-                  稳定保持 {data.keptCount} 题 · 最新有效命中率{' '}
+                  {latest.comparable ? '保持 ' + data.keptCount + ' 题 · ' : ''}最新有效命中率{' '}
                   {latest?.hitRate === null || latest?.hitRate === undefined ? '—' : `${latest.hitRate}%`}
                 </span>
               </div>
@@ -262,10 +292,14 @@ export function DiagnosisIterationPanel(props: {
                   <ArrowDownRight size={14} /> 掉出 / 流失预警
                 </span>
                 <strong className="diag-iter-kpi-val">
-                  {data.lostItems.length > 0 ? `-${data.lostItems.length}` : '0'}
+                  {latest.comparable ? data.lostItems.length : '—'}
                 </strong>
                 <span className="diag-iter-kpi-note">
-                  {data.lostItems.length > 0 ? 'P0 优先止损：曾被搜到本轮掉出' : '暂无已上榜问题流失'}
+                  {latest.comparable
+                    ? data.lostItems.length > 0
+                      ? '先核对流失题的回答和引用页'
+                      : '可比问题中未见流失'
+                    : '暂无可比问题'}
                 </span>
               </div>
 
@@ -273,7 +307,9 @@ export function DiagnosisIterationPanel(props: {
                 <span className="diag-iter-kpi-label">
                   <Layers size={14} /> 持续未搜到缺口
                 </span>
-                <strong className="diag-iter-kpi-val">{data.persistentGaps.length}</strong>
+                <strong className="diag-iter-kpi-val">
+                  {latest.comparable ? data.persistentGaps.length : '—'}
+                </strong>
                 <span className="diag-iter-kpi-note">不可比 / 待核实 {data.incomparableCount} 题</span>
               </div>
             </div>
@@ -284,7 +320,9 @@ export function DiagnosisIterationPanel(props: {
                 <span className="diag-iter-chart-title">
                   有效命中率迭代轨迹（{entries[data.entry]} · 共 {timeline.length} 轮）
                 </span>
-                <span className="diag-iter-chart-hint">点击节点可联动切换下方逐题溯源轮次</span>
+                <span className="diag-iter-chart-hint">
+                  命中率按已判定题计算。仅连接题目全部可比的封存轮次。点击查看逐题证据。
+                </span>
               </div>
               <svg
                 className="diag-iter-svg"
@@ -292,12 +330,6 @@ export function DiagnosisIterationPanel(props: {
                 role="img"
                 aria-label="多轮有效命中率趋势图"
               >
-                <defs>
-                  <linearGradient id="diagIterArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#2563eb" stopOpacity="0.22" />
-                    <stop offset="100%" stopColor="#2563eb" stopOpacity="0.01" />
-                  </linearGradient>
-                </defs>
                 {[0, 50, 100].map((tick) => {
                   const y = padTop + plotH - (tick / 100) * plotH
                   return (
@@ -317,8 +349,7 @@ export function DiagnosisIterationPanel(props: {
                     </g>
                   )
                 })}
-                {points.length > 1 && <path d={areaPath} fill="url(#diagIterArea)" />}
-                {points.length > 1 && (
+                {linePath.trim() && (
                   <path
                     d={linePath}
                     fill="none"
@@ -337,18 +368,22 @@ export function DiagnosisIterationPanel(props: {
                       onClick={() => props.onSelectRound(pt.rid)}
                       style={{ cursor: 'pointer' }}
                     >
-                      {active && <circle cx={pt.x} cy={pt.y} r="10" fill="#2563eb" fillOpacity="0.16" />}
-                      <circle
-                        cx={pt.x}
-                        cy={pt.y}
-                        r={active ? '5.5' : '4.5'}
-                        fill={active ? '#1d4ed8' : '#ffffff'}
-                        stroke="#2563eb"
-                        strokeWidth="2.5"
-                      />
+                      {active && pt.hitRate !== null && (
+                        <circle cx={pt.x} cy={pt.y} r="10" fill="#2563eb" fillOpacity="0.16" />
+                      )}
+                      {pt.hitRate !== null && (
+                        <circle
+                          cx={pt.x}
+                          cy={pt.y}
+                          r={active ? '5.5' : '4.5'}
+                          fill={active ? '#1d4ed8' : '#ffffff'}
+                          stroke="#2563eb"
+                          strokeWidth="2.5"
+                        />
+                      )}
                       <text
                         x={pt.x}
-                        y={Math.max(13, pt.y - 11)}
+                        y={pt.hitRate === null ? chartHeight / 2 : Math.max(13, pt.y - 11)}
                         textAnchor="middle"
                         fontSize="11"
                         fontWeight="700"
@@ -380,7 +415,8 @@ export function DiagnosisIterationPanel(props: {
                   >
                     <span className="diag-iter-pill-name">{pt.label}</span>
                     <span className="diag-iter-pill-meta">
-                      命中 {pt.found}/{pt.total} · {fmt(pt.created).slice(0, 10)}
+                      命中 {pt.found}/{pt.effective} 道已判定题 · 待核 {pt.pending} ·{' '}
+                      {pt.sealed ? '封存' : '建轮'} {fmt(pt.sealedAt ?? pt.created).slice(0, 10)}
                     </span>
                     {pt.sealed && <Tag tone="ok">已封存</Tag>}
                   </button>
@@ -451,7 +487,7 @@ export function DiagnosisIterationPanel(props: {
                   {data.gainedItems.length > 0 && (
                     <div className="diag-iter-diff-col tone-good">
                       <div className="diag-iter-diff-title">
-                        <CheckCircle2 size={14} /> 本轮净新增命中（{data.gainedItems.length}）
+                        <CheckCircle2 size={14} /> 本轮新增覆盖（{data.gainedItems.length}）
                       </div>
                       <ul>
                         {data.gainedItems.slice(0, 5).map((item) => (
@@ -536,7 +572,7 @@ export function DiagnosisIterationPanel(props: {
                         </Button>
                         <Button className="small primary" onClick={downloadKitHtml}>
                           <Download size={14} />
-                          下载可发布整改页 (.html)
+                          下载整改草稿 (.html)
                         </Button>
                       </div>
                     </div>
@@ -575,7 +611,7 @@ export function DiagnosisIterationPanel(props: {
                               <div className="diag-draft-score">
                                 <Tag
                                   tone={
-                                    q.grade === '可直接发布'
+                                    q.grade === '待人工审核'
                                       ? 'good'
                                       : q.grade === '建议微调'
                                         ? 'warn'
@@ -678,7 +714,7 @@ export function DiagnosisIterationPanel(props: {
                 <ol className="diag-attr-list">
                   {data.actionTimeline.map((ev) => {
                     const kindLabel =
-                      ev.kind === 'round' ? '复测轮次' : ev.kind === 'audit' ? '官网体检' : '发布登记'
+                      ev.kind === 'round' ? '检测轮次' : ev.kind === 'audit' ? '官网体检' : '发布登记'
                     return (
                       <li key={ev.id} className={`diag-attr-item tone-${ev.tone}`}>
                         <span className="diag-attr-dot" aria-hidden="true" />

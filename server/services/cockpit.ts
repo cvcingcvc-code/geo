@@ -110,7 +110,7 @@ function snapshot(row: ReadingRow) {
   }
 }
 function historical(rr: Round, rows: ReadingRow[]) {
-  return { round: rr, byId: new Map(rows.map((row) => [row.qid, snapshot(row)])) }
+  return { round: rr, byId: new Map(rows.map((row) => [row.qid, row])) }
 }
 type History = ReturnType<typeof historical>
 function delta(row: ReadingRow, r: Round, source?: History) {
@@ -120,6 +120,12 @@ function delta(row: ReadingRow, r: Round, source?: History) {
     past?.cells,
     !!past && source?.round.signature === r.signature && past.text === row.text,
   )
+}
+// 复跑、延迟封存都不能证明跨日复现。三轮的四格采样日期必须依次分离。
+function sampledEarlier(before: ReadingRow, after: ReadingRow) {
+  const end = Math.max(...platforms.map((p) => before.meta[p].observed ?? Infinity))
+  const start = Math.min(...platforms.map((p) => after.meta[p].observed ?? -Infinity))
+  return beijingDay(end) < beijingDay(start)
 }
 function point(r: Round, rows: ReadingRow[], previous?: History) {
   const summary = summarize(
@@ -179,6 +185,8 @@ export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal', relea
     const discovery = observed.get(row.qid)
     const prior = previousData?.byId.get(row.qid)
     const base = baselineData?.byId.get(row.qid)
+    const change = delta(row, r, previousData)
+    const baselineChange = delta(row, r, baselineData)
     return {
       qid: row.qid,
       text: row.text,
@@ -187,12 +195,21 @@ export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal', relea
       keyword: words.get(row.qid) || '',
       result: row.result,
       cells: row.cells,
-      change: delta(row, r, previousData),
-      baselineChange: delta(row, r, baselineData),
+      change,
+      baselineChange,
+      repeatedGain: Boolean(
+        r.sealed &&
+        baselineChange === 'gained' &&
+        change === 'kept' &&
+        base &&
+        prior &&
+        sampledEarlier(base, prior) &&
+        sampledEarlier(prior, row),
+      ),
       firstSeen: discovery?.time ?? null,
       firstPlatform: discovery?.platform ?? null,
-      previous: prior ?? null,
-      baseline: base ?? null,
+      previous: prior ? snapshot(prior) : null,
+      baseline: base ? snapshot(base) : null,
     }
   })
   const cumulative = summarize(
@@ -210,7 +227,11 @@ export function cockpit(ctx: Ctx, rid: string, mode: Reading = 'internal', relea
     current: trend.at(-1)!,
     previous: trend.at(-2) ?? null,
     baseline: hasBaseline ? trend[0] : null,
-    baselineRows: hasBaseline ? (baselineData ? [...baselineData.byId.values()] : raw.map(snapshot)) : [],
+    baselineRows: hasBaseline
+      ? baselineData
+        ? [...baselineData.byId.values()].map(snapshot)
+        : raw.map(snapshot)
+      : [],
     cumulative,
     trend,
     rows,

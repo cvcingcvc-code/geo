@@ -7,6 +7,7 @@ import { ExportPanel, RoundChooser } from '../components/Measurement'
 import { Alert, Button, Card, Choice, Empty, Tag, Title } from '../components/UI'
 import { CockpitDetail, type Drill, useRead } from './CockpitDetail'
 import { CockpitCharts } from './CockpitCharts'
+import { PilotReview } from './PilotReview'
 import { percent } from '../../shared/cockpit'
 import './cockpit.css'
 
@@ -48,6 +49,8 @@ function Summary({ data, open }: Props) {
   const source = vsBaseline ? baseline : previous
   const relative = vsBaseline ? '服务前' : '上次'
   const found = rows.filter((x) => x.result === 'FOUND')
+  const repeated = rows.filter((x) => x.repeatedGain)
+  const pendingRepeat = rows.filter((x) => x.baselineChange === 'gained' && !x.repeatedGain)
   const valid = rows.filter((x) => platforms.some((p) => x.cells[p] !== 'UNKNOWN'))
   const items = (title: string, rows: Rows) => open({ title, rows })
   const changes = (title: string, rows: Rows) =>
@@ -181,6 +184,42 @@ function Summary({ data, open }: Props) {
           {pending && <small>复测提醒 · {fmt(pending.due, true)}</small>}
         </button>
       </div>
+      {current.sealed && cumulative.gained > 0 && (
+        <div className="cp-repeat">
+          <small>较服务前新增 {cumulative.gained} 题，按最近两轮能否跨日复现分组</small>
+          {repeated.length > 0 && (
+            <Button
+              className="link"
+              onClick={() =>
+                open({
+                  title: '跨日复现的新增问题',
+                  rows: repeated,
+                  basis: 'baseline',
+                  hint: '服务前四平台均未搜到，最近两轮均搜到。三轮采样日期依次分开，原问和检测条件一致且四平台均有效。两次命中可能来自不同平台。',
+                })
+              }
+            >
+              已跨日复现 {repeated.length} 题 <ChevronRight />
+            </Button>
+          )}
+          {pendingRepeat.length > 0 && (
+            <Button
+              className="link"
+              onClick={() =>
+                open({
+                  title: '待跨日复测的新增问题',
+                  rows: pendingRepeat,
+                  basis: 'baseline',
+                  hint: '这些题本轮已搜到，但尚无两次连续跨日命中的完整证据。请另选日期，按原入口、原问和相同条件采齐四个平台并封存。',
+                })
+              }
+            >
+              待跨日复测 {pendingRepeat.length} 题 <ChevronRight />
+            </Button>
+          )}
+        </div>
+      )}
+      <PilotReview key={state.project.id + state.project.start} />
       <Card
         className="cp-changes"
         title="覆盖变化"
@@ -441,16 +480,19 @@ export function Cockpit() {
       {r?.scope === 'formal' ? (
         <Dashboard key={r.id} id={r.id} />
       ) : (
-        <Empty
-          title={r ? '探索批次不计入正式服务成果' : '此入口暂无正式检测轮次'}
-          info="完成正式检测后，可在此查看覆盖情况与服务记录。"
-        >
-          {latest ? (
-            <Button onClick={() => select({ round: latest.id, focus: '' })}>查看正式轮次</Button>
-          ) : (
-            <Button onClick={() => go('monitor')}>前往检测中心</Button>
-          )}
-        </Empty>
+        <>
+          <PilotReview key={p.id + p.start} />
+          <Empty
+            title={r ? '探索批次不计入正式服务成果' : '此入口暂无正式检测轮次'}
+            info="完成正式检测后，可在此查看覆盖情况与服务记录。"
+          >
+            {latest ? (
+              <Button onClick={() => select({ round: latest.id, focus: '' })}>查看正式轮次</Button>
+            ) : (
+              <Button onClick={() => go('monitor')}>前往检测中心</Button>
+            )}
+          </Empty>
+        </>
       )}
       {exporting && <ExportPanel close={() => show(false)} />}
     </div>

@@ -11,6 +11,7 @@ let active: Worker | undefined
 let local: LocalRuntime | undefined
 let startup: Promise<void> | undefined
 let timer: number | undefined
+const startupTimeout = 60000
 
 function tick() {
   if (document.hidden) return
@@ -45,7 +46,7 @@ async function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
 
 async function send(url: URL, init: RequestInit = {}) {
   if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw new Error('请求路径无效')
-  const timeout = url.pathname === '/api/health' ? 18000 : 45000
+  const timeout = url.pathname === '/api/health' ? startupTimeout : 45000
   if (local) return bounded(local(new Request(url, init)), timeout)
   const worker = active
   if (!worker) throw new Error('演示工作区尚未就绪，请重试。')
@@ -111,7 +112,7 @@ async function launch() {
   // 仅启动时可切换执行方式，任何写操作均不重放。
   if (!health) {
     url.searchParams.set('mode', 'page')
-    const runtime = await bounded(import(/* @vite-ignore */ url.href), 12000)
+    const runtime = await bounded(import(/* @vite-ignore */ url.href), startupTimeout)
     local = runtime.respond
     health = await send(probe)
   }
