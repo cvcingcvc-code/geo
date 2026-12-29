@@ -1,0 +1,13 @@
+# 使用单独的 -p geo-staging，配合 compose.production.yaml
+services:
+  geo:
+    environment:
+      NODE_ENV: production
+      GEO_STAGE: staging
+      ENABLE_DEMO: 'false'
+      SECURE_COOKIE: 'true'
+      ALLOW_FEISHU_NOTIFY: 'false'
+    volumes:
+      - stage-db:/data
+volumes:
+  stage-db:

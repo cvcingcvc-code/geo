@@ -1,3 +1,5 @@
+import { registerQuick } from './quick'
+import { registerSales } from './sales'
 import { spendingSummary, reconcilePublic, pauseSpending } from './spending'
 import { z } from 'zod'
 import { policies } from './services/rules'
@@ -33,7 +35,7 @@ import { existsSync } from 'node:fs'
 import { ZodError } from 'zod'
 import { Problem, Store, ensure, secureCookie } from './db'
 import { access, sessionUser, projects, login, logout, enroll, changePassword, type User } from './auth'
-import { createProject } from './services/enterprise'
+import { createWithPlan } from './intake-plan'
 import { dispatch, workspace } from './commands'
 
 export type Identity = {
@@ -43,7 +45,9 @@ export type Identity = {
   projects: ReturnType<typeof projects>
 }
 export async function buildApp(live: Store, demo?: Store) {
-  const app = Fastify({ bodyLimit: 4 * 1024 * 1024, logger: false, requestTimeout: 30000 })
+  const proxies = (process.env.GEO_TRUST_PROXY || '').split(',').map((v) => v.trim()).filter(Boolean)
+  ensure(!proxies.some((v) => ['true', '*', '0.0.0.0/0', '::/0'].includes(v)), '请只配置可信代理地址')
+  const app = Fastify({ trustProxy: proxies.length ? proxies : false, bodyLimit: 4 * 1024 * 1024, logger: false, requestTimeout: 30000 })
   await app.register(cookie)
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -134,6 +138,8 @@ export async function buildApp(live: Store, demo?: Store) {
     const { db, user } = auth(req)
     return access(db, user, (req.params as { pid: string }).pid)
   }
+  registerQuick(app, live)
+  registerSales(app, live)
   function globalAdmin(req: FastifyRequest) {
     const { user, db } = auth(req)
     ensure(db === live && user.admin === 1, '仅平台管理员可执行此操作', 403)
@@ -222,7 +228,7 @@ export async function buildApp(live: Store, demo?: Store) {
   })
   app.post('/api/projects', async (req) => {
     const { db, user } = auth(req)
-    return db.transaction(() => ({ id: createProject(db, user, req.body) }))
+    return { id: createWithPlan(db, user, req.body) }
   })
   const base = '/api/projects/:pid'
   app.get(base, async (req) => {
@@ -386,6 +392,9 @@ export async function buildApp(live: Store, demo?: Store) {
   })
   if (existsSync('dist/index.html')) {
     await app.register(serveStatic, { root: resolve('dist'), index: 'index.html' })
+    for (const path of ['/quick', '/sales', '/control']) {
+      app.get(path, (_, res) => res.sendFile('index.html'))
+    }
     app.get('/login', (_, res) => res.sendFile('index.html'))
     app.get('/demo', (_, res) => res.sendFile('index.html'))
   }

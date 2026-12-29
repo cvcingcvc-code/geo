@@ -73,7 +73,7 @@ function triggerCsvDownload(filename: string, csv: string) {
 }
 
 export function Diagnosis() {
-  const { state, session, ops, go, select, reload, notify, handle } = useApp()
+  const { state, session, ops, go, select, reload, notify, handle, ready } = useApp()
   const [view, setView] = useState<DiagView>('landing')
   const [step, setStep] = useState<1 | 2 | 3>(1)
 
@@ -267,6 +267,7 @@ export function Diagnosis() {
         region: region.trim(),
         website: website.trim(),
         target: 150,
+        candidates: selectedQuestions.map(({ prompt, phase }) => ({ prompt, phase })),
       })
       await reload()
       notify('已创建企业档案，请先补齐证据并邀请客户签认问题清单')
@@ -278,7 +279,8 @@ export function Diagnosis() {
     }
   }
 
-  const rounds = state?.rounds || []
+  const draftOnly = brand.trim().length > 0
+  const rounds = draftOnly ? [] : state?.rounds || []
 
   return (
     <div className="diag-page">
@@ -389,6 +391,7 @@ export function Diagnosis() {
               <div className="diag-search-input-wrap">
                 <Search aria-hidden="true" />
                 <input
+                  disabled={!ready}
                   className="diag-search-input"
                   aria-label="品牌名称或公司名称"
                   placeholder="输入您的品牌名称或公司名称"
@@ -412,7 +415,7 @@ export function Diagnosis() {
                   </option>
                 ))}
               </select>
-              <button type="submit" className="diag-cta-btn">
+              <button type="submit" className="diag-cta-btn" disabled={!ready}>
                 开始诊断
                 <ArrowRight size={15} />
               </button>
@@ -425,7 +428,7 @@ export function Diagnosis() {
               </button>
               <button type="button" className="diag-quick-link" onClick={() => go('home')}>
                 <FileText />
-                报告样例
+                {session.demo ? '报告样例' : '当前项目概览'}
               </button>
               <button type="button" className="diag-quick-link" onClick={() => go('cockpit')}>
                 <BarChart3 />
@@ -860,29 +863,27 @@ export function Diagnosis() {
                   </div>
                   <p>
                     下载包含已选 <b>{selectedQuestions.length}</b> 题（自然发现 {selectedNaturalCount}{' '}
-                    题、品牌自查 {selectedBrandCount} 题）的标准 CSV 模板，附补证材料清单，零接口费用。
+                    题、品牌自查 {selectedBrandCount} 题）的采样计划。此表不能直接导入。请在建档并冻结轮次后，从检测中心下载证据导入模板。
                   </p>
                   <div className="actions">
                     <Button className="primary" onClick={handleDownloadTemplate}>
                       <Download />
                       下载采样模板 (CSV)
                     </Button>
-                    <Button onClick={() => go('monitor')}>进入检测中心</Button>
+                    {!draftOnly && <Button onClick={() => go('monitor')}>进入检测中心</Button>}
                   </div>
                 </div>
 
-                <div className="diag-method-card disabled">
+                <div className="diag-method-card">
                   <div className="diag-method-head">
                     <h3>官方 API 自动检测</h3>
-                    <Tag tone="warn">未授权 · 不可用</Tag>
+                    <Tag tone="warn">{session.demo ? '未授权 · 不可用' : '仅限已授权轮次'}</Tag>
                   </div>
-                  <p>
-                    豆包、千问、元宝、DeepSeek 当前均处于<b>待联调</b>
-                    状态。正式启用前须完成授权、数据留存条款确认及月度费用上限审批。
-                  </p>
-                  <div className="actions">
+                  {session.demo ? (
                     <Button disabled>暂未开通付费调用</Button>
-                  </div>
+                  ) : (
+                    <p>请先建档，选择官方 API 入口并核准预算。冻结轮次后从任务调度提交。向导只生成计划。</p>
+                  )}
                 </div>
               </div>
 
@@ -937,27 +938,29 @@ export function Diagnosis() {
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <div>
               <h2>诊断记录</h2>
-              <small>按企业隔离展示历史轮次与报告入口；仅显示当前账号有权访问的企业。</small>
+              <small>{draftOnly ? '当前输入仍是采样草稿，尚未关联检测轮次。' : '仅显示当前企业已授权的历史轮次。'}</small>
             </div>
             <div className="actions">
               <Button className="small" onClick={() => setView('landing')}>
                 <ArrowLeft />
                 返回诊断入口
               </Button>
-              <Button className="small primary" onClick={() => go('reports')}>
-                <FileBarChart2 />
-                客户交付中心
-              </Button>
+              {!draftOnly && (
+                <Button className="small primary" onClick={() => go('reports')}>
+                  <FileBarChart2 />
+                  客户交付中心
+                </Button>
+              )}
             </div>
           </div>
 
           <div className="diag-records-list">
             <h3 style={{ fontSize: 13, color: '#64748b' }}>
-              当前企业：{state?.project.name || '未选择'}（历史轮次）
+              {draftOnly ? brand.trim() : state?.project.name || '未选择'}
             </h3>
             {rounds.length === 0 ? (
               <Alert kind="info">
-                当前企业暂无冻结检测轮次。可先在诊断入口生成采样模板，或前往报告样例查看演示数据。
+                {draftOnly ? '还没有这份草稿的检测结果，请先建档。清空名称后可查看当前项目历史。' : '当前企业暂无冻结检测轮次。'}
               </Alert>
             ) : (
               rounds.map((round) => (
@@ -984,7 +987,7 @@ export function Diagnosis() {
             )}
           </div>
 
-          {session.projects.length > 1 && (
+          {!draftOnly && session.projects.length > 1 && (
             <div className="diag-records-list">
               <h3 style={{ fontSize: 13, color: '#64748b' }}>切换到其他可访问企业</h3>
               {session.projects.map((p) => (

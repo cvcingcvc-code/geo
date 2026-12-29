@@ -1,10 +1,11 @@
 import { array, obj, urlList, choice, parsed, messages, markedReferences, type Provider } from './common'
+export const qwenEndpoint = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation'
 // 百炼原生 Generation 协议，避免兼容协议损失 search_info。
 export const qwen: Provider = {
   key: 'DASHSCOPE_API_KEY',
   config: ['QWEN_MODEL'],
   request: (question, strategy, env) => ({
-    url: 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation',
+    url: qwenEndpoint,
     body: {
       model: env.QWEN_MODEL,
       input: { messages: messages(question) },
@@ -27,7 +28,7 @@ export const qwen: Provider = {
     const { body, complete, refusal } = choice(output)
     return parsed(
       body,
-      complete,
+      complete && !obj(payload).code && !obj(payload).error,
       refusal,
       urlList(results.map((r) => r.url)),
       markedReferences(body, results),

@@ -538,6 +538,13 @@ function App() {
                       </button>
                     ))}
                   {!session.demo && (
+                    <>
+                      <button onClick={() => location.assign('/quick')}>免费诊断</button>
+                      <button onClick={() => location.assign('/sales')}>销售工作台</button>
+                      {!!session.user.admin && <button onClick={() => location.assign('/control')}>费用控制台</button>}
+                    </>
+                  )}
+                  {!session.demo && (
                     <button onClick={() => show('password')}>
                       <UserRound />
                       <span>修改密码</span>
@@ -597,7 +604,10 @@ function App() {
                 <Page key={route.pid + '-' + role + '-' + route.page} />
               </Suspense>
             ) : (
-              <Welcome />
+              <>
+                <Welcome />
+                {!session.demo && <a href="/sales">销售工作台</a>}
+              </>
             )}
           </main>
         </div>
@@ -728,4 +738,14 @@ if (portable) {
   Object.assign(window, { geoDemoRequest: demoRequest })
   scrubNetlifyDrawer()
 }
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+if (import.meta.env.MODE !== 'netlify' && location.pathname === '/quick') {
+  const Quick = lazy(() => import('./Quick'))
+  root.render(<Suspense fallback={<main>正在加载免费诊断…</main>}><Quick /></Suspense>)
+} else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/sales') {
+  const Sales = lazy(() => import('./Sales'))
+  root.render(<Suspense fallback={<main>正在加载销售工作台…</main>}><Sales /></Suspense>)
+} else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/control') {
+  const Control = lazy(() => import('./Control'))
+  root.render(<Suspense fallback={<main>正在核对预算…</main>}><Control /></Suspense>)
+} else root.render(<App />)

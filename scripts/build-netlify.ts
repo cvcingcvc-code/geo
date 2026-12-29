@@ -160,6 +160,7 @@ const replacements: Record<string, string> = {
   'server/adapters': 'disabled',
   'server/adapters/web': 'disabled',
   'server/agents/assist': 'disabled',
+  'server/lead-crypto': 'disabled',
 }
 const browserModules: Record<string, string> = {
   'node:crypto': 'netlify-demo/crypto.ts',

@@ -10,7 +10,7 @@ import { date, required } from '../../shared/project'
 import { type Platform } from '../../shared/coverage'
 import { byPlatform, readable } from '../../shared/monitor'
 import { type Agent, type JobStatus, type JobType } from '../../shared/jobs'
-import { providers, providerFingerprint, configured, send } from '../adapters'
+import { providers, providerFingerprint, providerSettings, configured, send } from '../adapters'
 import { policies } from '../services/rules'
 import { capture, cellInfo } from '../services/evidence'
 import { local, localParams } from './local'
@@ -214,7 +214,7 @@ export function queueState(ctx: Ctx) {
     return {
       bound: staff && bound,
       status: !bound ? '未配置' : verified ? '真实单题联调已通过' : failed ? '受限或失败' : '已有解析测试',
-      enabled: staff && bound && paidOpen(db) && process.env.ALLOW_DETECTION === 'true',
+      enabled: staff && bound && paidOpen(db) && approvedProvider(p) && process.env.ALLOW_DETECTION === 'true',
     }
   })
   const generation = staff && db.realm === 'live' && paidOpen(db) && generationOn()
@@ -241,6 +241,7 @@ export function queueState(ctx: Ctx) {
     pendingBills,
     bill: staff ? billing(ctx) : { actual: 0, unchecked: 0 },
     generation,
+    generationProvider: generation ? (process.env.GENERATION_PROVIDER === 'ark' ? '火山方舟' : '百炼') : '',
     web,
     model: generation ? process.env.GENERATION_MODEL || '' : '',
     price: generation ? Number(process.env.GENERATION_MAX_CENTS) : null,
@@ -335,12 +336,19 @@ export function localJob(ctx: Ctx, body: unknown) {
   const key = 'local:' + sha(json([data, Math.floor(due / 60000), ctx.user.id]))
   return queue(ctx, data.agent, 'local', key, due, data)
 }
+function approvedProvider(p: Platform) {
+  if (p === 'doubao') return process.env.DOUBAO_TERMS_CONFIRMED === 'true'
+  if (p === 'yuanbao') return process.env.ALLOW_YUANBAO_RETENTION === 'true'
+  return true
+}
+
 function generationOn() {
   const val = process.env.GENERATION_MAX_CENTS
   return (
     process.env.ALLOW_GENERATION === 'true' &&
-    !!process.env.GENERATION_API_KEY &&
-    !!process.env.GENERATION_MODEL &&
+    ['ark', 'bailian'].includes(process.env.GENERATION_PROVIDER || 'bailian') &&
+    !!process.env.GENERATION_API_KEY?.trim() &&
+    !!process.env.GENERATION_MODEL?.trim() &&
     !!val &&
     Number.isSafeInteger(Number(val)) &&
     Number(val) >= 0 &&
@@ -356,7 +364,7 @@ export function modelJob(ctx: Ctx, body: unknown) {
   budget(ctx, 1, cents)
   checkCeiling(ctx.db, 'generation', cents)
   const model = process.env.GENERATION_MODEL
-  const digest = sha(json([input, model]))
+  const digest = sha(json([input, model, process.env.GENERATION_PROVIDER || 'bailian']))
   return queue(ctx, data.agent, 'generation', digest, Date.now(), { ...data, cents, digest })
 }
 export function researchJob(ctx: Ctx, body: unknown) {
@@ -398,6 +406,11 @@ function detection(ctx: Ctx, id: string) {
   )
   const seq = ctx.db.count('SELECT count(*) n FROM attempts WHERE cell=?', id) + 1
   ensure(seq <= r.config.retries + 1, '尝试次数已达上限')
+  if (ctx.db.path !== ':memory:') {
+    ensure(approvedProvider(p), '请核实平台商业与数据使用授权')
+    if (p === 'doubao') ensure(r.config.strategy === '强制搜索', '豆包助手搜索需单独选择强制搜索')
+    if (p === 'deepseek') ensure(r.config.strategy === '自然触发', 'DeepSeek 仅支持自然触发')
+  }
   const req = providers[p].request(cell.text, r.config.strategy, process.env)
   return { p, r, cents: rule.unitCents, req, seq }
 }
@@ -579,9 +592,23 @@ function claim(db: Store) {
       `SELECT j.* FROM jobs j LEFT JOIN limits l ON j.pid=l.pid WHERE j.status='waiting' AND j.due<=?
    AND (SELECT count(*) FROM jobs z WHERE z.pid=j.pid AND z.status='running')<coalesce(l.concurrent,1)
    AND (j.kind='local' OR (SELECT count(*) FROM jobs z WHERE z.pid=j.pid AND z.started>? AND z.kind<>'local')<coalesce(l.perMinute,5))
+   AND (j.kind NOT IN ('generation','detection') OR ?=1)
+   AND (j.kind<>'generation' OR (SELECT count(*) FROM jobs z WHERE z.status='running' AND z.kind='generation')<?)
+   AND (j.kind<>'detection' OR EXISTS (
+     SELECT 1 FROM cells c WHERE c.id=j.cell AND c.pid=j.pid AND
+      (SELECT count(*) FROM jobs z JOIN cells other ON other.id=z.cell AND other.pid=z.pid
+       WHERE z.status='running' AND other.platform=c.platform)
+      + CASE WHEN c.platform='doubao' THEN (SELECT count(*) FROM quick_tasks WHERE state='running') ELSE 0 END
+      < CASE c.platform WHEN 'doubao' THEN ? WHEN 'qwen' THEN ? WHEN 'yuanbao' THEN ? ELSE ? END))
    ORDER BY j.due,j.created LIMIT 1`,
       now,
       now - 60000,
+      Number(paidOpen(db)),
+      Math.min(8, Math.max(1, Number(process.env.GENERATION_CONCURRENCY) || 1)),
+      providerSettings('doubao').concurrency,
+      providerSettings('qwen').concurrency,
+      providerSettings('yuanbao').concurrency,
+      providerSettings('deepseek').concurrency,
     )
     const j = jobs[0]
     if (j)
@@ -659,7 +686,7 @@ export async function runNext(db: Store, transport?: Dispatch) {
       const model = process.env.GENERATION_MODEL!
       const input = modelInput(ctx, data)
       ensure(
-        sha(json([input, model])) === data.digest &&
+        sha(json([input, model, process.env.GENERATION_PROVIDER || 'bailian'])) === data.digest &&
           data.cents === Number(process.env.GENERATION_MAX_CENTS),
         '模型、资料或费用变化，请重新授权',
       )
@@ -668,7 +695,7 @@ export async function runNext(db: Store, transport?: Dispatch) {
       db.transaction(() => {
         if (!currentClaim(db, j)) return
         const active = executor(db, j)
-        ensure(sha(json([modelInput(active, data), model])) === data.digest, '授权内容改变')
+        ensure(sha(json([modelInput(active, data), model, process.env.GENERATION_PROVIDER || 'bailian'])) === data.digest, '授权内容改变')
         db.run(
           'INSERT INTO suggestions VALUES(?,?,?,?,?,?,?,?,NULL)',
           uid('ai'),

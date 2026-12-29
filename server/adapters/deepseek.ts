@@ -1,35 +1,43 @@
-import { array, obj, choice, parsed, urlList, messages, type Provider } from './common'
-// 对话工具协议待账户联调。没有明确搜索执行与结果块时降为 UNKNOWN。
+import { array, obj, choice, parsed, urlList, messages, annotationUrls, type Provider } from './common'
+import { ensure } from '../db'
+
+export const deepseekEndpoint = 'https://api.deepseek.com/chat/completions'
 export const deepseek: Provider = {
   key: 'DEEPSEEK_API_KEY',
   config: ['DEEPSEEK_MODEL'],
-  request: (question, strategy, env) => ({
-    url: 'https://api.deepseek.com/chat/completions',
-    body: {
-      model: env.DEEPSEEK_MODEL,
-      messages: messages(question),
-      stream: false,
-      tools: [{ type: 'web_search' }],
-      tool_choice: strategy === '强制搜索' ? 'required' : 'auto',
-    },
-  }),
+  request(question, strategy, env) {
+    ensure(strategy === '自然触发', 'DeepSeek 对话搜索由模型判断，不支持强制搜索')
+    return {
+      url: deepseekEndpoint,
+      body: {
+        model: env.DEEPSEEK_MODEL,
+        messages: messages(question),
+        stream: false,
+        thinking: { type: 'disabled' },
+        tools: [{ type: 'deepseek_web_search' }],
+      },
+    }
+  },
   parse(payload) {
     const root = obj(payload)
     const { body, complete, refusal, message } = choice(root)
-    const actions = [...array(root.tool_calls), ...array(message.tool_calls), ...array(root.output)].filter(
-      (a) => ['web_search', 'web_search_call'].includes(String(a.type)) && a.status === 'completed',
-    )
-    const found = actions.flatMap((a) => array(a.results ?? obj(a.action).results))
-    const refs = array(message.annotations)
-      .filter((x) => x.type === 'url_citation')
-      .map((x) => x.url ?? obj(x.url_citation).url)
+    const modern = Object.hasOwn(message, 'server_tool_calls')
+    // 旧离线样本仅支持明确的完成事件，不用旧字段填补新版失败、缺失的动作。
+    const calls = modern
+      ? array(message.server_tool_calls)
+          .flatMap((step) => array(step.calls))
+          .filter((call) => call.type === 'deepseek_web_search' && obj(call.action).type === 'search')
+      : array(root.tool_calls).filter((call) => call.type === 'web_search')
+    const results = calls
+      .filter((call) => call.status === 'completed' && !call.error)
+      .flatMap((call) => (modern ? array(call.sources).filter((x) => x.type === 'url') : array(call.results)))
     return parsed(
       body,
-      complete,
+      complete && !root.error && calls.every((call) => call.status === 'completed' && !call.error),
       refusal,
-      urlList(found.map((x) => x.url)),
-      urlList(refs),
-      'web_search.completed → results',
+      urlList(results.map((x) => x.url)),
+      annotationUrls(body, array(message.annotations)),
+      modern ? 'server_tool_calls → search.completed → sources' : 'web_search.completed → results',
     )
   },
 }

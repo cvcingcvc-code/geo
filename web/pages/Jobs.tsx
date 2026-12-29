@@ -78,13 +78,13 @@ function Limits({ close }: Close) {
 }
 function AgentForm({ close, model = false }: Close & { model?: boolean }) {
   const {
-    state: { materials, round: r, rows, articles, decisions, queue },
+    state: { materials, validFacts, round: r, rows, articles, decisions, queue },
     act,
   } = useApp()
   const [agent, set] = useState<Agent>(model ? 'C' : 'A')
   const demands = materials.filter((x) => x.kind === 'demand')
   const plans = decisions.filter((x) => canWrite(x.plan.action) && x.plan.facts.length)
-  const needs =
+  const needsForLocal =
     agent === 'C' && !demands.length
       ? '请先录入一份有授权的脱敏需求。'
       : ['D', 'E', 'H'].includes(agent) && !r
@@ -96,7 +96,35 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
             : (agent === 'G' || (agent === 'F' && model)) && !articles.length
               ? '请先在内容生产创建文稿。'
               : ''
-  const options = model ? { C: agents.C, E: agents.E, F: agents.F } : agents
+  const useFact = model && (agent === 'A' || agent === 'B')
+  const useSummary = model && (agent === 'E' || agent === 'H')
+  const needs =
+    useFact && !validFacts.length
+      ? '请先审核一条在有效期内且允许公开的事实。'
+      : useSummary && (!r?.sealed || r.scope !== 'formal')
+        ? '请选择已封存的正式轮次，核对分析与导出授权。'
+        : needsForLocal
+  const options = model
+    ? {
+        C: agents.C,
+        A: '行业与公开资料初判',
+        B: '需求与竞品差异分析',
+        E: agents.E,
+        F: '文稿修订与优化',
+        H: '报告总结与可比复测',
+      }
+    : agents
+  const provider = 'generationProvider' in queue ? String(queue.generationProvider) : '已授权的生成服务'
+  const disclosure = {
+    A: '所选公开事实原文和标签',
+    B: '所选公开事实原文和标签，无证据时不比较竞品',
+    C: '该条脱敏需求原文、类别和样本口径',
+    D: '',
+    E: '原问与获准的摘要统计，不含回答原文',
+    F: '选定稿件的标题、全文、事实编号与渠道',
+    G: '',
+    H: '已获准的四平台汇总及可比变化，不含企业名称或回答原文',
+  }
   return (
     <Modal title={model ? '模型辅助' : '新建本地任务'} close={close}>
       <Form
@@ -105,7 +133,11 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
         submit={async (v) => {
           const plan = plans.find((x) => x.id === v.plan)
           if (model)
-            await act('模型辅助', { agent, rid: r?.id, ref: v.ref, approved: true }, '生成任务已排队')
+            await act(
+              '模型辅助',
+              { agent, rid: r?.id, ref: agent === 'H' ? r?.id : v.ref, approved: true },
+              '生成任务已排队',
+            )
           else
             await act(
               '本地任务',
@@ -132,6 +164,14 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
           }}
         />
         {needs && <Alert>{needs}</Alert>}
+        {useFact && !needs && (
+          <Field
+            name="ref"
+            label="已审核的公开事实"
+            required
+            options={Object.fromEntries(validFacts.map((f) => [f.id, f.label + ' · 第 ' + f.version + ' 版']))}
+          />
+        )}
         {agent === 'C' && !needs && (
           <Field
             label="脱敏需求"
@@ -177,13 +217,8 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
         {model ? (
           <>
             <Alert>
-              向百炼 {queue.model} 发送
-              {agent === 'C'
-                ? '该条脱敏需求原文、类别和样本口径'
-                : agent === 'E'
-                  ? '所选原问和检测观察，不含回答原文'
-                  : '所选文稿标题、全文、事实编号与渠道'}
-              。预计 1 次，费用上界 {price(queue.price || 0)}。
+              向{provider}（{queue.model}）发送{disclosure[agent]}。预计 1 次，费用上界{' '}
+              {price(queue.price || 0)}。输出仅供人工核验，不自动发文或修改正式报告。
             </Alert>
             <CheckBox name="approved" label="已确认外发范围、生成许可及本次付费额度" required />
           </>
@@ -247,14 +282,18 @@ function ApiQueue({ close }: Close) {
         />
         <div className="grid2">
           {platforms.map((p) => {
+            const modeOK =
+              p === 'doubao' ? r.config.strategy === '强制搜索' : p === 'qwen' || r.config.strategy === '自然触发'
             const rule = r.config.rules[p],
               ok =
+                modeOK &&
                 queue.connections[p].enabled &&
                 rule.paid &&
                 rules[p].paid &&
                 readable(rule) &&
                 readable(rules[p]) &&
-                rule.unitCents !== null
+                rule.unitCents !== null &&
+                rules[p].unitCents === rule.unitCents
             return (
               <label className="check box" key={p}>
                 <input
@@ -266,7 +305,7 @@ function ApiQueue({ close }: Close) {
                   {platformNames[p]}
                   <small>
                     {rule.unitCents === null ? '费用未知' : price(rule.unitCents) + ' / 次'} ·{' '}
-                    {ok ? '可用' : '配置或权限不全'}
+                    {!modeOK ? '策略不匹配' : ok ? '可用' : '配置或权限不全'}
                   </small>
                 </span>
               </label>
@@ -524,7 +563,14 @@ export function Jobs() {
             </div>
           ))}
         </div>
-        <p className="muted">未联调的连接不表示平台已经开通。元宝 API 默认禁用留存和导出。</p>
+        <p className="muted">
+          豆包助手仅开放强制搜索，元宝和 DeepSeek 只支持自然触发。千问可分别发起两种模式。不同策略不可混算。
+          未联调的连接不表示平台已经开通。元宝 API 默认禁用留存和导出。
+        </p>
+        <p className="muted">
+          {q.generation ? '模型辅助已配置，按任务单独授权。' : '模型辅助未开放，本地任务不依赖外部模型。'}
+          官方接口数据只代表本次接口检测，不能替代应用或网页实测。
+        </p>
         <small>预留接入 · 百度文心、Kimi、腾讯混元、智谱清言、百度 AI 搜索。暂不参与四平台验收。</small>
       </Card>
       {batch && r && (
@@ -644,7 +690,7 @@ export function Jobs() {
               {s.applied ? (
                 <Tag>已采纳 · {s.applied}</Tag>
               ) : (
-                s.agent !== 'E' && (
+                (s.agent === 'C' || s.agent === 'F') && (
                   <Action run={() => act('采纳建议', { id: s.id })}>
                     {s.agent === 'C' ? '加入待验证词库' : '保存为待审新版本'}
                   </Action>

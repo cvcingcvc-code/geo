@@ -145,6 +145,8 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   await expect(page.getByRole('heading', { name: '诊断记录' })).toBeVisible()
   await fits(page)
 
+  await expect(page.locator('.diag-records-list')).toContainText('还没有这份草稿的检测结果')
+  await expect(page.getByRole('button', { name: '查看本轮结果' })).toHaveCount(0)
   // 返回入口并点击报告样例回到检索概览
   await page.getByRole('button', { name: '返回诊断入口' }).click()
   await page.getByRole('button', { name: '报告样例' }).click()

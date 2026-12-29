@@ -1,0 +1,248 @@
+.quick-page {
+  min-height: 100svh;
+  color: #122f4b;
+  background: radial-gradient(ellipse at 70% 26%, #d8f6f283, transparent 48%), linear-gradient(180deg, #f3f9ff 0, #fff 90%);
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.q-top,
+.q-row,
+.q-field,
+.q-sources,
+.quick-page .q-tick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.q-top,
+.q-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.q-top {
+  width: min(1120px, 91%);
+  margin: 0 auto;
+  padding: 24px 0;
+  font-weight: 600;
+}
+.q-top a,
+.quick-page .q-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.q-top a {
+  color: #145e95;
+  font-size: 14px;
+}
+.q-top a:first-child {
+  font-size: 19px;
+  color: #126864;
+}
+.q-wrap {
+  width: min(760px, 90%);
+  margin: 0 auto;
+  padding: clamp(24px, 8vh, 88px) 0 64px;
+}
+.q-heading {
+  text-align: center;
+  margin-bottom: 34px;
+}
+.quick-page .q-heading h1 {
+  color: #133653;
+  margin: 15px 0;
+  font-size: clamp(25px, 5vw, 52px);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -.025em;
+}
+.q-heading strong,
+.q-row strong,
+.q-benefits svg {
+  color: #00716a;
+}
+.quick-page p,
+.quick-page small {
+  color: #52677e;
+}
+.q-field,
+.q-sheet {
+  background: #fff;
+  border: 1px solid #c3dbea;
+  border-radius: 18px;
+  box-shadow: 0 16px 48px rgba(29, 75, 117, .07);
+}
+.q-field {
+  padding: 9px 9px 9px 22px;
+  color: #456686;
+  max-width: 650px;
+  margin: 0 auto;
+}
+.q-field:focus-within {
+  border-color: #096aa7;
+  box-shadow: 0 0 0 4px #096aa71a;
+}
+.quick-page .q-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  outline: none;
+  font-size: 17px;
+  color: #142f50;
+}
+.quick-page .q-primary {
+  background: #075fba;
+  color: #fff;
+  padding: 13px 24px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 11px;
+  justify-content: center;
+  white-space: nowrap;
+}
+.quick-page .q-primary:hover {
+  background: #054986;
+}
+.quick-page .q-primary:disabled {
+  opacity: .6;
+}
+.q-notice,
+.quick-page .q-alert,
+.quick-page [role='alert'] {
+  margin: 14px auto;
+  text-align: center;
+  font-size: 14px;
+}
+.quick-page .q-alert {
+  color: #805014;
+}
+.quick-page [role='alert'] {
+  color: #a52626;
+}
+.q-benefits {
+  margin-top: clamp(32px, 9vh, 90px);
+  padding-top: 28px;
+  border-top: 1px solid #d2e4ee;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+}
+.quick-page h3 {
+  color: #133653;
+  font-size: 18px;
+  margin: 8px 0;
+  line-height: 1.55;
+}
+.q-benefits p,
+.q-sheet p,
+.q-sheet label {
+  font-size: 15px;
+}
+.q-sheet {
+  padding: clamp(16px, 4vw, 32px);
+  margin-bottom: 18px;
+}
+.quick-page .q-sheet h2 {
+  color: #173d5b;
+  font-size: 24px;
+}
+.q-sheet p,
+.q-sheet label,
+.q-sheet h3,
+.q-sheet progress {
+  margin: 14px 0;
+}
+.q-sheet label,
+.q-sheet small {
+  display: block;
+}
+.q-sheet progress,
+.q-sheet input:not([type='checkbox']),
+.q-sheet select {
+  width: 100%;
+  font-size: 16px;
+}
+.q-sheet summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.q-sheet details {
+  padding: 16px 0;
+  border: 0;
+  border-top: 1px solid #d5e6ee;
+  border-radius: 0;
+}
+.q-sheet summary span {
+  display: block;
+  font-size: 14px;
+  color: #126864;
+}
+.q-sheet .q-answer {
+  white-space: pre-wrap;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.q-sources {
+  flex-wrap: wrap;
+  padding: 10px 0;
+  font-size: 14px;
+}
+.q-sources a,
+.quick-page .q-link {
+  text-decoration: underline;
+  color: #135c9d;
+}
+.quick-page .q-link {
+  min-height: 42px;
+  font-size: 14px;
+}
+.quick-page .q-tick {
+  align-items: flex-start;
+  gap: 10px;
+}
+.quick-page .q-tick input {
+  flex: none;
+  margin-top: 5px;
+}
+@media (max-width: 600px) {
+  .q-wrap {
+    padding-top: 22px;
+  }
+  .q-field {
+    display: grid;
+    padding: 10px;
+  }
+  .q-field > svg {
+    display: none;
+  }
+  .quick-page .q-field input {
+    padding: 10px;
+    width: 100%;
+    font-size: 16px;
+  }
+  .q-benefits {
+    grid-template-columns: 1fr;
+    gap: 18px;
+    margin-top: 30px;
+  }
+  .q-benefits > div {
+    padding-left: 38px;
+    position: relative;
+  }
+  .q-benefits svg {
+    position: absolute;
+    left: 0;
+    top: 8px;
+  }
+  .quick-page .q-benefits h3 {
+    margin: 4px 0;
+  }
+  .quick-page .q-primary {
+    width: 100%;
+    white-space: normal;
+  }
+}

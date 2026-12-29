@@ -1,3 +1,5 @@
+import { runQuick, cleanQuick } from './quick'
+import { pruneSales } from './sales'
 import { runDeliveries } from './daily'
 import { runDueRetests } from './services/production-retests'
 import { Store, demoEnabled } from './db'
@@ -21,6 +23,8 @@ function cleanup() {
     const issues: string[] = []
     for (const [name, task] of [
       ['任务恢复', recover],
+      ['临时访客记录', (store: Store) => { if (store.realm === 'live') cleanQuick(store) }],
+      ['咨询保留期', (store: Store) => { if (store.realm === 'live') pruneSales(store) }],
       ['证据留存', prune],
       ['到期复测', runDueRetests],
     ] as const) {
@@ -48,9 +52,10 @@ function cleanup() {
 }
 function next() {
   if (stopping || busy >= 8) return
-  const db = stores[cursor++ % stores.length]
+  const slot = cursor++ % (stores.length + 1)
+  const job = slot === stores.length ? runQuick(stores[0]) : runNext(stores[slot])
   busy++
-  runNext(db)
+  job
     .catch(() => console.error('调度失败，待恢复'))
     .finally(() => {
       busy--

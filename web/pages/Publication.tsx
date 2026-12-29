@@ -285,6 +285,9 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
                     defaultValue={days}
                     hint="可自定义 1 至 365 天，最多 8 个时间点，以逗号分隔。"
                   />
+                  <Button className="small" onClick={() => preset('7,15,30')}>
+                    使用第 7、15、30 天
+                  </Button>
                   <Button className="small" onClick={() => preset(publicationIntervals.join(','))}>
                     使用第 1、3、7、14、30 天
                   </Button>

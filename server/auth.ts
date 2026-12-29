@@ -198,6 +198,7 @@ export async function enroll(ctx: Ctx, body: unknown) {
       '此账号已经是企业成员',
       409,
     )
+    ensure(!db.get('SELECT 1 FROM sales_seats WHERE uid=?', member.id), '销售账号仅用于销售工作台', 403)
     db.run('INSERT INTO members VALUES (?,?,?)', pid, member.id, data.role)
     audit(
       db,
