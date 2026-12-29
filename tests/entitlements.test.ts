@@ -5,7 +5,14 @@ import { Store, day, sha } from '../server/db'
 import { insertUser, access } from '../server/auth'
 import { createProject } from '../server/services/enterprise'
 import { buildApp } from '../server/app'
-import { submitLead } from '../server/sales'
+import { submitLead, pruneSales } from '../server/sales'
+import { backupDatabase, restoreDatabase } from '../scripts/backup'
+import { join } from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { addQuestion } from '../server/services/questions'
+import { startRound } from '../server/services/rounds'
+import { q11 } from './helpers'
 import {
   assertEntitlement,
   cancelBillingOrder,
@@ -39,13 +46,18 @@ test('核销引用不可重复，退款缩短续费周期且不会提升权益�
 })
 
 test('访客咨询转建档、开单去重、核销、合同权益与跨企业隔离', async (t) => {
-  const db = new Store('live', ':memory:')
+  const folder=mkdtempSync(join(tmpdir(),'geo-entitlements-'))
+  const source=join(folder,'original.sqlite')
+  const copy=join(folder,'snapshot.sqlite')
+  const target=join(folder,'live.sqlite')
+  const db = new Store('live', source)
   const app = await buildApp(db)
   const prior = process.env.GEO_LEAD_KEY
   process.env.GEO_LEAD_KEY = sha(randomUUID())
   t.after(async () => {
     await app.close()
     db.close()
+    rmSync(folder,{recursive:true,force:true})
     if (prior === undefined) delete process.env.GEO_LEAD_KEY
     else process.env.GEO_LEAD_KEY = prior
   })
@@ -83,6 +95,7 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   assert.equal((await call(clientToken,pid)).statusCode,404)
   db.run("INSERT INTO members VALUES(?,?,'customer')",pid,guest.id)
   const ctx=access(db,admin,pid)
+  assert.throws(()=>assertEntitlement(ctx,'questions',1),/未核准/)
   const grant = {op:'grant',confirmed:true, revision:0, detections:2, generations:1, downloads:false, models:['doubao']}
   assert.equal((await call(adminToken,pid,grant)).statusCode,409)
   confirmBillingOrder(ctx,{id:order,contractRef:'TEST-COMMERCIAL'})
@@ -94,11 +107,36 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   assert.throws(()=>assertEntitlement(ctx,'questions',51))
   assertEntitlement(ctx,'questions',50)
   assertEntitlement(ctx,'generation')
+  addQuestion(ctx,q11)
+  const rid=startRound(ctx,{entry:'api',scope:'explore',qids:[q11.qid]})
+  const cell=(platform:string)=>db.one<{id:string}>(
+    'SELECT id FROM cells WHERE rid=? AND pid=? AND platform=?',rid,pid,platform).id
+  assertEntitlement(ctx,'detection',cell('doubao'))
+  assert.throws(()=>assertEntitlement(ctx,'detection',cell('qwen')), /检测平台/)
   const now=Date.now()
   db.run(`INSERT INTO jobs(id,pid,agent,kind,jobKey,uid,payload,status,due,created)
       VALUES('j1',?,'C','generation','request-1',?,'{}','uncertain',?,?)`,pid,admin.id,now,now)
   db.run("INSERT INTO costs VALUES('k1',?,?,'j1',1,?,'reserved')",pid,admin.id,now)
   assert.throws(()=>assertEntitlement(ctx,'generation'),/额度/)
+  db.run("UPDATE sales_leads SET expires=? WHERE id=?",now-1,lead.id)
+  pruneSales(db)
+  assert.equal(db.count('SELECT count(*) n FROM sales_leads'),0)
+  assert.equal(db.count('SELECT count(*) n FROM sales_conversions WHERE lead IS NULL AND order_id=?',order),1)
+  await backupDatabase(source,copy)
+  await restoreDatabase(copy,target)
+  const restored = new Store('live',target)
+  try {
+    assert.equal(restored.count('SELECT count(*) n FROM sales_leads'),0)
+    assert.equal(restored.count("SELECT count(*) n FROM billing_orders WHERE status='paid' AND id=?",order),1)
+    assert.equal(restored.count('SELECT count(*) n FROM service_grants WHERE pid=?',pid),1)
+    assert.equal(restored.count('SELECT count(*) n FROM sessions'),0)
+    const restoredContext=access(restored,admin,pid)
+    assert.throws(()=>assertEntitlement(restoredContext,'generation'),/额度/)
+    cancelBillingOrder(restoredContext,{id:order,reason:'恢复演练'})
+    assert.throws(()=>assertEntitlement(restoredContext,'questions',1),/暂停/)
+  } finally {
+    restored.close()
+  }
   db.run("UPDATE project_memberships SET expires_at=? WHERE pid=?",now-1,pid)
   assert.throws(()=>assertEntitlement(ctx,'questions',1),/到期/)
 })
