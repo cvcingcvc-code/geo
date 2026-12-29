@@ -139,6 +139,12 @@ test('失效企业链接不替换为首家企业，电话迟到不覆盖跟进�
     await expect(page.getByText('暂无跟进记录。')).toBeVisible()
     await expect(page.locator('.sales-detail b').first()).toHaveText('139****0004')
     await expect(page.getByLabel('跟进内容')).toHaveValue('计划核实合成资料')
+    page.once('dialog', (d) => d.accept())
+    await btn(page, '查看电话').click()
+    await expect(btn(page, '隐藏电话')).toBeVisible()
+    await btn(page, '刷新').click()
+    await expect(page.locator('.sales-detail b').first()).toHaveText('139****0004')
+    await expect(page.getByLabel('跟进内容')).toHaveValue('计划核实合成资料')
     await fits(page)
     await btn(page, '切换账号').click()
     await expect(btn(page, '登录')).toBeVisible()
@@ -157,16 +163,63 @@ test('失效企业链接不替换为首家企业，电话迟到不覆盖跟进�
 test('独立诊断入口资源加载失败保留提示和可用重载入口', async ({ page }) => {
   const errors = observe(page)
   let failed = false
-  await page.route(/\/assets\/Quick-[^/]+\.js$/, async (route) => {
-    if (failed) return route.continue()
+  const bundle = /\/assets\/Quick-[^/]+\.js(?:\?.*)?$/
+  await page.route(bundle, async (route) => {
     failed = true
     await route.abort('internetdisconnected')
   })
   await page.goto('/quick')
-  await expect(page.getByRole('alert')).toContainText('这个页面没有加载成功')
+  // 整个首次加载阶段离线，包含 Vite 的预加载及实际 import。恢复网络后再点重载。
+  await expect(page.getByRole('alert')).toContainText('这个页面没有加载成功', { timeout: 15000 })
   expect(failed).toBe(true)
+  await page.unroute(bundle)
   await btn(page, '重新加载页面').click()
   await expect(btn(page, '免费检测')).toBeEnabled()
   await fits(page)
   expect(errors).toEqual([])
+})
+
+test('初查原页在另一标签删除后重新核验，到期自动清屏，不再发起检测', async ({ page }) => {
+  const db = new Store('live', ':memory:')
+  const api = await buildApp(db)
+  const errors = observe(page)
+  const other = await page.context().newPage()
+  try {
+    const origin = await api.listen({ host: '127.0.0.1', port: 0 })
+    await page.clock.install()
+    await page.goto(origin + '/quick')
+    async function save(company: string) {
+      await page.getByLabel('企业或品牌名称').fill(company)
+      await btn(page, '免费检测').click()
+      await page.getByRole('checkbox').check()
+      await btn(page, '确认并保存问题清单').click()
+      await expect(page.getByRole('status')).toHaveText('待人工复核')
+      await expect(page.getByRole('heading', { name: company })).toBeVisible()
+    }
+    const first = '合成青江工业设备有限公司'
+    await save(first)
+    await other.goto(page.url())
+    other.once('dialog', (d) => d.accept())
+    await btn(other, '删除本次初查记录').click()
+    await expect(other.getByLabel('企业或品牌名称')).toBeVisible()
+    expect(db.count('SELECT count(*) n FROM quick_tasks')).toBe(0)
+    await page.bringToFront()
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(first)
+    const second = '合成白鹭餐饮有限公司'
+    await save(second)
+    await page.clock.fastForward(25 * 60 * 60 * 1000)
+    await expect(page.getByRole('alert')).toContainText('已到期')
+    await expect(page.locator('body')).not.toContainText(second)
+    await expect(page.getByLabel('企业或品牌名称')).toHaveValue('')
+    expect(new URL(page.url()).hash).toBe('')
+    expect(db.count('SELECT count(*) n FROM quick_tasks')).toBe(1)
+    expect(db.count('SELECT count(*) n FROM public_costs')).toBe(0)
+    expect(errors).toEqual([])
+  } finally {
+    await other.close()
+    await api.close()
+    db.close()
+  }
 })

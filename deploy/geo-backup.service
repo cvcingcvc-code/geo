@@ -9,6 +9,12 @@ Group=geo-backup
 UMask=0077
 WorkingDirectory=/opt/jilian-geo
 LoadCredential=geo-backup-key:/etc/geo/backup.key
+# systemd 通过 ACL 授权的凭据可能呈现组读位。给本次进程创建只读私有副本。
+RuntimeDirectory=geo-backup
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=no
+ExecStartPre=/usr/bin/install -m 0400 %d/geo-backup-key /run/geo-backup/backup.key
+Environment=GEO_BACKUP_KEY_FILE=/run/geo-backup/backup.key
 Environment=GEO_BACKUP_SCRATCH=/srv/geo-private/scratch
 Environment=TMPDIR=/srv/geo-private/scratch
 Environment=SQLITE_TMPDIR=/srv/geo-private/scratch

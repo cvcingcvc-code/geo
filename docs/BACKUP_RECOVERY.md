@@ -16,11 +16,11 @@
 
 ## 单次与定时备份
 
-在部署目录运行，示例只包含凭据路径。命令不读取应用 `.env`。
+在已安装锁定依赖的部署目录运行，确保 `node --version` 和 `node --import tsx -e "process.exit(0)"` 检查通过。示例只包含凭据路径。由公司凭据系统预先挂载手动命令专用的 0400 或 0600 文件，替换下面的示例路径。命令不读取应用 `.env`。
 
 ```sh
 umask 077
-export GEO_BACKUP_KEY_FILE=/run/credentials/geo-backup-key
+export GEO_BACKUP_KEY_FILE=/run/geo-backup-manual/backup.key
 export GEO_BACKUP_SCRATCH=/srv/geo-private/scratch
 export TMPDIR="$GEO_BACKUP_SCRATCH"
 export SQLITE_TMPDIR="$GEO_BACKUP_SCRATCH"
@@ -31,6 +31,8 @@ node --import tsx scripts/secure-backup.ts daily /srv/geo-data/live.sqlite /srv/
 
 [服务样例](../deploy/geo-backup.service)和[定时器样例](../deploy/geo-backup.timer)适用于可访问真实挂载路径的 Linux 主机。需替换源卷、代码、凭据及 Node 路径。Docker 命名卷不自动等同于 `/srv/geo-data`，应由运维核对实际挂载。不要给备份账号 Docker 控制权或更改正在使用的数据卷。若使用隔离备份容器，仅挂载源卷只读、专用临时与归档卷可写、凭据文件只读，关闭网络，禁止复用业务容器的环境变量。
 
+- 服务模板使用独立的 `geo-backup` 账号。确认专用单元名称、运行目录和备份路径未与其他实例共用。主机的 systemd 须支持 `LoadCredential`、`%d` 和 `RuntimeDirectory`，安装 GNU coreutils 的 `/usr/bin/install`。先在预发布中执行 `systemd-analyze verify deploy/geo-backup.service deploy/geo-backup.timer`，检查受控主机的服务账号权限、实际 Node 路径及工作目录。
+- systemd 对非特权账号授权时可能借助 ACL，交付的凭据在文件状态中可能呈现组读位。脚本仍然拒绝权限过宽的文件。服务启动前通过 `install -m 0400` 将该凭据复制到本单元的 0700 运行目录。服务停止时由 systemd 清理该目录。确认 `/run` 受保护、排除备份、无明文交换，凭据不得由其他服务共享。检查执行成功、目录清理和实际加密恢复，不能只核对时钟。手动运行的凭据目录与此临时目录分开。
 - 样例按北京时间每日 02:15 后随机延迟最多 5 分钟，停机错过后补跑。公司审批后，由运维先对合成库运行 `systemd-analyze verify`、手动执行服务和恢复演练，再安装并启用对应定时器。此提交不会启动服务或计划任务。
 - 监控服务退出码、最后成功时间、密文字节数变化、磁盘容量、异地复制和最近恢复演练。示例告警阈值为失败即报、距上次成功超过 26 小时或剩余空间低于 20%。由公司确定业务可接受的数据损失窗口、恢复时限和通知人员，按需要缩短间隔。没有配置自动通知。
 
@@ -44,15 +46,15 @@ recovery=$(mktemp -d /srv/geo-private/recovery-XXXXXXXX)
 node --import tsx scripts/secure-backup.ts restore /srv/geo-vault/已核对的归档.geoenc "$recovery/live.sqlite"
 ```
 
-3. 正式库目标限定 `live.sqlite`，演示库限定 `demo.sqlite`。不覆盖原库和已有日志。还原前后保持付费、通知、外发和公开入口关闭。重新应用快照之后发生的权限变更、口令更新、撤销授权、客户删除、证据到期及销售留资撤回，防止已删除数据重新对用户可见。核对中断任务和账单、外部发布与复测计划。旧版快照如缺少访客限额，在确认同日已用额度前保持访客调用关闭。
+3. 正式库目标限定 `live.sqlite`，演示库限定 `demo.sqlite`。不覆盖原库和已有日志。还原前后保持付费、通知、外发和公开入口关闭。重新应用快照之后发生的权限变更、口令更新、撤销授权、客户删除、证据到期及销售留资撤回，防止已删除数据重新对用户可见。核对中断任务和账单、外部发布与复测计划。所有清理过的快照都会移除短期访客限额，在确认同日已用额度前保持访客调用关闭。含旧访客数据的明文快照不能直接恢复，按[历史快照处理](BACKUP.md)完成隔离复验。
 4. 以合成数据先做预演。正式恢复需公司审批，切换前暂停写入与任务，核对增量、账号与跨企业报告，保留旧卷用于回退。按允许窗口切回后重建必要的新分享。每次演练记录备份时间、恢复时间、文件摘要、版本、差异、对账结果、处理人及是否满足恢复目标。
 
 ## 回归与边界
 
 ```sh
-node --import tsx --test tests/backup.test.ts tests/secure-backup.test.ts
+node --import tsx --test tests/backup.test.ts tests/secure-backup.test.ts tests/rc-backup.test.ts
 ```
 
-回归覆盖在线快照、隔离恢复、无覆盖、权限限制、损坏或不匹配的输入、会话清理和每日命令。生产挂载、真实密钥托管、调度、异地复制、正式恢复耗时和切换均需公司验收。
+回归覆盖在线快照、隔离恢复、无覆盖、权限限制、损坏或不匹配的输入、会话清理和每日命令。Linux 回归用合成凭据模拟 0440 交付、0400 私有复制、每日备份以及恢复。该用例没有启用真实 systemd 服务。生产挂载、真实密钥托管、调度、异地复制、正式恢复耗时和切换均需公司验收。
 
 技术参考：[Node.js 24 加密接口](https://nodejs.org/docs/latest-v24.x/api/crypto.html)、[文件系统接口](https://nodejs.org/docs/latest-v24.x/api/fs.html)、[systemd 凭据及运行隔离](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)、[定时器](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html)。

@@ -14,7 +14,8 @@ test('回退或迁移中断时拒绝未知迁移和缺失的中间版本，允�
       const original = new Store('live', path)
       const total = original.count('SELECT count(*) n FROM migrations')
       if (kind === 'future') original.run("INSERT INTO migrations VALUES('999_future.sql','synthetic',1)")
-      if (kind === 'gap') original.run('DELETE FROM migrations WHERE name=(SELECT min(name) FROM migrations)')
+      if (kind === 'gap')
+        original.run('DELETE FROM migrations WHERE name=(SELECT min(name) FROM migrations)')
       if (kind === 'earlier') {
         original.sql.exec('DROP TABLE supplier_receipts')
         original.run("DELETE FROM migrations WHERE name='025_supplier_receipts.sql'")
@@ -46,7 +47,7 @@ test('WAL 竞争写入可识别，回滚后可重试，旧进程心跳不能宣�
     db.run("INSERT INTO worker_health VALUES('worker',?,'')", started - 1)
     assert.equal((await app.inject({ url: '/api/ready' })).statusCode, 503)
     writer.sql.exec('BEGIN IMMEDIATE')
-    writer.run("UPDATE worker_health SET heartbeat=?", started)
+    writer.run('UPDATE worker_health SET heartbeat=?', started)
     assert.equal((await app.inject({ url: '/api/ready' })).statusCode, 503)
     const failed = await app.inject({ url: '/api/quick' })
     assert.equal(failed.statusCode, 503)
@@ -54,7 +55,7 @@ test('WAL 竞争写入可识别，回滚后可重试，旧进程心跳不能宣�
     writer.sql.exec('ROLLBACK')
     assert.equal(db.count('SELECT count(*) n FROM quick_visits'), 0)
     assert.equal((await app.inject({ url: '/api/quick' })).statusCode, 200)
-    db.run("UPDATE worker_health SET heartbeat=?", started)
+    db.run('UPDATE worker_health SET heartbeat=?', started)
     assert.equal((await app.inject({ url: '/api/ready' })).statusCode, 200)
     assert.equal(db.count('SELECT count(*) n FROM quick_visits'), 1)
   } finally {

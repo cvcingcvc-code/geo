@@ -3,6 +3,8 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import type { Database, SqlValue } from 'sql.js'
 import { randomBytes } from './crypto'
 
+// 静态演示库始终是合成数据，不读取服务器的商业配置。
+export const commercialMode = () => false
 export const uid = (prefix = '') => prefix + randomBytes(12).toString('hex')
 const encoder = new TextEncoder()
 export const sha = (s: string | Uint8Array) =>

@@ -38,6 +38,26 @@ echo '等待首次启动'
 cid=$("${proxy[@]}" -d nginx:stable-alpine -g 'daemon off;')
 https=(curl --silent --show-error --fail --max-time 10 --noproxy '*' --connect-to geo-staging.example.com:443:127.0.0.1:10443 --cacert "$d/tls/fullchain.pem")
 "${https[@]}" --retry 6 --retry-connrefused "$origin/api/ready" > "$d/ready.json"
+echo '根据预发布手册创建合成管理员并经受控 HTTPS 登录'
+(
+  export GEO_ADMIN_PASSWORD
+  GEO_ADMIN_PASSWORD=$(openssl rand -hex 24)
+  "${stack[@]}" exec -T -e GEO_ADMIN_PASSWORD geo npm run admin -- geo-stage-admin
+  python3 - "$d/account.json" <<'PY'
+import os,pathlib,json,sys
+pathlib.Path(sys.argv[1]).write_text(json.dumps(dict(username='geo-stage-admin',password=os.environ['GEO_ADMIN_PASSWORD'])))
+PY
+)
+"${https[@]}" -c "$d/operator" -H "Origin: $origin" -H 'Content-Type: application/json' -H 'X-Geo-Request: 1' \
+  --data-binary "@$d/account.json" "$origin/api/login" > "$d/login.json"
+"${https[@]}" -b "$d/operator" "$origin/api/session" > "$d/authenticated.json"
+python3 - "$d" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+a=json.loads((p/'authenticated.json').read_text())
+assert a['user']['admin']==1 and not a['demoEnabled'] and not a['demo'] and a['protectedProfiles']
+assert not a['projects'] and 'password' not in a['user']
+PY
 "${https[@]}" -c "$d/cookies" -D "$d/headers" "$origin/api/quick" > "$d/opening.json"
 echo '核对会话保护与诊断入口状态'
 grep -Eiq '^set-cookie: geo_quick=.*HttpOnly' "$d/headers"
@@ -58,6 +78,14 @@ task=$(python3 -c 'import json,sys,re; x=json.load(sys.stdin); assert x["state"]
 echo '重建应用容器并核对原任务'
 "${stack[@]}" up -d --force-recreate --no-build --pull never --wait --wait-timeout 180
 "${check[@]}" ready "$d/staging.env" "$origin" "$image"
+"${https[@]}" -b "$d/operator" "$origin/api/session" > "$d/resumed.json"
+python3 - "$d" <<'PY'
+import json,pathlib,sys
+p=pathlib.Path(sys.argv[1])
+a,b=[json.loads((p/f).read_text()) for f in ['authenticated.json','resumed.json']]
+assert a==b
+PY
+echo '首位管理员、正式模式、无示例企业、重建后会话均已验证'
 "${https[@]}" -b "$d/cookies" "$origin/api/quick/$task" > "$d/restored.json"
 python3 - "$d" <<'PY'
 import json,sys,pathlib

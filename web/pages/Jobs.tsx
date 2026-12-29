@@ -1,6 +1,6 @@
 import { ExpenseAnalysis } from '../components/ExpenseAnalysis'
-import { SamplingProgress } from '../components/SamplingProgress'
-import { useEffect, useState } from 'react'
+import { ProgressRefresh, SamplingProgress } from '../components/SamplingProgress'
+import { useState } from 'react'
 import { CircleDollarSign, Clock, Pause, Play, Plus, RefreshCcw, Settings2, Sparkles } from 'lucide-react'
 import { agents, statuses, jobTypes, type Agent } from '../../shared/jobs'
 import { formats, canWrite } from '../../shared/content'
@@ -474,11 +474,6 @@ export function Jobs() {
   const close = () => set('')
   const running = q.counts.active
   const batch = q.roundJobs.find((x) => x.rid === r?.id)
-  useEffect(() => {
-    if (!running || mode) return
-    const timer = setTimeout(() => reload().catch(() => {}), 5000)
-    return () => clearTimeout(timer)
-  }, [q, mode])
   const jobs = q.jobs.filter((x) => !filter || x.status === filter)
   return (
     <>
@@ -504,6 +499,7 @@ export function Jobs() {
           </Button>
         )}
       </Title>
+      <ProgressRefresh watch={!!running && !mode} snapshot={q} />
       <SamplingProgress />
       {session.demo && (
         <Alert kind="info">

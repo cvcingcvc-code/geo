@@ -156,6 +156,7 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
               <input
                 aria-label="联系电话"
                 type="tel"
+                disabled={busy}
                 inputMode="tel"
                 autoComplete="off"
                 pattern="1[3-9][0-9]{9}"
@@ -165,7 +166,7 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
                 placeholder="请输入中国内地手机号"
               />
               <label className="q-tick">
-                <input type="checkbox" required />
+                <input type="checkbox" required disabled={busy} />
                 我同意基连互动使用我的手机号和企业名称联系我，跟进本次复核申请。
               </label>
               <button className="q-primary" disabled={busy}>
@@ -212,6 +213,40 @@ function Visit() {
   const [message, setMessage] = useState('')
   const [confirmPlan, setConfirmPlan] = useState(false)
   const [retry, setRetry] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [wake, setWake] = useState(0)
+  const id = task?.id
+  const expires = task?.expires
+  const receipt = (task as { receipt?: string } | undefined)?.receipt
+  useEffect(() => {
+    if (!id || !expires) return
+    const deadline = expires
+    function expire() {
+      if (taskFromUrl() !== id) return
+      reset()
+      setCompany('')
+      setMessage('初查记录已到期，请重新发起查询。')
+    }
+    const timer = window.setTimeout(expire, Math.max(0, expires - Date.now()))
+    function revisit() {
+      if (Date.now() >= deadline) return expire()
+      setChecking(true)
+      if (!document.hidden) {
+        setRetry(false)
+        setWake((x) => x + 1)
+      }
+    }
+    document.addEventListener('visibilitychange', revisit)
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) revisit()
+    }
+    window.addEventListener('pageshow', restored)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', revisit)
+      window.removeEventListener('pageshow', restored)
+    }
+  }, [id, expires])
   useEffect(() => {
     let active = true
     activeVisit.current = true
@@ -241,30 +276,39 @@ function Visit() {
     }
   }, [])
   useEffect(() => {
-    if (!task || busy || retry || !['running', 'queued'].includes(task.state)) return
+    if (!task || busy || retry || (checking && document.hidden)) return
+    if (!checking && !['running', 'queued'].includes(task.state)) return
     let active = true
+    const delay = checking ? 0 : 3500
     const timer = window.setTimeout(() => {
       void quick<QuickResult>('/' + task.id)
         .then((v) => {
-          if (active) setTask(v)
+          if (active) {
+            setTask(v)
+            setChecking(false)
+          }
         })
         .catch((e) => {
           if (active) {
             setMessage(errorText(e))
             setRetry(true)
+            setChecking(false)
+            setTask(undefined)
+            setCompany('')
           }
         })
-    }, 3500)
+    }, delay)
     return () => {
       active = false
       window.clearTimeout(timer)
     }
-  }, [task, busy, retry])
+  }, [task, busy, retry, checking, wake])
 
   function reset() {
     history.replaceState(null, '', location.pathname + location.search)
     setMessage('')
     setTask(undefined)
+    setChecking(false)
     setPlan(undefined)
     setRetry(false)
     setConfirmPlan(false)
@@ -352,10 +396,12 @@ function Visit() {
         )}
         {task ? (
           <>
-            <Report task={task} />
-            {(opening?.leadReady || !!(task as { receipt?: string }).receipt) && (
-              <Consultation key={task.id} id={task.id} saved={(task as { receipt?: string }).receipt} />
-            )}
+            {checking ? <p role="status">正在核对初查权限…</p> : <Report task={task} />}
+            {(opening?.leadReady || receipt) && (
+              <div hidden={checking}>
+                <Consultation key={task.id + (receipt || '')} id={task.id} saved={receipt} />
+              </div>
+            )
             <div className="q-row">
               <button
                 className="q-link"
@@ -363,11 +409,11 @@ function Visit() {
                   reset()
                   setCompany('')
                 }}
-                disabled={busy}
+                disabled={busy || checking}
               >
                 查询其他企业
               </button>
-              <button className="q-link" onClick={remove} disabled={busy}>
+              <button className="q-link" onClick={remove} disabled={busy || checking}>
                 删除本次初查记录
               </button>
             </div>

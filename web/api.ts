@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent } from 'react'
+import { createContext, useContext, useRef, type MouseEvent } from 'react'
 import { demoRequest } from './instant'
 import type { Workspace } from '../server/commands'
 import type { Identity } from '../server/app'
@@ -51,7 +51,9 @@ export async function request<T>(path: string, data?: unknown): Promise<T> {
   } catch (e) {
     if (controller.signal.aborted || e instanceof TypeError) {
       const reason = controller.signal.aborted ? '连接超时' : '网络连接中断'
-      throw new Error(reason + (data === undefined ? '，请重新连接。' : '，请先核对操作结果，避免重复提交。'))
+      throw new Error(
+        reason + (data === undefined ? '，请重新连接。' : '，请先核对操作结果，避免重复提交。'),
+      )
     }
     throw e
   } finally {
@@ -107,4 +109,14 @@ export function newRequestId() {
   return [...bytes]
     .map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0'))
     .join('')
+}
+
+// 相同表单在网络中断、响应丢失或连续点击时复用创建标识。仅保存在当前组件。
+export function useProjectCreator() {
+  const pending = useRef<{ body: string; requestId: string } | null>(null)
+  return (data: object) => {
+    const body = JSON.stringify(data)
+    if (pending.current?.body !== body) pending.current = { body, requestId: newRequestId() }
+    return request<{ id: string }>('/projects', { ...data, requestId: pending.current.requestId })
+  }
 }

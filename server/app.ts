@@ -191,7 +191,8 @@ export async function buildApp(live: Store, demo?: Store, readyAfter = 0) {
     return { ok: true }
   })
   app.get('/api/ready', async (_, res) => {
-    const ok = workerReady(live, undefined, readyAfter) && (!demo || workerReady(demo, undefined, readyAfter))
+    const ok =
+      workerReady(live, undefined, readyAfter) && (!demo || workerReady(demo, undefined, readyAfter))
     return res.status(ok ? 200 : 503).send({ ok })
   })
   app.get('/api/health', async () => ({ ok: live.count('SELECT 1 n') === 1 }))

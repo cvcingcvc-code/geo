@@ -53,7 +53,7 @@ import {
 } from './services/research'
 import { addQuestion, questions, counts, trial, transition, importCSV, extract } from './services/questions'
 import { type Ctx, memberList, revoke, audit } from './auth'
-import { ensure, json } from './db'
+import { ensure, json, sha } from './db'
 import { project, saveProject } from './services/enterprise'
 import { confirmCustomerOutcomes, customerOutcomes } from './services/customer-outcomes'
 import {
@@ -135,6 +135,7 @@ export function dispatch(ctx: Ctx, body: unknown) {
     .object({ action: z.string(), data: z.unknown(), request: z.uuid() })
     .parse(body)
   ensure(Object.hasOwn(commands, action), '不支持的操作')
+  const fingerprint = sha(json([request, action, data]))
   return db.transaction(() => {
     const existing = db.get<{ result: string; action: string }>(
       'SELECT result,action FROM receipts WHERE uid=? AND pid=? AND request=?',
@@ -144,7 +145,9 @@ export function dispatch(ctx: Ctx, body: unknown) {
     )
     if (existing) {
       ensure(existing.action === action, '请勿重复使用请求标识', 409)
-      return JSON.parse(existing.result) as { id: string }
+      const saved = JSON.parse(existing.result) as { id: string; fingerprint?: string }
+      ensure(!saved.fingerprint || saved.fingerprint === fingerprint, '请求内容已变化，请重新核对', 409)
+      return { id: saved.id }
     }
     const result = { id: commands[action](ctx, data) }
     audit(db, pid, user.id, action, result.id)
@@ -154,7 +157,7 @@ export function dispatch(ctx: Ctx, body: unknown) {
       pid,
       request,
       action,
-      json(result),
+      json({ ...result, fingerprint }),
       Date.now(),
     )
     return result

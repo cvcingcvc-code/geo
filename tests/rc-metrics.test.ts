@@ -71,12 +71,10 @@ test('独立复算 150 题，固定每平台 36 提及、84 未提及和 30 超�
     const selected = platforms.slice(0, size)
     const source = byCell.filter((x) => selected.includes(x.platform))
     const count = (verdict: string) => source.filter((x) => x.source === verdict).length
-    assert.deepEqual([source.length, count('HIT'), count('MISS'), count('UNKNOWN')], [
-      actual,
-      mentions,
-      valid - mentions,
-      pending,
-    ])
+    assert.deepEqual(
+      [source.length, count('HIT'), count('MISS'), count('UNKNOWN')],
+      [actual, mentions, valid - mentions, pending],
+    )
     const v = platformMetrics(client, rid, selected)
     assert.deepEqual([v.planned, v.actual, v.valid, v.pending], [actual, actual, valid, pending])
     assert.deepEqual(v.rates.valid, { numerator: valid, denominator: actual, ratio: 0.8 })

@@ -45,7 +45,7 @@ import {
   type DiagnosisCandidateQuestion,
 } from '../../shared/diagnosis'
 import { buildExecutiveBriefHtml } from '../../shared/geo-remediation'
-import { fmt, request, useApp } from '../api'
+import { fmt, useApp, useProjectCreator } from '../api'
 import { Alert, Button, Tag } from '../components/UI'
 import { DiagnosisLandingExtras } from './DiagnosisLandingExtras'
 import { DiagnosisOpsTools } from './DiagnosisOpsTools'
@@ -84,6 +84,7 @@ export function Diagnosis() {
   const [website, setWebsite] = useState('')
   const [error, setError] = useState('')
   const [creating, setCreating] = useState(false)
+  const create = useProjectCreator()
 
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({})
   const [customQuestions, setCustomQuestions] = useState<DiagnosisCandidateQuestion[]>([])
@@ -259,7 +260,7 @@ export function Diagnosis() {
     setError('')
     try {
       const industryLabel = diagnosisIndustryOptions.find((o) => o.key === industry)?.label || ''
-      const created = await request<{ id: string }>('/projects', {
+      const created = await create({
         name: cleanBrand,
         brand: cleanBrand,
         aliases: aliases.trim(),

@@ -1,8 +1,38 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { platforms, platformNames } from '../../shared/coverage'
 import { useApp, fmt } from '../api'
-import { Action, Card, Tag } from './UI'
+import { Action, Alert, Card, Tag } from './UI'
 import './SamplingProgress.css'
+
+// 自动轮询只重读进度。失败时保留上一次快照并提示，绝不重放任务写入。
+export function ProgressRefresh({ watch, snapshot }: { watch: boolean; snapshot: object }) {
+  const { reload } = useApp()
+  const [failed, setFailed] = useState(0)
+  useEffect(() => {
+    setFailed(0)
+    if (!watch) return
+    let active = true
+    let attempts = 0
+    function poll() {
+      void reload().catch(() => {
+        if (!active) return
+        setFailed(++attempts)
+        if (attempts < 3) timer = window.setTimeout(poll, 5000)
+      })
+    }
+    let timer = window.setTimeout(poll, 5000)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [watch, snapshot])
+  if (!watch || !failed) return null
+  return (
+    <Alert>
+      进度刷新失败，当前为上次读取的结果。{failed < 3 ? '正在重试，请勿重复提交。' : '请手动刷新核对。'}
+    </Alert>
+  )
+}
 
 const money = (n: number) => '¥' + (n / 100).toFixed(2)
 export function SamplingProgress({ watch = false }: { watch?: boolean }) {
@@ -12,11 +42,6 @@ export function SamplingProgress({ watch = false }: { watch?: boolean }) {
     reload,
     session,
   } = useApp()
-  useEffect(() => {
-    if (!watch || !p.active) return
-    const timer = setTimeout(() => reload().catch(() => {}), 5000)
-    return () => clearTimeout(timer)
-  }, [watch, p, reload])
   if (!r) return null
   const e = p.expense
   const idle = !p.worker || p.worker.heartbeat < Date.now() - 150000
@@ -42,6 +67,7 @@ export function SamplingProgress({ watch = false }: { watch?: boolean }) {
         </div>
       }
     >
+      <ProgressRefresh watch={watch && !!p.active} snapshot={p} />
       <div className="sp-metrics">
         {Object.entries({
           完成采样格: p.complete + ' / ' + s.planned,

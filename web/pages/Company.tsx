@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Portfolio } from './Portfolio'
 import { Building2, UserPlus, Plus, PenLine, PanelsTopLeft } from 'lucide-react'
 import { roles, type Project } from '../../shared/project'
-import { fmt, request, useApp } from '../api'
+import { fmt, request, useApp, useProjectCreator } from '../api'
 import {
   Title,
   Card,
@@ -26,6 +26,7 @@ export function ProjectForm({
   done: (id: string) => Promise<void>
 }) {
   const { act, session } = useApp()
+  const create = useProjectCreator()
   return (
     <Modal close={close} title={initial ? '编辑企业档案' : '新建企业'} wide>
       {session.demo && (
@@ -38,7 +39,7 @@ export function ProjectForm({
           const data = { ...v, target: Number(v.target) }
           const id = initial
             ? await act('更新档案', data)
-            : (await request<{ id: string }>('/projects', data)).id
+            : (await create(data)).id
           await done(id)
           close()
         }}

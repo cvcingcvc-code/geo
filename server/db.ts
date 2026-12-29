@@ -49,29 +49,31 @@ export class Store {
     )
     try {
       this.transaction(() => {
-      this.sql.exec(
-        'CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied INTEGER NOT NULL) STRICT',
-      )
-      const dir = new URL('../db/migrations/', import.meta.url)
-      const files = readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()
-      const applied = this.all<{ name: string }>('SELECT name FROM migrations ORDER BY name')
-      ensure(
-        applied.every((row, i) => files[i] === row.name),
-        '数据库含未知迁移或迁移历史不完整，请停止升级并核对原版本备份',
-      )
-      for (const file of files) {
-        const script = readFileSync(new URL(file, dir), 'utf8')
-        const saved = this.get<{ checksum: string }>('SELECT checksum FROM migrations WHERE name=?', file)
-        if (saved) {
-          ensure(saved.checksum === sha(script), '迁移文件校验失败 ' + file)
-          continue
+        this.sql.exec(
+          'CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied INTEGER NOT NULL) STRICT',
+        )
+        const dir = new URL('../db/migrations/', import.meta.url)
+        const files = readdirSync(dir)
+          .filter((x) => x.endsWith('.sql'))
+          .sort()
+        const applied = this.all<{ name: string }>('SELECT name FROM migrations ORDER BY name')
+        ensure(
+          applied.every((row, i) => files[i] === row.name),
+          '数据库含未知迁移或迁移历史不完整，请停止升级并核对原版本备份',
+        )
+        for (const file of files) {
+          const script = readFileSync(new URL(file, dir), 'utf8')
+          const saved = this.get<{ checksum: string }>('SELECT checksum FROM migrations WHERE name=?', file)
+          if (saved) {
+            ensure(saved.checksum === sha(script), '迁移文件校验失败 ' + file)
+            continue
+          }
+          this.sql.exec(script)
+          this.run('INSERT INTO migrations VALUES (?,?,?)', file, sha(script), Date.now())
         }
-        this.sql.exec(script)
-        this.run('INSERT INTO migrations VALUES (?,?,?)', file, sha(script), Date.now())
-      }
-      const realmRow = this.get<{ name: string }>('SELECT name FROM realm')
-      if (realmRow) ensure(realmRow.name === realm, '禁止混用演示库和正式库')
-      else this.run('INSERT INTO realm VALUES (?)', realm)
+        const realmRow = this.get<{ name: string }>('SELECT name FROM realm')
+        if (realmRow) ensure(realmRow.name === realm, '禁止混用演示库和正式库')
+        else this.run('INSERT INTO realm VALUES (?)', realm)
       })
     } catch (err) {
       this.sql.close()

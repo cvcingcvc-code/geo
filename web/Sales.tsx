@@ -294,6 +294,11 @@ function Follow({ lead, board, save }: { lead: Lead; board: SalesBoard; save: Co
   const { id, revision } = lead
   const intent = useRef(0)
   useEffect(() => {
+    ++intent.current
+    setPhone('')
+    setNotes(undefined)
+  }, [board])
+  useEffect(() => {
     const hide = () => {
       ++intent.current
       setPhone('')

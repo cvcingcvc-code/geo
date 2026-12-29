@@ -6,11 +6,19 @@
 
 在独立构建机准备 Linux、Bash、Git、Docker Engine、支持 `config --format json` 和 `up --wait` 的 Docker Compose v2。验收脚本还需要 Python 3.9 以上。核对分支提交、类型检查、单元及集成回归、桌面和手机测试、Netlify 演示包检查和容器任务结果。任何失败均需回到具体记录处理。
 
-在干净的检出根目录，用审批记录中的完整提交号执行以下命令。不要把「当前最新」当作已批准的版本。
+本轮首次接手从独立分支获取代码。公司审批记录应写明完整的候选提交号。构建机需有 Git、Docker 的 BuildKit 支持、剩余磁盘与访问批准软件源的权限。在干净目录内运行下列命令，按提示输入已核实的 40 位提交号，禁止直接使用浮动分支头。
 
 ```bash
+set -euo pipefail
+read -r -p '已批准的完整候选提交号 ' APPROVED_COMMIT
+[[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+git clone --branch feat/geo-release-qa --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+cd geo-rc
+git merge-base --is-ancestor "$APPROVED_COMMIT" HEAD
+git switch --detach "$APPROVED_COMMIT"
 bash deploy/upgrade.sh "$APPROVED_COMMIT"
 ```
+
 
 脚本仅从该提交归档构建候选镜像，依赖下载需访问批准的软件源。它复用 `scripts/check-container.sh`，以无网络临时容器分别检查正式模式、演示模式及中文 PDF。测试不使用公司数据卷。它不会推送制品、升级服务或切换流量。妥善记录提交号、候选镜像标签、本机镜像 ID、构建日志和批准人。在不同主机间按内部流程传递已验证的同平台镜像，核对仓库摘要与本机镜像 ID 的关联，二者不一定相同。
 
@@ -55,6 +63,7 @@ services:
 ```bash
 set -euo pipefail
 set +x
+read -r -p '审批单中的镜像 ID ' EXPECTED_ID
 ORIGIN=https://geo-staging.example.com
 ENVFILE=/etc/geo/staging.env
 DC=(docker compose --env-file "$ENVFILE" -p geo-staging

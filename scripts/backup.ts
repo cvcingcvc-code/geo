@@ -99,6 +99,11 @@ function validate(db: DatabaseSync) {
   return realm
 }
 
+// 017 之前的快照没有访客表。普通和加密备份统一在私有副本上移除短期访问。
+function hasVisitorTables(db: DatabaseSync) {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='quick_visits'").get()
+}
+
 function verifyCopy(file: string, dest: string) {
   noSidecars(file)
   const db = new DatabaseSync(file, { readOnly: true })
@@ -110,6 +115,14 @@ function verifyCopy(file: string, dest: string) {
       !db.prepare('SELECT 1 FROM shares WHERE revoked IS NULL LIMIT 1').get(),
       '备份含有未撤销分享，拒绝使用',
     )
+    if (hasVisitorTables(db)) {
+      const pending = db.prepare(
+        `SELECT EXISTS(SELECT 1 FROM quick_visits) OR EXISTS(SELECT 1 FROM quick_tasks)
+         OR EXISTS(SELECT 1 FROM quick_quota) OR EXISTS(SELECT 1 FROM quick_salt)
+         OR EXISTS(SELECT 1 FROM quick_attempts WHERE status='reserved') AS found`,
+      )
+      check(!pending.get()?.found, '快照含访客临时记录或未转待核账的预占，需在隔离副本重新备份')
+    }
     return realm
   } finally {
     db.close()
@@ -130,6 +143,13 @@ async function snapshot(source: string, file: string) {
     validate(db)
     db.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; BEGIN IMMEDIATE; DELETE FROM sessions;')
     db.prepare('UPDATE shares SET revoked=? WHERE revoked IS NULL').run(Date.now())
+    if (hasVisitorTables(db)) {
+      db.exec(`DELETE FROM quick_tasks;
+        DELETE FROM quick_visits;
+        DELETE FROM quick_quota;
+        DELETE FROM quick_salt;
+        UPDATE quick_attempts SET status='uncertain' WHERE status='reserved';`)
+    }
     db.exec('COMMIT; VACUUM;')
   } finally {
     db.close()

@@ -88,6 +88,16 @@ jobs:
           GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -p geo-staging -f compose.production.yaml -f compose.staging.yaml config -q
           docker build -t jilian-geo:pilot .
           sh scripts/check-container.sh jilian-geo:pilot
+      - name: Rehearse documented archived build from clean checkout
+        run: |
+          set -euo pipefail
+          build_log=$(mktemp)
+          bash deploy/upgrade.sh "$GITHUB_SHA" | tee "$build_log"
+          candidate=$(awk '/^本机镜像 ID / {print $3}' "$build_log")
+          [[ "$candidate" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$candidate")" = "$GITHUB_SHA"
+          docker tag "$candidate" jilian-geo:pilot
+          systemd-analyze verify deploy/geo-backup.service deploy/geo-backup.timer
       - name: Verify release preflight without deployment
         run: |
           bash -n deploy/upgrade.sh
@@ -148,3 +158,17 @@ jobs:
         run: |
           npx playwright install chromium --with-deps
           npm run test:netlify -- --project=${{ matrix.target }}
+  stability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Isolated workload without external credentials
+        run: node --expose-gc --import tsx scripts/rc-stability.ts

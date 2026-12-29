@@ -18,7 +18,6 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
-import { DatabaseSync } from 'node:sqlite'
 import { backupDatabase, restoreDatabase } from './backup'
 
 // 离线命令，不读 .env，不启动应用、调度或迁移。密钥仅从受控凭据文件读取。
@@ -78,26 +77,6 @@ function preflight(source: string, target: string, scratch: string, restoring: b
   check(free(dir) >= estimate + margin, '目标卷剩余空间不足')
 }
 
-// 只修改隔离的快照。访客原文和会话不进入长周期归档，仍保留独立费用记录。
-function dropTemporaryAccess(path: string) {
-  const copy = new DatabaseSync(path)
-  try {
-    copy.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON')
-    if (!copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='quick_visits'").get())
-      return
-    copy.exec(
-      "BEGIN IMMEDIATE; DELETE FROM quick_tasks; DELETE FROM quick_visits; DELETE FROM quick_quota; DELETE FROM quick_salt; UPDATE quick_attempts SET status='uncertain' WHERE status='reserved'; COMMIT; VACUUM;",
-    )
-    check(
-      copy.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok',
-      '隔离快照完整性校验失败',
-    )
-    check(!copy.prepare('PRAGMA foreign_key_check').get(), '隔离快照外键校验失败')
-  } finally {
-    copy.close()
-  }
-}
-
 export async function encryptedBackup(source: string, target: string, keyFile: string, scratch: string) {
   check(target.endsWith('.geoenc'), '备份目标需使用 .geoenc 扩展名')
   preflight(source, target, scratch, false)
@@ -109,7 +88,6 @@ export async function encryptedBackup(source: string, target: string, keyFile: s
     if (['live.sqlite', 'demo.sqlite'].includes(basename(source))) {
       check(basename(source) === realm + '.sqlite', '源文件名与数据库环境不一致')
     }
-    dropTemporaryAccess(snapshot)
     const staging = mkdtempSync(join(dirname(target), '.geo-encrypt-'))
     const output = join(staging, 'new.geoenc')
     try {
