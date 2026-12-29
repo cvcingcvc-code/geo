@@ -1,6 +1,24 @@
 # 商业业务验收清单
 
-运行记录见[交付报告](FINAL_DELIVERY_REPORT.md)。本表复用于公司目标主机，勾选只代表该环境通过。准备两个互不关联的合成企业、独立管理员、运营、审核、客户和两个销售账号。使用独立数据卷、合成素材以及公司测试密钥系统提供的临时咨询保护密钥，不接入外部模型、不使用真实电话或客户数据。
+## 本次云端操作记录
+
+本轮状态见[最终放行报告](FINAL_RELEASE_REPORT.md)。以下记录覆盖合成企业在不同角色和独立数据库中的分段流程。后台实际写入测试库，模型答复仅使用本地合成响应。不同场景间不拼接成同一笔真实生意。
+
+| 操作身份 | 实际路径、核对点 | 对应脚本 |
+|---|---|---|
+| 首访客户 | 输入完整企业名及模糊品牌，变更输入、确认主体和行业、三题预览。无 Key 保存清单，核对待复核，刷新、后退、复制地址到其他访客、跨标签删除和到期 | quick.spec.ts、rc-ui.spec.ts |
+| 免费诊断用户 | 用合成接口返回三次独立响应，确认 3 个有效、1 个提及。刷新展开每题，核对正文引用和检索列表，自愿申请，保留同一线索编号 | rc-handoff.spec.ts、quick.test.ts |
+| 已签约客户 | 独立账号授权、查看历史和本期报告、比较可核对样本、原文与异议、导出、撤销和过期后拒绝 | members.spec.ts、client.spec.ts、cockpit.spec.ts、scripts/check-restart.ts |
+| 销售 | 初始无权读取，获分配后依据编号查看掩码，录入意向及北京时间提醒，管理员刷新复核。停用账号后原会话不得继续读线索 | rc-handoff.spec.ts、sales.test.ts、sales.spec.ts |
+| 运营 | 建档、企业切换、题库导入、人工确认、任务创建及进度、问题分析、内容制作、人工发布记录与复测 | company.spec.ts、wordbank.spec.ts、operations.spec.ts、rc-operations.spec.ts、workflow.spec.ts |
+| 审核 | 与运营和客户签认分离，核对审核、证据和版本，登记发布后核对复测计划与引用，检查交付物 | workflow.spec.ts、production.spec.ts、delivery.spec.ts |
+| 管理员 | 首位管理员在空库登录，无演示企业。分配线索、对公订单、合同核销、服务权益与到期核对。企业管理员局限在既有授权项目，新建需另有权限 | scripts/ci-staging-smoke.sh、visitor-sales.spec.ts、rc-ui-roles.spec.ts、entitlements.test.ts、sales-outcomes.test.ts |
+
+专职销售和有权核销的人员使用独立账号。测试中的到期和跨日通过构造时钟或历史时间验证。提醒只在站内显示，未联系任何客户。真实合同、供应商账单、发布后满期复测、实际询盘和续费均须公司另行验收。
+
+## 公司复验准备
+
+历史版本见[前期交付报告](FINAL_DELIVERY_REPORT.md)。本表复用于公司目标主机，勾选只代表该环境通过。准备两个互不关联的合成企业、独立管理员、运营、审核、客户和两个销售账号。使用独立数据卷、合成素材以及公司测试密钥系统提供的临时咨询保护密钥，不接入外部模型、不使用真实电话或客户数据。
 
 ## 自动检查
 
@@ -11,6 +29,9 @@ npm ci
 npx playwright install chromium --with-deps
 npm run verify
 npm run build:netlify
+npm run test:netlify
+npm run test:delivery-peak -- 3 150
+node --import tsx scripts/check-restart.ts
 GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -f compose.production.yaml config -q
 GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -p geo-staging -f compose.production.yaml -f compose.staging.yaml config -q
 docker build -t jilian-geo:pilot .
@@ -19,7 +40,7 @@ sh scripts/check-container.sh jilian-geo:pilot
 
 云端为缩短等待，将格式、构建、单元及集成、浏览器桌面和 360px、演示打包、容器检查拆为并行任务。`CI` 仍执行仓库原始格式、构建、全量测试和独立演示包检查。`Pilot verification` 验证分支的额外路径。只看相同提交，取消、排队、未执行和失败均不能作为放行依据。
 
-分支还在 [GitHub 临时容器任务](https://github.com/cvcingcvc-code/geo/actions/runs/52497421910/job/162410450087) 做了一次回环 HTTPS 演练。该脚本只运行于临时执行器。公司人员请按[预发布手册](STAGING_DEPLOYMENT.md)在自有受控主机验证，记录实际域名、脱敏证据、构建版本、卷名、审批人和日期。
+本轮[回归记录](REGRESSION_TEST_REPORT.md)的容器任务包含回环 HTTPS 和空卷重建演练。该脚本只运行于临时执行器。公司人员请按[预发布手册](STAGING_DEPLOYMENT.md)在自有受控主机验证，记录实际域名、脱敏证据、构建版本、卷名、审批人和日期。
 
 ## 无外发验收
 
