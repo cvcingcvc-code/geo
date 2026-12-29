@@ -16,3 +16,4 @@ export const assistSchema = { extend: disabled }
 export const providerSettings = () => ({ enabled: false, timeoutMs: 60000, concurrency: 1, model: '' })
 export const seal = disabled
 export const open = disabled
+export const safeModel = () => ''

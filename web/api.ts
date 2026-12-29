@@ -67,6 +67,7 @@ export type AppData = {
   route: Route
   state: Workspace
   ops: boolean
+  canCreateProject: boolean
   canReview: boolean
   client: boolean
   go: (page: string, focus?: string) => void

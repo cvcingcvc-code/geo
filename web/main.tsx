@@ -396,12 +396,16 @@ function App() {
   }
   const role = state?.role || (session.user.admin ? 'admin' : 'customer')
   const ops = role === 'operator' || role === 'admin'
+  // 与服务端 createProject 一致。企业管理员的项目内管理权限不包含跨企业建档。
+  const canCreateProject =
+    ops && (!!session.user.admin || session.projects.some((p) => p.role === 'operator'))
   const value: AppData = {
     ready: !portable || connection === 'ready',
     session,
     route,
     state: state!,
     ops,
+    canCreateProject,
     canReview: role === 'admin' || role === 'reviewer',
     client: role === 'customer',
     go,
@@ -497,7 +501,7 @@ function App() {
                       {item.id === route.pid && <Check className="check" />}
                     </button>
                   ))}
-                  {ops && (
+                  {canCreateProject && (
                     <>
                       <div className="menu-divider" />
                       <button className="accent" onClick={() => show('create')}>
@@ -635,7 +639,7 @@ function App() {
             )}
           </main>
         </div>
-        {popup === 'create' && (
+        {popup === 'create' && canCreateProject && (
           <ProjectForm
             close={close}
             done={async (pid) => {

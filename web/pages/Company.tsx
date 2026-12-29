@@ -152,6 +152,7 @@ export function Company() {
     act,
     select,
     ops,
+    canCreateProject,
     route,
     go,
   } = useApp()
@@ -168,13 +169,16 @@ export function Company() {
             多客户运营总览
           </Button>
         )}
-        {ops && (
+        {canCreateProject && (
           <Button className="primary" onClick={() => set('new')}>
             <Plus />
             新建企业
           </Button>
         )}
       </Title>
+      {ops && !canCreateProject && (
+        <Alert kind="info">企业管理授权仅适用于已有企业。如需新建档案，请联系平台管理员。</Alert>
+      )}
       <div className="grid2 align-start">
         <Card
           title={
@@ -307,7 +311,7 @@ export function Company() {
           </div>
         </Card>
       )}
-      {(mode === 'edit' || mode === 'new') && (
+      {(mode === 'edit' || (mode === 'new' && canCreateProject)) && (
         <ProjectForm
           initial={mode === 'edit' ? p : undefined}
           close={close}

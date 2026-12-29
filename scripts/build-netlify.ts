@@ -158,6 +158,7 @@ const replacements: Record<string, string> = {
   'server/db': 'database',
   'server/services/chinese-font': 'font',
   'server/adapters': 'disabled',
+  'server/adapters/privacy': 'disabled',
   'server/adapters/web': 'disabled',
   'server/agents/assist': 'disabled',
   'server/lead-crypto': 'disabled',

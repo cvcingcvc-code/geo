@@ -73,7 +73,7 @@ function triggerCsvDownload(filename: string, csv: string) {
 }
 
 export function Diagnosis() {
-  const { state, session, ops, go, select, reload, notify, handle, ready } = useApp()
+  const { state, session, ops, canCreateProject, go, select, reload, notify, handle, ready } = useApp()
   const [view, setView] = useState<DiagView>('landing')
   const [step, setStep] = useState<1 | 2 | 3>(1)
 
@@ -255,7 +255,7 @@ export function Diagnosis() {
 
   async function handleCreateProject() {
     const cleanBrand = brand.trim()
-    if (!cleanBrand) return
+    if (!cleanBrand || !canCreateProject) return
     setCreating(true)
     setError('')
     try {
@@ -921,7 +921,10 @@ export function Diagnosis() {
                 <pre className="diag-brief-pre">{briefText}</pre>
               </div>
 
-              {ops && (
+              {ops && !canCreateProject && (
+                <Alert kind="info">当前可核对采样计划。如需新建企业，请联系平台管理员。</Alert>
+              )}
+              {canCreateProject && (
                 <Alert kind="info">
                   如需把「{brand.trim()}」正式建档并进入词库签认流程，可直接点击下方「创建企业并进入词库」。
                 </Alert>
@@ -934,7 +937,7 @@ export function Diagnosis() {
                 </Button>
                 <div className="actions">
                   <Button onClick={() => setView('records')}>查看诊断记录</Button>
-                  {ops && (
+                  {canCreateProject && (
                     <Button disabled={creating} onClick={() => void handleCreateProject()}>
                       {creating ? '正在创建…' : '创建企业并进入词库'}
                     </Button>
