@@ -153,8 +153,16 @@ export function createBillingOrder(ctx: Ctx, body: unknown): string {
   return id
 }
 
-export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
+function requireBillingAuthority(ctx: Ctx) {
   operations(ctx)
+  if (ctx.db.realm !== 'live') return
+  if (contractRequired(ctx) || ctx.db.get('SELECT 1 FROM service_grants WHERE pid=? LIMIT 1', ctx.pid)) {
+    ensure(ctx.user.admin === 1, '仅平台管理员可核销、取消或登记退款', 403)
+  }
+}
+
+export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
+  requireBillingAuthority(ctx)
   const parsed = z
     .object({
       id: z.string().min(1),
@@ -246,7 +254,7 @@ export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
 }
 
 export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
-  operations(ctx)
+  requireBillingAuthority(ctx)
   const parsed = z
     .object({
       id: z.string().min(1),
