@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Building2, Check, CircleHelp, FileSearch, Globe2, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Building2, CircleHelp, FileSearch, Globe2, ShieldCheck } from 'lucide-react'
 import type { QuickPreview, QuickResult } from '../server/quick'
 import { errorText, fmt, request } from './api'
 import './quick.css'

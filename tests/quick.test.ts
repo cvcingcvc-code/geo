@@ -128,6 +128,11 @@ test('三题单轮按题预占，合成回答与真实采样分开，失败不�
     assert.equal(report.answers[0].source, '离线协议测试')
     assert.equal(db.count('SELECT sum(cents) n FROM quick_attempts'), 75)
     assert.equal(db.count("SELECT count(*) n FROM quick_attempts WHERE status='uncertain'"), 1)
+    process.env.DOUBAO_TERMS_CONFIRMED = 'false'
+    const restricted = (await a.read(task.id)).json()
+    assert.equal(restricted.state, 'review')
+    assert.deepEqual(restricted.answers, [])
+    assert.equal(db.count("SELECT count(*) n FROM quick_tasks WHERE valid=2"), 1)
   } finally {
     await context.close()
   }
@@ -152,6 +157,26 @@ test('降额、撤权和中止均能阻止继续扣费，删除后无法查看�
     await runQuick(db, blocked)
     assert.equal((await a.read(second.id)).json().state, 'review')
     assert.equal((await a.post({ ...input, external: false })).statusCode, 429)
+  } finally {
+    await context.close()
+  }
+})
+
+test('访客任务运行中断后转人工核查，迟到的结果不能覆盖，保留原预占', async () => {
+  const context = await fixture(true)
+  const { visitor, db } = context
+  try {
+    const a = await visitor()
+    const task = (await a.post(input)).json()
+    await runQuick(db, async () => {
+      cleanQuick(db, Date.now() + 660_000)
+      return Response.json(providerFixture('迟到的合成回答').doubao)
+    })
+    const report = (await a.read(task.id)).json()
+    assert.equal(report.state, 'review')
+    assert.equal(report.answers.length, 0)
+    assert.equal(db.count("SELECT count(*) n FROM quick_attempts WHERE status='uncertain'"), 1)
+    assert.equal(await runQuick(db, async () => assert.fail('中断后不可自动重发')), false)
   } finally {
     await context.close()
   }

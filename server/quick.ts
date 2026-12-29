@@ -103,6 +103,7 @@ type Task = {
   valid: number
   note: string
   model: string
+  policy: string
   fingerprint: string
   created: number
   expires: number
@@ -131,6 +132,12 @@ function view(t: Task) {
     questions: JSON.parse(t.questions) as string[],
     answers: JSON.parse(t.answers) as Answer[],
   }
+}
+function publicView(t: Task) {
+  if (t.policy && (process.env.DOUBAO_TERMS_CONFIRMED !== 'true' || process.env.QUICK_POLICY_ID?.trim() !== t.policy)) {
+    return view({ ...t, state: 'review', note: '初查授权已变更，原回答暂不可见。', answers: '[]', valid: 0 })
+  }
+  return view(t)
 }
 export type QuickResult = ReturnType<typeof view>
 export type QuickPreview = ReturnType<typeof plan>
@@ -194,7 +201,7 @@ function startTask(db: Store, visitor: string, ip: string, raw: unknown) {
   const profile = json({ company, industry: p.industry, domain, city })
   if (existing) {
     ensure(existing.profile === profile, '今日已检测同名主体，请核对首次提交资料或申请人工复核', 409)
-    return view(existing)
+    return publicView(existing)
   }
   const cfg = options(db)
   ensure(external === cfg.enabled, '服务状态已改变，请刷新页面后重新确认授权', 409)
@@ -240,7 +247,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
     return live.one<Task>(
       'SELECT * FROM quick_tasks WHERE id=? AND visitorHash=? AND expires>?',
       id,
-      session(req),
+      current(live, req),
       Date.now(),
     )
   }
@@ -266,7 +273,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
     setVisitor(reply, req.cookies[cookie]!)
     return reply.code(202).send(result)
   })
-  app.get('/api/quick/:id', async (req) => view(owned(req)))
+  app.get('/api/quick/:id', async (req) => publicView(owned(req)))
   app.post('/api/quick/:id/lead', limited, async (req) => {
     const t = owned(req)
     const data = z
