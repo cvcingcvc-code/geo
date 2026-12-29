@@ -19,6 +19,8 @@ sh scripts/check-container.sh jilian-geo:pilot
 
 云端为缩短等待，将格式、构建、单元及集成、浏览器桌面和 360px、演示打包、容器检查拆为并行任务。`CI` 仍执行仓库原始格式、构建、全量测试和独立演示包检查。`Pilot verification` 验证分支的额外路径。只看相同提交，取消、排队、未执行和失败均不能作为放行依据。
 
+分支还在 [GitHub 临时容器任务](https://github.com/cvcingcvc-code/geo/actions/runs/52497421910/job/162410450087) 做了一次回环 HTTPS 演练。该脚本只运行于临时执行器。公司人员请按[预发布手册](STAGING_DEPLOYMENT.md)在自有受控主机验证，记录实际域名、脱敏证据、构建版本、卷名、审批人和日期。
+
 ## 无外发验收
 
 | 公司复验 | 情景与通过标准 | 主要自动检查文件，均在 tests 目录 |
