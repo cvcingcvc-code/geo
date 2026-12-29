@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect, type Page } from '@playwright/test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -156,8 +157,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
   } finally {
     console.log('交接核对 · 释放隔离服务')
     await Promise.all([seller.close(), desk.close()])
-    api.server.closeAllConnections()
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
     process.env = env
   }

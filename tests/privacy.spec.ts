@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -112,7 +113,7 @@ test('临时正式库密码登录，受限响应不会写入浏览器持久存�
     await returnToLogin('退出登录', '/api/logout')
     await fits(page)
   } finally {
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })

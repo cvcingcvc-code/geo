@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect } from '@playwright/test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -43,7 +44,7 @@ test('咨询入库后另一设备可核对编号、查看脱敏记录和跟进�
       true,
     )
   } finally {
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
     if (prior === undefined) delete process.env.GEO_LEAD_KEY
     else process.env.GEO_LEAD_KEY = prior

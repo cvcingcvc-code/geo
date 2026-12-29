@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect, type Page, type Route } from '@playwright/test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -82,7 +83,7 @@ test('慢预览不覆盖新主体，断网保留输入，任务链接切换、�
     expect(errors).toEqual([])
   } finally {
     delayed.release()
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })
@@ -153,7 +154,7 @@ test('失效企业链接不替换为首家企业，电话迟到不覆盖跟进�
     expect(errors).toEqual([])
   } finally {
     delayed.release()
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
     if (saved === undefined) delete process.env.GEO_LEAD_KEY
     else process.env.GEO_LEAD_KEY = saved
@@ -198,17 +199,20 @@ test('初查原页在另一标签删除后重新核验，到期自动清屏，�
     }
     const first = '合成青江工业设备有限公司'
     await save(first)
+    console.log('初查清屏 · 已保存首家企业')
     await other.goto(page.url())
     other.once('dialog', (d) => d.accept())
     await btn(other, '删除本次初查记录').click()
     await expect(other.getByLabel('企业或品牌名称')).toBeVisible()
     expect(db.count('SELECT count(*) n FROM quick_tasks')).toBe(0)
+    console.log('初查清屏 · 已从另一标签删除')
     await page.bringToFront()
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
     await expect(page.getByRole('alert')).toBeVisible()
     await expect(page.locator('body')).not.toContainText(first)
     const second = '合成白鹭餐饮有限公司'
     await save(second)
+    console.log('初查清屏 · 已保存第二家企业')
     await page.clock.fastForward(25 * 60 * 60 * 1000)
     await expect(page.getByRole('alert')).toContainText('已到期')
     await expect(page.locator('body')).not.toContainText(second)
@@ -217,9 +221,11 @@ test('初查原页在另一标签删除后重新核验，到期自动清屏，�
     expect(db.count('SELECT count(*) n FROM quick_tasks')).toBe(1)
     expect(db.count('SELECT count(*) n FROM public_costs')).toBe(0)
     expect(errors).toEqual([])
+    console.log('初查清屏 · 页面与费用断言通过')
   } finally {
+    console.log('初查清屏 · 开始释放标签与服务')
     await other.close()
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })

@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -65,7 +66,7 @@ test('企业管理员可管理现有项目，建档入口与服务端角色一�
     expect(db.count('SELECT count(*) n FROM projects')).toBe(2)
     await fits(page)
   } finally {
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })

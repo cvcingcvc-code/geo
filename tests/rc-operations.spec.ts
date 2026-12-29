@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { buildApp } from '../server/app'
@@ -36,7 +37,7 @@ test('调度页一次进度请求断网后提示、自动恢复，只读刷新�
     expect(db.count('SELECT count(*) n FROM costs')).toBe(0)
     await fits(page)
   } finally {
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })

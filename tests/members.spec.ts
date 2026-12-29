@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { Store } from '../server/db'
@@ -70,7 +71,7 @@ test('两个独立的正式账号从建档、授权到客户访问、撤销与�
     await fits(client)
   } finally {
     await client.close()
-    await api.close()
+    await closeBrowserFixture(api)
     db.close()
   }
 })

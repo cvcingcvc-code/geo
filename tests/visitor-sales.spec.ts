@@ -1,3 +1,4 @@
+import { closeBrowserFixture } from './rc-server'
 import { test, expect } from '@playwright/test'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -50,7 +51,7 @@ test('手机访客自愿留资，重启后独立后台转单、核销、发放�
       db.one<{ channel: string }>('SELECT channel FROM sales_leads WHERE id=?', receipt!).channel,
     ).toBe('线下')
     expect(db.count('SELECT count(*) n FROM public_costs')).toBe(0)
-    await app.close()
+    await closeBrowserFixture(app)
     db.close()
     db = new Store('live', file)
     app = await buildApp(db)
@@ -112,7 +113,7 @@ test('手机访客自愿留资，重启后独立后台转单、核销、发放�
     expect(db.count('SELECT count(*) n FROM costs')).toBe(0)
   } finally {
     await desk.close()
-    await app.close()
+    await closeBrowserFixture(app)
     db.close()
     process.env = env
     rmSync(dir, { recursive: true, force: true })

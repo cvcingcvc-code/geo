@@ -6,7 +6,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: geo-gate-${{ github.ref }}
+  # 候选验收按提交留证，后续修复不能中断正在执行的旧版验证。
+  group: geo-gate-${{ github.ref == 'refs/heads/feat/geo-release-qa' && github.sha || github.ref }}
   cancel-in-progress: true
 jobs:
   format:
@@ -206,4 +207,4 @@ jobs:
       - run: npm run build
       - run: npx playwright install chromium --with-deps
       - name: Repeat visitor and sales handoff on both viewports
-        run: npm run test:e2e -- tests/rc-handoff.spec.ts --repeat-each=2
+        run: npm run test:e2e -- tests/rc-handoff.spec.ts tests/rc-ui.spec.ts --repeat-each=2
