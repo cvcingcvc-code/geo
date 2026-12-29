@@ -1,3 +1,4 @@
+import { captureReceipt } from '../supplier-receipts'
 import { assertEntitlement } from '../services/membership'
 import { assistantSlot, checkCeiling, paidOpen } from '../spending'
 import { modelInput, assistSchema, askModel } from './assist'
@@ -704,7 +705,9 @@ export async function runNext(db: Store, transport?: Dispatch) {
         '模型、资料或费用变化，请重新授权',
       )
       db.transaction(() => reserve(ctx, j, data.cents))
-      const output = await askModel(input, model, process.env.GENERATION_API_KEY!, transport)
+      const provider = process.env.GENERATION_PROVIDER || 'bailian'
+      const output = await askModel(input, model, process.env.GENERATION_API_KEY!, transport, provider,
+        captureReceipt(db, j.id, '生成', provider, !!transport))
       db.transaction(() => {
         if (!currentClaim(db, j)) return
         const active = executor(db, j)
@@ -737,7 +740,7 @@ export async function runNext(db: Store, transport?: Dispatch) {
         reserve(ctx, j, d.cents)
         return d
       })
-      const response = await send(d.p, d.req, process.env[providers[d.p].key]!, transport)
+      const response = await send(d.p, d.req, process.env[providers[d.p].key]!, transport, captureReceipt(db,j.id,'检测',d.p,!!transport))
       db.transaction(() => {
         const current = currentClaim(db, j)
         if (!current) return

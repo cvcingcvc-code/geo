@@ -5,6 +5,7 @@ import { registerSales } from './sales'
 import { spendingSummary, reconcilePublic, pauseSpending } from './spending'
 import { z } from 'zod'
 import { policies } from './services/rules'
+import { receiptList } from './supplier-receipts'
 import { queueHealth, workerReady } from './health'
 import { portfolio, exportPortfolio } from './services/portfolio'
 import { dispatchPortfolioFeishu, previewPortfolioFeishu } from './services/feishu'
@@ -168,6 +169,11 @@ export async function buildApp(live: Store, demo?: Store) {
       ),
     }
   })
+  app.get('/api/spending/receipts', async (req) => {
+    globalAdmin(req)
+    const query = z.object({call:z.string().trim().max(160).optional()}).parse(req.query)
+    return receiptList(live,query.call)
+  })
   app.post('/api/spending', async (req) => {
     const user = globalAdmin(req)
     const action = z
@@ -259,7 +265,9 @@ export async function buildApp(live: Store, demo?: Store) {
   app.get(base + '/metrics/:rid', async (req, res) => {
     const ctx = context(req)
     const { rid } = req.params as { rid: string }
-    const raw = z.object({ platforms: z.string().max(50), format: z.literal('csv').optional() }).parse(req.query)
+    const raw = z
+      .object({ platforms: z.string().max(50), format: z.literal('csv').optional() })
+      .parse(req.query)
     const selected = z.array(z.enum(platforms)).min(1).max(4).parse(raw.platforms.split(','))
     if (raw.format === 'csv') {
       const file = ctx.db.transaction(() => {
@@ -267,7 +275,10 @@ export async function buildApp(live: Store, demo?: Store) {
         audit(ctx.db, ctx.pid, ctx.user.id, '导出平台补充报告', rid + '/' + selected.join(','))
         return csv
       })
-      return res.header('Content-Disposition','attachment; filename="GEO-platforms.csv"').type('text/csv; charset=utf-8').send(file)
+      return res
+        .header('Content-Disposition', 'attachment; filename="GEO-platforms.csv"')
+        .type('text/csv; charset=utf-8')
+        .send(file)
     }
     return ctx.db.transaction(() => platformMetrics(ctx, rid, selected), true)
   })

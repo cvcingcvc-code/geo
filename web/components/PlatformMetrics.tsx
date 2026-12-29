@@ -18,7 +18,9 @@ function cost(cents: number | null) {
 }
 
 function Metrics({ path }: { path: string }) {
-  const { state: {role, round} } = useApp()
+  const {
+    state: { role, round },
+  } = useApp()
   const [data, setData] = useState<PlatformMetricsData>()
   const [error, setError] = useState('')
   const [attempt, refresh] = useState(0)
@@ -62,8 +64,12 @@ function Metrics({ path }: { path: string }) {
           {data.region} · {data.strategy}
         </Tag>
         <Button onClick={reload}>更新统计</Button>
-        {round?.sealed && role !== 'reviewer' && data.scope==='formal' && data.valid>0 && (
-          <Button onClick={() => void downloadFile('/api'+path+'&format=csv').catch(e=>setError(errorText(e)))}>
+        {round?.sealed && role !== 'reviewer' && data.scope === 'formal' && data.valid > 0 && (
+          <Button
+            onClick={() =>
+              void downloadFile('/api' + path + '&format=csv').catch((e) => setError(errorText(e)))
+            }
+          >
             导出所选平台补充报告
           </Button>
         )}

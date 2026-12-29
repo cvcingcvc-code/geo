@@ -91,7 +91,12 @@ export function diagnose(ctx: Ctx, body: unknown) {
     db.get<Material>("SELECT * FROM materials WHERE id=? AND pid=? AND kind='demand'", row.demand, pid)
   const missing = row.chosen
     .filter((p) => !row.eligible.includes(p))
-    .map((p) => platformNames[p] + ' · ' + (row.cells[p] === 'UNKNOWN' ? row.meta[p].reason : '证据过期或缺少分析许可'))
+    .map(
+      (p) =>
+        platformNames[p] +
+        ' · ' +
+        (row.cells[p] === 'UNKNOWN' ? row.meta[p].reason : '证据过期或缺少分析许可'),
+    )
   const refs = row.eligible.flatMap((platform) => {
     const d = detail(ctx, row.meta[platform].id),
       a = d.attempts.find((item) => item.id === d.cell.selected)
@@ -652,7 +657,12 @@ export function assertContentBasis(ctx: Ctx, id: string) {
         row.text === plan.evidence.text &&
         row.platform === (plan.evidence.contentPlatform ?? null) &&
         row.eligible.every((p) => plan.evidence.attempts.includes(row.meta[p].selected)) &&
-        ctx.db.get('SELECT 1 FROM active_consents WHERE pid=? AND entry=? AND qid=?', ctx.pid, r.entry, link.qid),
+        ctx.db.get(
+          'SELECT 1 FROM active_consents WHERE pid=? AND entry=? AND qid=?',
+          ctx.pid,
+          r.entry,
+          link.qid,
+        ),
       '关联问题的原始证据、签认或分析授权已失效，请重新核实',
     )
   }

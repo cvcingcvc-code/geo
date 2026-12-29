@@ -155,7 +155,8 @@ export function startRound(ctx: Ctx, body: unknown) {
     ensure(starts >= m.due, '请在约定的复测日期之后采样')
     ensure(!signed || bank === source.bank, '独立内容复测题库已变化，请重新签认并建立基线')
     ensure(
-      source.sealed && scope === 'formal' &&
+      source.sealed &&
+        scope === 'formal' &&
         sameContentConfig(source, { entry, scope, bank: bank || '', signature, config }, signed?.platform),
       '企业主体、入口或配置与原轮次不同，请另外安排常规监测',
     )
@@ -179,12 +180,20 @@ export function startRound(ctx: Ctx, body: unknown) {
       ensure(
         db.get<{ result: string }>(
           'SELECT result FROM release_checks WHERE pid=? AND release=? ORDER BY rowid DESC LIMIT 1',
-          pid, m.release,
+          pid,
+          m.release,
         )?.result === '通过',
         '最新页面核验未通过',
       )
-      const original = new Set(contentRows(ctx, source).filter((x) => !x.missing).map((x) => x.qid))
-      ensure(items.every((x) => original.has(x.qid)), '原轮证据已失效，请勿重复付费采样')
+      const original = new Set(
+        contentRows(ctx, source)
+          .filter((x) => !x.missing)
+          .map((x) => x.qid),
+      )
+      ensure(
+        items.every((x) => original.has(x.qid)),
+        '原轮证据已失效，请勿重复付费采样',
+      )
     }
   }
   if (!bank) {

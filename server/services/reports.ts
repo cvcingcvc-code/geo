@@ -1,3 +1,4 @@
+import { assertEntitlement } from './membership'
 import { briefFor, periodSchema, periods } from './brief'
 import { registerChinese } from './chinese-font'
 import { releasesBefore } from './release-state'
@@ -565,6 +566,7 @@ export async function archiveFor(ctx: Ctx, d: ExportData, pdf?: Buffer) {
 }
 export function saveShare(ctx: Ctx, body: unknown) {
   operations(ctx)
+  assertEntitlement(ctx, 'download')
   const { db, pid, user } = ctx
   const { report, days } = z
     .object({ report: required(), days: z.number().int().min(1).max(30) })

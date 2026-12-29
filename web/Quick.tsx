@@ -331,7 +331,7 @@ export default function Quick() {
         {task ? (
           <>
             <Report task={task} />
-            {(opening?.leadReady || !!(task as {receipt?:string}).receipt) && (
+            {(opening?.leadReady || !!(task as { receipt?: string }).receipt) && (
               <Consultation key={task.id} id={task.id} saved={(task as { receipt?: string }).receipt} />
             )}
             <div className="q-row">

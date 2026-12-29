@@ -120,7 +120,9 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
     B: '所选公开事实原文和标签，无证据时不比较竞品',
     C: '该条脱敏需求原文、类别和样本口径',
     D: '',
-    E: contentScope?.scope ? '原问与签认平台（' + platformNames[contentScope.scope.platform] + '）获准的单题汇总' : '原问与获准的摘要统计，不含回答原文',
+    E: contentScope?.scope
+      ? '原问与签认平台（' + platformNames[contentScope.scope.platform] + '）获准的单题汇总'
+      : '原问与获准的摘要统计，不含回答原文',
     F: '选定稿件的标题、全文、事实编号与渠道',
     G: '',
     H: '已获准的四平台汇总及可比变化，不含企业名称或回答原文',
@@ -275,7 +277,8 @@ function ApiQueue({ close }: Close) {
       >
         {contentScope?.scope && (
           <Alert kind="info">
-            客户签认的内容平台为{platformNames[contentScope.scope.platform]}。其他平台不参与独立选题，另行检测须单独核准费用。
+            客户签认的内容平台为{platformNames[contentScope.scope.platform]}
+            。其他平台不参与独立选题，另行检测须单独核准费用。
           </Alert>
         )}
         <Field
@@ -515,7 +518,8 @@ export function Jobs() {
           </>
         }
         extra={
-          role === 'admin' && (session.demo || !!session.user?.admin) && (
+          role === 'admin' &&
+          (session.demo || !!session.user?.admin) && (
             <Button className="small" onClick={() => set('limits')}>
               <Settings2 />
               限额设置
@@ -556,7 +560,8 @@ export function Jobs() {
       <Card
         title="官方连接状态"
         extra={
-          role === 'admin' && (session.demo || !!session.user?.admin) && (
+          role === 'admin' &&
+          (session.demo || !!session.user?.admin) && (
             <Button className="link" onClick={() => go('permissions')}>
               采样授权
             </Button>

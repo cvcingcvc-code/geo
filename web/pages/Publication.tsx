@@ -46,7 +46,8 @@ function RetestSettings({ record: l }: { record: Release }) {
     <div className="box stack">
       <h3>复测调度</h3>
       <small>
-        采样范围 · {l.contentPlatforms.map((p) => p ? platformNames[p] + '独立内容口径' : '四平台').join('、')}
+        采样范围 ·{' '}
+        {l.contentPlatforms.map((p) => (p ? platformNames[p] + '独立内容口径' : '四平台')).join('、')}
       </small>
       <small>
         待复测 {remaining.length} 项 · 已排队 {active.length} 项 · 已建轮{' '}
@@ -164,7 +165,9 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
       </a>
       <KV
         data={{
-          选题依据: l.contentPlatforms.map((p) => p ? platformNames[p] + '独立内容口径' : '四平台').join('、'),
+          选题依据: l.contentPlatforms
+            .map((p) => (p ? platformNames[p] + '独立内容口径' : '四平台'))
+            .join('、'),
           发布时间: fmt(l.published, true),
           记录时间: fmt(l.created, true),
           审批时间: fmt(v.approved, true),
@@ -497,8 +500,8 @@ export function Publication() {
                 </div>
                 <p>{l.url}</p>
                 <small>
-                  {platform ? platformNames[platform] + '独立内容口径' : '四平台'} · {entries[r.entry]} · {r.config.region} · {r.config.strategy} · {r.config.params} · 题库 V
-                  {r.version}
+                  {platform ? platformNames[platform] + '独立内容口径' : '四平台'} · {entries[r.entry]} ·{' '}
+                  {r.config.region} · {r.config.strategy} · {r.config.params} · 题库 V{r.version}
                 </small>
                 {l.sections
                   .filter((t) => t.rid === m.rid)

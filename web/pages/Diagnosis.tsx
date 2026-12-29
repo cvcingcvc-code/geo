@@ -379,7 +379,7 @@ export function Diagnosis() {
           <section className="diag-hero" aria-label="品牌 AI 可见度诊断入口">
             <span className="diag-hero-eyebrow">
               <ShieldCheck size={14} />
-              问句防作弊体检 · 三态口径实验室 · 一页纸执行单
+              {session.demo ? '问句防作弊体检 · 三态口径实验室 · 一页纸执行单' : '确认企业主体 · 预览检测问题 · 核对采样证据'}
             </span>
             <h1 className="diag-hero-title">
               <span className="diag-hero-icon" aria-hidden="true">
@@ -471,7 +471,7 @@ export function Diagnosis() {
               {diagnosisPlatformStatuses.map((platform) => {
                 const Icon = platformIcons[platform.id]
                 return (
-                  <div className="diag-platform-card" key={platform.id} title={platform.detail}>
+                  <div className="diag-platform-card" key={platform.id} title={session.demo ? platform.detail : undefined}>
                     <span className={`diag-platform-icon ${platform.id}`} aria-hidden="true">
                       <Icon size={20} />
                     </span>
@@ -488,7 +488,7 @@ export function Diagnosis() {
             <p className="diag-hub-note">
               平台状态以当前企业权限和服务端配置为准。正式联调需核实授权、证据与费用。下载采样计划不会调用模型。
             </p>
-            <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
+            {session.demo && <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
               <div className="diag-ext-head">
                 <strong>国内主流 AI 扩展观测生态（6 项预留接入）</strong>
                 <span>暂不计入核心四平台验收分母 · 按信源偏好辅助内容分发</span>
@@ -504,11 +504,11 @@ export function Diagnosis() {
                   </div>
                 ))}
               </div>
-            </div>
+            </div>}
           </section>
 
           {/* 创新模块 1：口径实验室（真实调用 shared/coverage.ts） */}
-          <section className="diag-lab" aria-label="口径实验室">
+          {session.demo && <section className="diag-lab" aria-label="口径实验室">
             <div className="diag-lab-head">
               <div>
                 <h2>
@@ -592,7 +592,7 @@ export function Diagnosis() {
                 <small>3 题各 2 格，6 题各 1 格。根据覆盖题数无法推算实际访客数。</small>
               </div>
             </div>
-          </section>
+          </section>}
 
           <section className="diag-why" aria-label="为什么要做 AI 可见度诊断">
             <span className="diag-why-eyebrow">为什么要做 AI 可见度诊断</span>

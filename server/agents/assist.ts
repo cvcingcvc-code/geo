@@ -7,6 +7,7 @@ import { prompts } from './prompts'
 import { validFacts, type Material } from '../services/research'
 import { assertPublishable, diagnose, revise } from '../services/content'
 import { addQuestion } from '../services/questions'
+import type { Receipt } from '../supplier-receipts'
 import { readSmall, obj, choice } from '../adapters/common'
 import { assertOutbound, settingNumber } from '../adapters/privacy'
 import { exportSummary } from './export-metrics'
@@ -121,6 +122,7 @@ export async function askModel(
   key: string,
   transport: ModelTransport = fetch,
   provider = process.env.GENERATION_PROVIDER || 'bailian',
+  receipt?:Receipt,
 ): Promise<Record<string, string>> {
   if (transport === fetch) {
     ensure(
@@ -144,6 +146,7 @@ export async function askModel(
     signal: AbortSignal.timeout(settingNumber(process.env.GENERATION_TIMEOUT_MS, 1000, 90000, 60000)),
     body: json(modelRequest(input, model, provider)),
   })
+  receipt?.(res,key)
   if (!res.ok) {
     await res.body?.cancel()
     ensure(false, res.status === 429 ? '生成服务限流' : '生成接口请求失败')
@@ -151,6 +154,7 @@ export async function askModel(
   const raw = await readSmall(res)
   ensure(key.length < 8 || !raw.includes(key), '生成结果包含敏感信息')
   const result = obj(JSON.parse(raw))
+  receipt?.(res,key,result)
   ensure(!result.error, '生成未成功')
   const answer = choice(result)
   ensure(answer.complete && !answer.refusal, '响应未完成')

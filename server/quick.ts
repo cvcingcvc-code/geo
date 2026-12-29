@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { classify, cleanBody, evidenceSchema, type Proof } from '../shared/monitor'
 import { containsSecretPattern, isPrivateOrLocalUrl } from '../shared/sampling-assist'
+import { captureReceipt } from './supplier-receipts'
 import { outboundAllowed } from './adapters/privacy'
 import { leading, normalized } from '../shared/questions'
 import { day, ensure, json, Problem, secureCookie, sha, uid, type Store } from './db'
@@ -238,8 +239,10 @@ function publicNotice() {
     const value = s.trim()
     return /^[\p{Script=Han}A-Za-z0-9 （）()·、\-：]{2,120}$/u.test(value) &&
       /\p{Script=Han}/u.test(value) &&
-      !containsSecretPattern(value) && outboundAllowed(value)
-      ? value : null
+      !containsSecretPattern(value) &&
+      outboundAllowed(value)
+      ? value
+      : null
   }
   return {
     privacy: /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,100}\.[A-Za-z]{2,24}$/.test(email) ? email : null,
@@ -417,7 +420,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
     return { ...publicView(t), receipt: lead?.id || '' }
   })
   app.post('/api/quick/:id/lead', limited, async (req) => {
-    ensure(consultationReady(), '尚未公布受理单位和隐私联络方式，暂不接收咨询',503)
+    ensure(consultationReady(), '尚未公布受理单位和隐私联络方式，暂不接收咨询', 503)
     const t = owned(req)
     const data = z
       .strictObject({
@@ -644,7 +647,7 @@ export async function runQuick(db: Store, transport?: Transport) {
   }
   if (!job) return false
   const { task, id, wire } = job
-  const result = await send('doubao', wire, process.env.ARK_API_KEY!, transport)
+  const result = await send('doubao', wire, process.env.ARK_API_KEY!, transport, captureReceipt(db,id,'初查','doubao',!!transport))
   const uncertain = !!result.error && ['broken', 'timeout', 'failed'].includes(result.error)
   db.transaction(() => {
     db.run(

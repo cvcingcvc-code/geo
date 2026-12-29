@@ -1,3 +1,4 @@
+import type { Receipt } from '../supplier-receipts'
 import { arkEndpoint, doubao } from './doubao'
 import { qwen, qwenEndpoint } from './qwen'
 import { yuanbao, yuanbaoEndpoint, yuanbaoFixture } from './yuanbao'
@@ -59,6 +60,7 @@ export async function send(
   req: Wire,
   key: string,
   transport?: Transport,
+  receipt?: Receipt,
 ): Promise<Partial<Proof>> {
   try {
     const real = !transport || transport === fetch
@@ -88,6 +90,7 @@ export async function send(
       signal: AbortSignal.timeout(providerSettings(platform).timeoutMs),
       cache: 'no-store',
     })
+    receipt?.(res,key)
     if (!res.ok) {
       await res.body?.cancel()
       if (res.status === 401 || res.status === 403) return { error: 'restricted' }
@@ -97,6 +100,7 @@ export async function send(
     const raw = await readSmall(res)
     if (key.length >= 8 && raw.includes(key)) return { error: 'restricted' }
     const payload = JSON.parse(raw)
+    receipt?.(res,key,payload)
     if (obj(payload).error || obj(payload).code) return { error: 'failed' }
     return providers[platform].parse(payload)
   } catch (e) {

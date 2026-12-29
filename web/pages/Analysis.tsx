@@ -253,7 +253,8 @@ export function Analysis() {
       <PlatformMetrics />
       {signed && (
         <Alert kind="info">
-          本轮选题与复测按客户签认的{platformNames[signed]}独立分析。四平台状态仅供核对正式验收，勾选统计不会更改选题范围。
+          本轮选题与复测按客户签认的{platformNames[signed]}
+          独立分析。四平台状态仅供核对正式验收，勾选统计不会更改选题范围。
         </Alert>
       )}
       {corrections.length > 0 && (
@@ -294,9 +295,16 @@ export function Analysis() {
               label="诊断范围"
               value={filter}
               change={choose}
-              options={signed && content.size
-                ? { '': '全部内容状态', FOUND: '签认平台已提及', NOT_FOUND: '签认平台未提及', PENDING: '签认平台待核实' }
-                : { '': '全部状态', ...results }}
+              options={
+                signed && content.size
+                  ? {
+                      '': '全部内容状态',
+                      FOUND: '签认平台已提及',
+                      NOT_FOUND: '签认平台未提及',
+                      PENDING: '签认平台待核实',
+                    }
+                  : { '': '全部状态', ...results }
+              }
             />
           </>
         }
@@ -326,7 +334,8 @@ export function Analysis() {
                 </div>
                 <div className="actions">
                   <button onClick={() => open(row.qid)}>
-                    {signed && '四平台验收 · '}<ResultTag result={row.result} short />
+                    {signed && '四平台验收 · '}
+                    <ResultTag result={row.result} short />
                   </button>
                   <Button className="small" onClick={() => set(row.qid)}>
                     <Lightbulb />
@@ -340,7 +349,7 @@ export function Analysis() {
           <Empty title={r ? '没有匹配项' : '尚未检测'} info="基线检测完成后，可按实际结果生成诊断。" />
         )}
       </Card>
-      {selected && <Evidence row={selected} platform={signed ?? "doubao"} close={() => open('')} />}
+      {selected && <Evidence row={selected} platform={signed ?? 'doubao'} close={() => open('')} />}
       {r && id && rows.some((x) => x.qid === id) && <Diagnose qid={id} close={() => set('')} />}
     </>
   )

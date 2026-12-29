@@ -155,7 +155,7 @@ function execute(ctx: Ctx, row: Dispatch) {
   const chosen = contentPlatforms(ctx, before)
   const prices = chosen.map((platform) => intersect(before.config.rules[platform], current[platform]))
   ensure(
-    prices.every((rule) => rule.analyze && readable(rule)), 
+    prices.every((rule) => rule.analyze && readable(rule)),
     '原轮或当前采样权限不足，请核对授权',
   )
   if (row.api) {
@@ -198,7 +198,10 @@ function execute(ctx: Ctx, row: Dispatch) {
   if (shared) {
     const candidate = round(ctx, shared.id)
     const platform = contentScope(ctx, before)?.platform
-    if (platform === contentScope(ctx, candidate)?.platform && sameContentConfig(before, candidate, platform))
+    if (
+      platform === contentScope(ctx, candidate)?.platform &&
+      sameContentConfig(before, candidate, platform)
+    )
       return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
   }
   if (
@@ -222,10 +225,14 @@ function execute(ctx: Ctx, row: Dispatch) {
   if (chosen.length === 1)
     ensure(round(ctx, rid).bank === before.bank, '独立内容复测题库已变化，请重新签认并建立基线')
   if (!row.api) return mark(ctx, m, 'started', '已建轮，需按原入口补齐采样和审核封存', rid)
-  const cells = db.all<{ id: string; platform: Platform }>('SELECT id,platform FROM cells WHERE pid=? AND rid=?', pid, rid)
+  const cells = db
+    .all<{ id: string; platform: Platform }>(
+      'SELECT id,platform FROM cells WHERE pid=? AND rid=?',
+      pid,
+      rid,
+    )
     .filter((c) => chosen.includes(c.platform))
-  const maxPrice =
-    (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / chosen.length
+  const maxPrice = (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / chosen.length
   ensure(cells.length <= row.maxCalls && maxPrice <= row.maxCents, '超出本轮授权次数或费用上限')
   enqueue(ctx, { rid, cells: cells.map((c) => c.id), approved: true, autoRetry: false })
   return mark(ctx, m, 'started', '已按核准上限排入官方 API 队列，待采样与审核封存', rid)

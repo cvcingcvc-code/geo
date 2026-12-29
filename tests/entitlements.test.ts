@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { addQuestion } from '../server/services/questions'
+import { saveShare } from '../server/services/reports'
 import { startRound } from '../server/services/rounds'
 import { q11 } from './helpers'
 import {
@@ -124,6 +125,7 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   assert.equal((await call(adminToken, pid, grant)).statusCode, 409)
   assert.equal((await call(clientToken, pid)).json().policy.detections, 2)
   assert.throws(() => assertEntitlement(ctx, 'download'))
+  assert.throws(() => saveShare(ctx, { report: 'restricted', days: 2 }), /下载/)
   assert.throws(() => assertEntitlement(ctx, 'questions', 51))
   assertEntitlement(ctx, 'questions', 50)
   assertEntitlement(ctx, 'generation')

@@ -9,7 +9,8 @@ export function sameContentConfig(before: Sample, after: Sample, platform?: Plat
   if (!platform) return before.signature === after.signature
   const a = before.config
   const b = after.config
-  return !!before.bank &&
+  return (
+    !!before.bank &&
     before.bank === after.bank &&
     a.models === b.models &&
     !!a.models &&
@@ -21,4 +22,5 @@ export function sameContentConfig(before: Sample, after: Sample, platform?: Plat
     a.retries === b.retries &&
     (before.entry !== 'api' ||
       (!!a.provider?.[platform] && a.provider[platform] === b.provider?.[platform]))
+  )
 }

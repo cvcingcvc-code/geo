@@ -26,7 +26,9 @@ export function StartRound({ close, reminder }: { close: () => void; reminder?: 
     original || rounds.find((x) => x.entry === route.entry && x.scope === (explore ? 'explore' : 'formal'))
   const api = route.entry === 'api'
   const independent = original && contentPlatformByRound[original.id]
-  const onlyDoubao = api && queue.connections.doubao.enabled &&
+  const onlyDoubao =
+    api &&
+    queue.connections.doubao.enabled &&
     platforms.every((p) => p === 'doubao' || !queue.connections[p].enabled)
   const unknown = platforms.filter((p) => rules[p].unitCents === null)
   const cost = n * platforms.reduce((sum, p) => sum + (rules[p].unitCents ?? 0), 0)
@@ -110,12 +112,17 @@ export function StartRound({ close, reminder }: { close: () => void; reminder?: 
           </div>
         )}
         {independent ? (
-          <Alert kind="info">关联复测沿用{platformNames[independent]}独立内容口径。四平台验收仍单列。</Alert>
-        ) : !explore && !original && (
           <Alert kind="info">
-            如需单平台内容分析，请填写准确的模型版本。{api && '豆包助手只支持强制搜索。'}
-            冻结后请客户先到“内容生产”签认平台，再采样或排队。
+            关联复测沿用{platformNames[independent]}独立内容口径。四平台验收仍单列。
           </Alert>
+        ) : (
+          !explore &&
+          !original && (
+            <Alert kind="info">
+              如需单平台内容分析，请填写准确的模型版本。{api && '豆包助手只支持强制搜索。'}
+              冻结后请客户先到“内容生产”签认平台，再采样或排队。
+            </Alert>
+          )
         )}
         {!n && <Alert>该范围没有可用的题目。正式题需完成需求核实、人工去重和此入口的客户签认。</Alert>}
         <div className="grid2">
@@ -166,7 +173,11 @@ export function StartRound({ close, reminder }: { close: () => void; reminder?: 
             disabled={!!original}
             label="模型版本或重大变化"
             name="models"
-            defaultValue={api && !original && (!last?.config.models || /未知|待确认|待核|不详/.test(last.config.models)) ? '' : last?.config.models || '版本未知'}
+            defaultValue={
+              api && !original && (!last?.config.models || /未知|待确认|待核|不详/.test(last.config.models))
+                ? ''
+                : last?.config.models || '版本未知'
+            }
             placeholder="请按供应商控制台登记模型版本"
             required
           />

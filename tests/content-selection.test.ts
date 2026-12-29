@@ -56,15 +56,25 @@ test('单题优化仅发送签认平台可导出的汇总，另一平台的有�
   assert.doesNotMatch(JSON.stringify(read()), /晴桥|qwen|模拟检索/)
   db.run("UPDATE attempts SET policy=json_set(policy,'$.export',json('false')) WHERE id=?", id)
   assert.throws(read, /导出/)
-  db.run("UPDATE attempts SET policy=json_set(policy,'$.export',json('true')),expires=? WHERE id=?", Date.now() - 1, id)
+  db.run(
+    "UPDATE attempts SET policy=json_set(policy,'$.export',json('true')),expires=? WHERE id=?",
+    Date.now() - 1,
+    id,
+  )
   assert.throws(read)
 })
 
 test('签认平台的 API 配置必须可用、授权且有预算与合同权益，变更无关平台不改变独立口径', (t) => {
   const settings = {
-    ALLOW_DETECTION: 'true', DOUBAO_ENABLED: 'true', DOUBAO_TERMS_CONFIRMED: 'true',
-    ARK_MODEL: 'synthetic-v1', ARK_API_KEY: randomUUID(), PAUSE_PAID: 'false',
-    SITE_DAILY_CENTS: '200', DETECTION_DAILY_CENTS: '200', GEO_REQUIRE_ENTITLEMENTS: 'false',
+    ALLOW_DETECTION: 'true',
+    DOUBAO_ENABLED: 'true',
+    DOUBAO_TERMS_CONFIRMED: 'true',
+    ARK_MODEL: 'synthetic-v1',
+    ARK_API_KEY: randomUUID(),
+    PAUSE_PAID: 'false',
+    SITE_DAILY_CENTS: '200',
+    DETECTION_DAILY_CENTS: '200',
+    GEO_REQUIRE_ENTITLEMENTS: 'false',
   }
   const saved = Object.keys(settings).map((k) => [k, process.env[k]] as const)
   Object.assign(process.env, settings)
@@ -84,8 +94,16 @@ test('签认平台的 API 配置必须可用、授权且有预算与合同权益
   const client = access(db, buyer, pid)
   question(operator, client, 'api')
   saveRule(operator, {
-    entry: 'api', platform: 'doubao', config: {
-      capture: true, retain: true, display: true, stats: true, analyze: true, paid: true, unitCents: 20,
+    entry: 'api',
+    platform: 'doubao',
+    config: {
+      capture: true,
+      retain: true,
+      display: true,
+      stats: true,
+      analyze: true,
+      paid: true,
+      unitCents: 20,
       basis: '合成测试授权',
     },
   })
@@ -93,13 +111,25 @@ test('签认平台的 API 配置必须可用、授权且有预算与合同权益
   const r = round(operator, rid)
   const approve = () => signContent(client, { ...consent, rid })
   assert.throws(approve)
-  saveLimits(operator, { active: true, maxCalls: 2, accountCalls: 2, maxCents: 60, accountCents: 60,
-    concurrent: 1, perMinute: 1 })
+  saveLimits(operator, {
+    active: true,
+    maxCalls: 2,
+    accountCalls: 2,
+    maxCents: 60,
+    accountCents: 60,
+    concurrent: 1,
+    perMinute: 1,
+  })
   const available = () => contentScopeState(client, r)?.options
   assert.deepEqual(available(), ['doubao'])
   for (const [name, value] of Object.entries({
-    ARK_API_KEY: '', ARK_MODEL: 'synthetic-v2', DOUBAO_TERMS_CONFIRMED: 'false', DETECTION_DAILY_CENTS: '1',
-    ALLOW_DETECTION: 'false', PAUSE_PAID: 'true', GEO_REQUIRE_ENTITLEMENTS: 'true',
+    ARK_API_KEY: '',
+    ARK_MODEL: 'synthetic-v2',
+    DOUBAO_TERMS_CONFIRMED: 'false',
+    DETECTION_DAILY_CENTS: '1',
+    ALLOW_DETECTION: 'false',
+    PAUSE_PAID: 'true',
+    GEO_REQUIRE_ENTITLEMENTS: 'true',
   })) {
     process.env[name] = value
     assert.throws(approve)
@@ -108,20 +138,35 @@ test('签认平台的 API 配置必须可用、授权且有预算与合同权益
   const order = createBillingOrder(operator, { tier: 'standard', months: 1, amountFen: 30000 })
   confirmBillingOrder(operator, { id: order, contractRef: 'SYNTHETIC-CONTRACT' })
   const m = getMembershipState(operator).membership
-  const grant = (revision: number, platform: string) => db.run(
-    'INSERT INTO service_grants(pid,revision,tier,starts,ends,detections,generations,models,downloads,approved_by,created) VALUES(?,?,?,?,?,2,0,?,0,?,?)',
-    pid, revision, m.tier, m.startedAt!, m.expiresAt!, JSON.stringify([platform]), owner.id, Math.max(Date.now(), m.updatedAt ?? 0),
-  )
+  const grant = (revision: number, platform: string) =>
+    db.run(
+      'INSERT INTO service_grants(pid,revision,tier,starts,ends,detections,generations,models,downloads,approved_by,created) VALUES(?,?,?,?,?,2,0,?,0,?,?)',
+      pid,
+      revision,
+      m.tier,
+      m.startedAt!,
+      m.expiresAt!,
+      JSON.stringify([platform]),
+      owner.id,
+      Math.max(Date.now(), m.updatedAt ?? 0),
+    )
   grant(1, 'qwen')
   assert.throws(approve)
   grant(2, 'doubao')
   assert.equal(approve(), rid)
   assert.equal(db.count('SELECT count(*) n FROM jobs'), 0)
   assert.equal(db.count('SELECT count(*) n FROM costs'), 0)
-  const other = { ...r, signature: 'another', config: { ...r.config, provider: { ...r.config.provider!, qwen: 'changed' } } }
+  const other = {
+    ...r,
+    signature: 'another',
+    config: { ...r.config, provider: { ...r.config.provider!, qwen: 'changed' } },
+  }
   assert.equal(sameContentConfig(r, other), false)
   assert.equal(sameContentConfig(r, other, 'doubao'), true)
   assert.equal(sameContentConfig(r, other, 'qwen'), false)
   assert.equal(sameContentConfig(r, { ...other, bank: 'changed' }, 'doubao'), false)
-  assert.equal(sameContentConfig(r, { ...other, config: { ...other.config, region: '宁波' } }, 'doubao'), false)
+  assert.equal(
+    sameContentConfig(r, { ...other, config: { ...other.config, region: '宁波' } }, 'doubao'),
+    false,
+  )
 })
