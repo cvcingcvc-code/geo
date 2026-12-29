@@ -1,3 +1,4 @@
+import { seal } from '../lead-crypto'
 import { z } from 'zod'
 import { type Ctx, allow, operations } from '../auth'
 import { ensure, json, uid } from '../db'
@@ -78,6 +79,11 @@ export interface ConsultationLead {
   updated: number
 }
 
+function protect(ctx: Ctx, id: string, field: string, value: string) {
+  if (ctx.db.realm === 'demo' || !value) return value
+  return 'enc:v1:' + seal(value, 'legacy/' + ctx.pid + '/' + id + '/' + field)
+}
+
 export function submitLead(ctx: Ctx, body: unknown): string {
   const raw = z
     .object({
@@ -101,11 +107,11 @@ export function submitLead(ctx: Ctx, body: unknown): string {
     "INSERT INTO consultation_leads(id, pid, contact, company, phone, tier, note, uid, created, status, follow_note, updated) VALUES(?,?,?,?,?,?,?,?,?,'new','',?)",
     id,
     ctx.pid,
-    checked.value.contact,
+    protect(ctx, id, 'contact', checked.value.contact),
     checked.value.company,
-    checked.value.phone,
+    protect(ctx, id, 'phone', checked.value.phone),
     checked.value.tier,
-    checked.value.note,
+    protect(ctx, id, 'note', checked.value.note),
     ctx.user.id,
     now,
     now,
@@ -132,7 +138,7 @@ export function updateLeadStatus(ctx: Ctx, body: unknown): string {
   ctx.db.run(
     'UPDATE consultation_leads SET status=?, follow_note=?, updated=? WHERE pid=? AND id=?',
     parsed.status,
-    cleanNote,
+    protect(ctx, parsed.id, 'follow', cleanNote),
     Date.now(),
     ctx.pid,
     parsed.id,
@@ -142,10 +148,13 @@ export function updateLeadStatus(ctx: Ctx, body: unknown): string {
 
 export function listLeads(ctx: Ctx): ConsultationLead[] {
   operations(ctx)
-  return ctx.db.all<ConsultationLead>(
+  const rows = ctx.db.all<ConsultationLead>(
     'SELECT id, contact, company, phone, tier, note, status, follow_note AS followNote, created, updated FROM consultation_leads WHERE pid=? ORDER BY created DESC LIMIT 100',
     ctx.pid,
   )
+  return ctx.db.realm === 'demo'
+    ? rows
+    : rows.map((row) => ({ ...row, contact: '已保护', phone: '已保护', note: '', followNote: '' }))
 }
 
 export interface TracePlatformDetail {

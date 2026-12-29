@@ -1,3 +1,4 @@
+import { assertEntitlement } from '../services/membership'
 import { checkCeiling, paidOpen } from '../spending'
 import { modelInput, assistSchema, askModel } from './assist'
 import { material } from '../services/research'
@@ -262,6 +263,7 @@ function budget(ctx: Ctx, calls: number, cents: number, at = Date.now()) {
   )
 }
 function reserve(ctx: Ctx, job: Job, cents: number) {
+  assertEntitlement(ctx, job.kind === 'generation' ? 'generation' : 'detection', job.cell || undefined)
   budget(ctx, 1, cents)
   checkCeiling(ctx.db, job.kind === 'generation' ? 'generation' : 'detection', cents)
   ctx.db.run(
@@ -357,6 +359,7 @@ function generationOn() {
 }
 export function modelJob(ctx: Ctx, body: unknown) {
   operations(ctx)
+  assertEntitlement(ctx, 'generation')
   ensure(ctx.db.realm === 'live' && generationOn(), '服务端尚未核准模型与费用')
   const data = assistSchema.extend({ approved: z.literal(true) }).parse(body)
   const input = modelInput(ctx, data)
@@ -406,6 +409,7 @@ function detection(ctx: Ctx, id: string) {
   )
   const seq = ctx.db.count('SELECT count(*) n FROM attempts WHERE cell=?', id) + 1
   ensure(seq <= r.config.retries + 1, '尝试次数已达上限')
+  assertEntitlement(ctx, 'detection', id)
   if (ctx.db.path !== ':memory:') {
     ensure(approvedProvider(p), '请核实平台商业与数据使用授权')
     if (p === 'doubao') ensure(r.config.strategy === '强制搜索', '豆包助手搜索需单独选择强制搜索')

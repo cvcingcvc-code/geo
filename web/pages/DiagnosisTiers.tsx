@@ -25,7 +25,7 @@ const tierLabels: Record<ConsultationLead['tier'], string> = {
 }
 
 export function DiagnosisTiersView() {
-  const { state, ops, act, handle } = useApp()
+  const { state, ops, act, handle, session } = useApp()
   const pid = state?.project.id || ''
 
   // --- 会员权益与本地订单/核销 ---
@@ -468,6 +468,13 @@ export function DiagnosisTiersView() {
       </div>
 
       {/* 方案咨询线索登记 */}
+      {!session.demo ? (
+        <div className="diag-lead-box">
+          <h3>申请人工复核</h3>
+          <p>请在免费初查中确认企业后，自愿提交联系方式。凭线索编号跟进。</p>
+          <a href="/quick">开始企业初查</a>
+        </div>
+      ) : (
       <div className="diag-lead-box">
         <div className="diag-q-group-head">
           <h3>
@@ -480,7 +487,7 @@ export function DiagnosisTiersView() {
           </Tag>
         </div>
         <p className="diag-lead-note">
-          登记信息仅写入当前受控服务端数据库（按企业隔离），供运营团队内部跟进，不会上传第三方平台。演示空间请勿填写个人真实手机号。
+          演示表单仅用于练习，销售人员收不到记录。请勿填写任何真实联系方式。
         </p>
 
         <form className="diag-lead-form" onSubmit={handleSubmit}>
@@ -553,8 +560,9 @@ export function DiagnosisTiersView() {
           </div>
         </form>
       </div>
+      )}
 
-      {ops && (
+      {ops && session.demo && (
         <div className="diag-subblock">
           <div className="diag-q-group-head">
             <h3>本地咨询记录（仅运营角色可见）</h3>

@@ -1,0 +1,25 @@
+[Unit]
+Description=基连互动 GEO 隔离加密快照
+RequiresMountsFor=/srv/geo-data /srv/geo-private/scratch /srv/geo-vault
+
+[Service]
+Type=oneshot
+User=geo-backup
+Group=geo-backup
+UMask=0077
+WorkingDirectory=/opt/jilian-geo
+LoadCredential=geo-backup-key:/etc/geo/backup.key
+Environment=GEO_BACKUP_SCRATCH=/srv/geo-private/scratch
+Environment=TMPDIR=/srv/geo-private/scratch
+Environment=SQLITE_TMPDIR=/srv/geo-private/scratch
+ExecStart=/usr/bin/node --import tsx scripts/secure-backup.ts daily /srv/geo-data/live.sqlite /srv/geo-vault
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths=/srv/geo-data
+ReadWritePaths=/srv/geo-private/scratch /srv/geo-vault
+CapabilityBoundingSet=
+TimeoutStartSec=90min

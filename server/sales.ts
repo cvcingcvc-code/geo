@@ -172,6 +172,11 @@ function overview(db: Store, now: number) {
     `SELECT CASE WHEN count(c.id)=count(s.job) THEN coalesce(sum(s.cents),0) END api,
      count(c.id)-count(s.job) pending FROM costs c LEFT JOIN settlements s ON s.job=c.job AND s.pid=c.pid`,
   )
+  const initial = db.one<{ actual: number | null; pending: number }>(
+    'SELECT sum(actual) actual,count(*)-count(actual) pending FROM public_costs',
+  )
+  spending.pending += initial.pending
+  spending.api = spending.pending || spending.api == null ? null : spending.api + (initial.actual ?? 0)
   const gross =
     ledger.received == null || ledger.refunds == null || ledger.service == null || spending.api == null
       ? null

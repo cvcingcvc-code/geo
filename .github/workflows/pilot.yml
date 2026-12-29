@@ -6,9 +6,26 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pilot-${{ github.ref }}
-  cancel-in-progress: false
+  group: geo-gate-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check formatting with suggested diff
+        id: format
+        run: |
+          npm run format
+          git diff --exit-code --no-color --unified=0
   review:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -22,14 +39,6 @@ jobs:
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
       - run: npm ci
-      - name: Check formatting with suggested diff
-        id: format
-        run: |
-          npm run format
-          git diff --exit-code --no-color --unified=0
-      - name: Restore runner sources
-        if: always()
-        run: git restore --worktree -- .
       - name: Build
         id: build
         if: '!cancelled()'
@@ -37,14 +46,31 @@ jobs:
       - name: Isolated regression
         if: '!cancelled()'
         run: npm test
-      - name: Browser acceptance
-        if: "!cancelled() && steps.build.outcome == 'success'"
-        run: |
-          npx playwright install chromium --with-deps
-          npm run test:e2e
       - name: Verify package
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: npm run build:netlify
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [desktop, mobile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - run: npm ci
+      - run: npm run build
+      - name: Browser acceptance
+        run: |
+          npx playwright install chromium --with-deps
+          npm run test:e2e -- --project=${{ matrix.target }}
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,5 +81,6 @@ jobs:
       - name: Isolated image and check
         run: |
           GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -f compose.production.yaml config -q
+          GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -p geo-staging -f compose.production.yaml -f compose.staging.yaml config -q
           docker build -t jilian-geo:pilot .
           sh scripts/check-container.sh jilian-geo:pilot

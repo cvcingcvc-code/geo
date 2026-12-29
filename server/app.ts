@@ -17,7 +17,8 @@ import {
   listSamplingDrafts,
   listWebsiteAudits,
 } from './services/diagnosis-hub'
-import { getMembershipState } from './services/membership'
+import { registerEntitlements } from './entitlements'
+import { assertEntitlement, getMembershipState } from './services/membership'
 import { deliveryPackage, deliveryTables, excelMime, workbook } from './services/delivery-book'
 import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
@@ -139,6 +140,7 @@ export async function buildApp(live: Store, demo?: Store) {
     return access(db, user, (req.params as { pid: string }).pid)
   }
   registerQuick(app, live)
+  registerEntitlements(app, live)
   registerSales(app, live)
   function globalAdmin(req: FastifyRequest) {
     const { user, db } = auth(req)
@@ -299,7 +301,9 @@ export async function buildApp(live: Store, demo?: Store) {
     return ctx.db.transaction(() => getMembershipState(ctx), true)
   })
   app.get(base + '/daily/:id', async (req, res) => {
-    const bytes = readPackage(context(req), (req.params as { id: string }).id)
+    const ctx = context(req)
+    assertEntitlement(ctx, 'download')
+    const bytes = readPackage(ctx, (req.params as { id: string }).id)
     return res
       .header('Content-Disposition', 'attachment; filename="GEO-delivery.zip"')
       .type('application/zip')
@@ -322,7 +326,11 @@ export async function buildApp(live: Store, demo?: Store) {
           v.body.replace(/【(?:词条|事实) [^】]+】/g, ''),
       )
   })
-  app.get(base + '/shares/:id', async (req) => readShare(context(req), (req.params as { id: string }).id))
+  app.get(base + '/shares/:id', async (req) => {
+    const ctx = context(req)
+    assertEntitlement(ctx, 'download')
+    return readShare(ctx, (req.params as { id: string }).id)
+  })
   app.get(
     base + '/export/:rid/:format',
     { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
@@ -332,6 +340,7 @@ export async function buildApp(live: Store, demo?: Store) {
       ensure(['pdf', 'csv', 'zip', 'xlsx', 'delivery'].includes(format), '格式不支持')
       const grant = () => {
         const current = context(req)
+        assertEntitlement(current, 'download')
         const entry = ctx.db.one<{ entry: Parameters<typeof policies>[1] }>(
           'SELECT entry FROM rounds WHERE pid=? AND id=?',
           ctx.pid,
@@ -392,7 +401,7 @@ export async function buildApp(live: Store, demo?: Store) {
   })
   if (existsSync('dist/index.html')) {
     await app.register(serveStatic, { root: resolve('dist'), index: 'index.html' })
-    for (const path of ['/quick', '/sales', '/control']) {
+    for (const path of ['/quick', '/sales', '/control', '/entitlements']) {
       app.get(path, (_, res) => res.sendFile('index.html'))
     }
     app.get('/login', (_, res) => res.sendFile('index.html'))

@@ -1,6 +1,7 @@
 import { providerFingerprint } from '../adapters'
 import { z } from 'zod'
 import { ensure, day, uid, json, sha } from '../db'
+import { assertEntitlement } from './membership'
 import { operations, review, type Ctx } from '../auth'
 import {
   byPlatform,
@@ -105,6 +106,7 @@ export function startRound(ctx: Ctx, body: unknown) {
     selected.length,
     scope === 'formal' ? '请先让客户确认至少一条独立问题' : '请选择未签认的独立探索问题',
   )
+  assertEntitlement(ctx, 'questions', selected.length)
   ensure(scope !== 'formal' || !qids.length, '正式轮次包含全部已签认问题，不能抽取有利子集')
   if (scope === 'explore') ensure(selected.length === new Set(qids).size, '探索题必须是未签认的独立问题')
   for (const q of selected) {

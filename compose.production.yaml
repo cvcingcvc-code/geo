@@ -12,6 +12,7 @@ services:
       DATA_DIR: /data
       ENABLE_DEMO: 'false'
       SECURE_COOKIE: 'true'
+      GEO_REQUIRE_ENTITLEMENTS: '${GEO_REQUIRE_ENTITLEMENTS:-true}'
       PAUSE_PAID: '${PAUSE_PAID:-false}'
       SITE_DAILY_CENTS: '${SITE_DAILY_CENTS:-}'
       DETECTION_DAILY_CENTS: '${DETECTION_DAILY_CENTS:-}'

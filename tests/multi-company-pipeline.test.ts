@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -110,6 +110,7 @@ async function callAction(
 
 test('多公司自动化流水线：3 家不同行业企业并发建库、队列采样、对标、体检、会员核销与撤权隔离', async (t) => {
   const envPatch = {
+    GEO_LEAD_KEY: randomBytes(32).toString('hex'),
     ALLOW_DETECTION: 'true',
     ALLOW_YUANBAO_RETENTION: 'true',
     ARK_MODEL: 'dummy',
@@ -599,7 +600,13 @@ test('多公司自动化流水线：3 家不同行业企业并发建库、队列
   }
 })
 
-test('多公司磁盘库重启持久化：3 家企业独立会员、官网体检、线索与采样草稿跨重启零串库', async () => {
+test('多公司磁盘库重启持久化：3 家企业独立会员、官网体检、线索与采样草稿跨重启零串库', async (t) => {
+  const previous = process.env.GEO_LEAD_KEY
+  process.env.GEO_LEAD_KEY = randomBytes(32).toString('hex')
+  t.after(() => {
+    if (previous === undefined) delete process.env.GEO_LEAD_KEY
+    else process.env.GEO_LEAD_KEY = previous
+  })
   const dir = mkdtempSync(join(tmpdir(), 'geo-multi-company-persist-'))
   const dbPath = join(dir, 'live.sqlite')
   let db = new Store('live', dbPath)
@@ -681,6 +688,10 @@ test('多公司磁盘库重启持久化：3 家企业独立会员、官网体检
       assert.equal(audits.length, 1)
       assert.equal(leads.length, 1)
       assert.equal(leads[0].company, seed.name)
+      assert.equal(leads[0].phone, '已保护')
+      const row = db.one<{ phone: string }>('SELECT phone FROM consultation_leads WHERE pid=?', pid)
+      assert.ok(row.phone.startsWith('enc:v1:'))
+      assert.ok(!row.phone.includes('wechat-'))
     }
   } finally {
     await app.close().catch(() => undefined)
