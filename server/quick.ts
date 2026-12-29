@@ -1,11 +1,13 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
-import { classify, evidenceSchema, type Proof } from '../shared/monitor'
+import { classify, cleanBody, evidenceSchema, type Proof } from '../shared/monitor'
+import { containsSecretPattern, isPrivateOrLocalUrl } from '../shared/sampling-assist'
+import { outboundAllowed } from './adapters/privacy'
 import { leading, normalized } from '../shared/questions'
 import { day, ensure, json, Problem, secureCookie, sha, uid, type Store } from './db'
 import { configured, providerFingerprint, providers, providerSettings, send } from './adapters'
-import { paidOpen, reservePublic } from './spending'
+import { paidOpen, reservePublic, spendingSummary } from './spending'
 import { revokeLead, submitLead } from './sales'
 
 const industries: Record<string, RegExp> = {
@@ -19,9 +21,20 @@ const industries: Record<string, RegExp> = {
   文旅服务: /文旅|旅行社|旅游/,
   餐饮服务: /餐饮|餐厅|餐馆/,
   电子商务: /电商|电子商务/,
+  工业原料: /化工|涂料|复合材料|原材料/,
+  工程建设: /工程建设|建筑工程|施工/,
+  食品加工: /食品|农产品/,
+  酒店住宿: /酒店|民宿|住宿/,
+  环保服务: /环境治理|环保|固废|水处理/,
+  印刷包装: /印刷|纸箱|包装/,
+  摄影摄像: /摄影|摄像|影像/,
+  家政服务: /家政|保洁/,
+  知识产权服务: /知识产权|专利|商标注册/,
+  人力资源服务: /人才招聘|人力资源|招聘服务/,
+  汽车养护: /汽车养护|汽车维修|汽修/,
   企业服务: /企业服务|企业管理|企业咨询/,
 }
-const notice = 'quick-v1'
+const notice = 'quick-v2'
 const cookie = 'geo_quick'
 const maxAge = day / 1000
 const startOfDay = (now: number) => Math.floor((now + day / 3) / day) * day - day / 3
@@ -33,12 +46,16 @@ const company = z
     (v) =>
       /^[\p{Script=Han}A-Za-z0-9()·& -]{2,80}$/u.test(v) &&
       /[\p{Script=Han}A-Za-z]/u.test(v) &&
+      !containsSecretPattern(v) &&
+      outboundAllowed(v) &&
       !/\d{7}|手机|微信|身份证|个人姓名|电话|联系我|密钥|密码/i.test(v),
     '请填写公开的企业或品牌名称，不接受个人姓名或联系方式',
   )
 const profileSchema = z.strictObject({
   company,
   industry: z.string().trim().max(32).default(''),
+  legal: z.union([z.literal(''), company]).default(''),
+  specialty: z.string().trim().regex(/^[\p{Script=Han}A-Za-z ]{0,24}$/u, '请用简短的行业名称描述主营业务').default(''),
   city: z.string().trim().regex(/^(?:[\p{Script=Han}]{2,12})?$/u).default(''),
   domain: z
     .string()
@@ -54,7 +71,7 @@ const submission = profileSchema.extend({ consent: z.literal(true), external: z.
 const legalName = (name: string) => /(?:公司|集团|工厂|工作室|事务所|合作社|研究院|商行|中心)$/.test(name)
 function entity(p: Profile) {
   return {
-    name: p.company,
+    name: p.legal || p.company,
     brand: p.company,
     aliases: '',
     exclusions: '',
@@ -64,16 +81,18 @@ function entity(p: Profile) {
   }
 }
 function plan(data: Profile) {
+  ensure(!data.legal || legalName(data.legal), '请填写企业全称')
+  ensure(!data.domain || (!isPrivateOrLocalUrl('https://' + data.domain) && !containsSecretPattern(data.domain) && outboundAllowed(data.domain)), '请填写公开的官网域名')
   const categories = Object.keys(industries)
-  const matches = categories.filter((v) => industries[v].test(data.company))
+  const matches = categories.filter((v) => industries[v].test(data.specialty || data.company))
   const industry = data.industry || (matches.length === 1 ? matches[0] : '')
   ensure(!industry || categories.includes(industry), '请从行业列表中选择')
   const profile: Profile = { ...data, industry }
-  const short = !legalName(data.company)
+  const short = !legalName(data.company) && !data.legal
   const need = !industry
     ? '请选择与企业主营业务相符的行业'
     : short && normalized(data.company).length < 4 && !data.domain
-      ? '简称容易重名，请补充企业官网域名，或改填企业全称'
+      ? '简称容易重名，请补充企业官网域名或对应的企业全称'
       : short && !data.domain && !data.city
         ? '品牌名称可能重名，请补充城市或企业官网域名'
         : ''
@@ -117,6 +136,36 @@ type Answer = {
   search: string[]
   citations: string[]
   digest: string
+  question: string
+  position: number
+  model: string
+  api: 'doubao_app'
+  strategy: '强制联网'
+  proof: string
+  candidates: string[]
+  advice: string
+  official: boolean | null
+}
+type Evidence = Omit<Answer, 'digest'>
+function fingerprint(t: Task, answer: Evidence) {
+  return sha(json([t.id, t.created, t.profile, t.questions, t.model, t.fingerprint, answer]))
+}
+function intact(t: Task) {
+  try {
+    return intactAnswers(t)
+  } catch {
+    return false
+  }
+}
+function intactAnswers(t: Task) {
+  const answers = JSON.parse(t.answers) as Answer[]
+  const questions = JSON.parse(t.questions) as string[]
+  return (
+    answers.length <= 3 && t.valid === answers.filter((a) => a.verdict !== 'UNKNOWN').length &&
+    answers.every(({ digest, ...a }, i) =>
+      a.position === i + 1 && a.question === questions[i] && a.model === t.model && digest === fingerprint(t, a),
+    )
+  )
 }
 function view(t: Task) {
   const profile: Profile = JSON.parse(t.profile)
@@ -134,6 +183,9 @@ function view(t: Task) {
   }
 }
 function publicView(t: Task) {
+  if (!intact(t)) {
+    return view({ ...t, state: 'review', note: '证据校验未通过，请联系人工核实。', answers: '[]', valid: 0 })
+  }
   if (t.policy && (process.env.DOUBAO_TERMS_CONFIRMED !== 'true' || process.env.QUICK_POLICY_ID?.trim() !== t.policy)) {
     return view({ ...t, state: 'review', note: '初查授权已变更，原回答暂不可见。', answers: '[]', valid: 0 })
   }
@@ -154,6 +206,8 @@ function options(db: Store) {
     env.ALLOW_DETECTION === 'true' &&
     env.DOUBAO_TERMS_CONFIRMED === 'true' &&
     settings.enabled &&
+    !!settings.model &&
+    !containsSecretPattern(settings.model) &&
     configured('doubao') &&
     !!policy &&
     Number.isSafeInteger(unit) &&
@@ -163,6 +217,13 @@ function options(db: Store) {
     paidOpen(db)
   const fingerprint = sha(json([providerFingerprint('doubao'), policy, unit, notice]))
   return { enabled, unit, daily, policy, fingerprint, concurrency: settings.concurrency }
+}
+function canStart(db: Store, settings = options(db)) {
+  if (!settings.enabled) return false
+  const spend = spendingSummary(db)
+  const max = settings.unit * 3
+  return spend.visitor + max <= settings.daily &&
+    spend.total + max <= spend.siteCap && spend.detection + max <= spend.detectionCap
 }
 function setVisitor(reply: FastifyReply, token: string) {
   reply.setCookie(cookie, token, {
@@ -186,8 +247,8 @@ function checkQuota(db: Store, key: string, limit: number, expires: number) {
   ensure(db.count('SELECT count n FROM quick_quota WHERE bucket=?', key) <= limit, '今日初查次数已用完', 429)
 }
 function startTask(db: Store, visitor: string, ip: string, raw: unknown) {
-  const { company, industry, domain, city, external } = submission.parse(raw)
-  const p = plan({ company, industry, domain, city })
+  const { company, industry, domain, city, external, legal, specialty } = submission.parse(raw)
+  const p = plan({ company, industry, domain, city, legal, specialty })
   ensure(!p.need, p.need)
   const now = Date.now()
   const start = startOfDay(now)
@@ -198,19 +259,21 @@ function startTask(db: Store, visitor: string, ip: string, raw: unknown) {
     dedup,
     now,
   )
-  const profile = json({ company, industry: p.industry, domain, city })
+  const profile = json({ company, industry: p.industry, domain, city, legal, specialty })
   if (existing) {
     ensure(existing.profile === profile, '今日已检测同名主体，请核对首次提交资料或申请人工复核', 409)
     return publicView(existing)
   }
   const cfg = options(db)
-  ensure(external === cfg.enabled, '服务状态已改变，请刷新页面后重新确认授权', 409)
+  const authorized = canStart(db, cfg)
+  ensure(external === authorized, '服务状态已改变，请刷新页面后重新确认授权', 409)
   const id = uid('q')
   db.run('INSERT OR IGNORE INTO quick_salt VALUES (?,?)', start, randomBytes(32).toString('hex'))
   const salt = db.one<{ value: string }>('SELECT value FROM quick_salt WHERE dayStart=?', start).value
   const bucket = (s: string) => createHmac('sha256', salt).update(s).digest('hex')
   checkQuota(db, bucket('visitor:' + visitor), 2, start + day)
   checkQuota(db, bucket('ip:' + ip), 12, start + day)
+  checkQuota(db, bucket('subject:' + visitor + ':' + dedup), 1, start + day)
   db.run('UPDATE quick_visits SET expires=? WHERE visitorHash=?', now + day, visitor)
   db.run(
     'INSERT INTO quick_tasks(id,visitorHash,dedup,profile,questions,state,note,notice,policy,model,fingerprint,created,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -219,11 +282,11 @@ function startTask(db: Store, visitor: string, ip: string, raw: unknown) {
     dedup,
     profile,
     json(p.questions),
-    cfg.enabled ? 'queued' : 'review',
-    cfg.enabled ? '' : '自动检测暂未开放。这里只生成了问题，尚无任何检测结果。',
+    authorized ? 'queued' : 'review',
+    authorized ? '' : '自动检测暂未开放。这里只生成了问题，尚无任何检测结果。',
     notice + (external ? ':external' : ':local'),
-    cfg.enabled ? cfg.policy : '',
-    cfg.enabled ? process.env.ARK_MODEL! : '',
+    authorized ? cfg.policy : '',
+    authorized ? providerSettings('doubao').model : '',
     cfg.fingerprint,
     now,
     now + day,
@@ -258,7 +321,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
       setVisitor(reply, token)
     }
     return {
-      enabled: options(live).enabled,
+      enabled: canStart(live),
       leadReady: /^[a-f0-9]{64}$/i.test(process.env.GEO_LEAD_KEY || ''),
       industries: Object.keys(industries),
       notice,
@@ -317,7 +380,7 @@ function claim(db: Store) {
   )
   if (!task || db.get("SELECT 1 FROM quick_tasks WHERE state='running'")) return
   const cfg = options(db)
-  if (!cfg.enabled || task.fingerprint !== cfg.fingerprint || now - task.created > 900_000) {
+  if (!cfg.enabled || !intact(task) || task.fingerprint !== cfg.fingerprint || now - task.created > 900_000) {
     markReview(db, task, '授权或采样时间已变化，已暂停。')
     return
   }
@@ -325,10 +388,7 @@ function claim(db: Store) {
     "SELECT count(*) n FROM jobs j JOIN cells c ON c.id=j.cell WHERE j.status='running' AND c.platform='doubao'",
   )
   if (jobs >= cfg.concurrency || db.get("SELECT 1 FROM quick_attempts WHERE status='reserved'")) return
-  const spent = db.count(
-    'SELECT coalesce(sum(cents),0) n FROM quick_attempts WHERE created>=?',
-    startOfDay(now),
-  )
+  const spent = spendingSummary(db, now).visitor
   const report = view(task)
   const next = report.questions[report.answers.length]
   const expected = plan({
@@ -336,6 +396,8 @@ function claim(db: Store) {
     domain: report.domain,
     city: report.city,
     industry: report.industry,
+    legal: report.legal || '',
+    specialty: report.specialty || '',
   })
   if (!next || expected.need || task.questions !== json(expected.questions)) {
     markReview(db, task, '需重新确认问题。')
@@ -346,6 +408,10 @@ function claim(db: Store) {
     return
   }
   const wire = providers.doubao.request(next, '强制搜索', process.env)
+  if (!outboundAllowed(wire.body)) {
+    markReview(db, task, '传输信息需要审核，未发起本次调用。')
+    return
+  }
   const id = uid('quick.')
   reservePublic(db, id, cfg.unit)
   db.run("INSERT INTO quick_attempts VALUES(?,?,?,?,'reserved')", id, task.id, now, cfg.unit)
@@ -353,10 +419,26 @@ function claim(db: Store) {
   return { task, id, wire }
 }
 
+function redacted(value: string) {
+  return value
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200f\ufeff]/g, '')
+    .replace(/(?:\+?86[- ]?)?1[3-9](?:[ -]?\d){9}|0\d{2,3}[ -]?\d{7,8}|[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, '〔联系方式已隐藏〕')
+    .replace(/(?:微信(?:号|ID)?|企微|weixin|wechat|VX|QQ|电话|邮箱|手机)[号是为:\s]*[A-Za-z0-9_+.-]{4,}/gi, '〔联系方式已隐藏〕')
+    .replace(/\d{15,19}X?/gi, '〔证件信息已隐藏〕')
+    .replace(/https?:\/\/[^\s<>，。；)]+/gi, '〔链接见来源栏〕')
+}
 function safeLinks(urls: string[]) {
   return urls.filter((s) => {
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(s)
+    } catch {
+      return false
+    }
     const url = new URL(s)
     return (
+      !containsSecretPattern(decoded) && outboundAllowed(decoded) && !isPrivateOrLocalUrl(s) &&
       url.protocol === 'https:' &&
       !url.port &&
       /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(url.hostname) &&
@@ -366,6 +448,18 @@ function safeLinks(urls: string[]) {
   })
 }
 
+function namedPeers(body: string, p: Profile) {
+  const names = new Set<string>()
+  const legal = /(?:^|[、，。；：:【（(《\n])\s*([\p{Script=Han}A-Za-z0-9()（）·]{2,36}(?:有限公司|股份公司|有限责任公司))(?=$|[、，。；：:】）)》\s])/gu
+  const owner = [p.company, p.legal].filter(Boolean).map(normalized)
+  for (const match of cleanBody(body).matchAll(legal)) {
+    const word = normalized(match[1])
+    if (/^(?:比如|例如|包括|推荐|其中|相比|如|与|和|及)/.test(word)) continue
+    if (!owner.some((v) => v.includes(word) || word.includes(v))) names.add(match[1])
+    if (names.size >= 6) break
+  }
+  return [...names]
+}
 function interpret(t: Task, result: Partial<Proof>, simulated: boolean): Answer {
   const parsed = evidenceSchema.safeParse(result)
   const proof = parsed.success ? parsed.data : evidenceSchema.parse({ error: 'unverified' })
@@ -374,36 +468,59 @@ function interpret(t: Task, result: Partial<Proof>, simulated: boolean): Answer 
   proof.citations = safeLinks(proof.citations)
   if (!proof.search.length && !proof.error) proof.error = 'offline'
   const seenDomain = profile.domain.replace(/^www\./, '')
-  const supported = seenDomain && proof.citations.some((s) => {
-    const host = new URL(s).hostname
-    return host === seenDomain || host.endsWith('.' + seenDomain)
-  })
+  const official = seenDomain && proof.citations.length
+    ? proof.citations.some((s) => {
+        const host = new URL(s).hostname
+        return host === seenDomain || host.endsWith('.' + seenDomain)
+      })
+    : null
+  const normalizedBody = normalized(cleanBody(proof.body))
+  const legalMatch = !!profile.legal && normalizedBody.includes(normalized(profile.legal))
   // 简称命中但无主体佐证时不记作品牌命中。仅凭城市相同不能排除同名。
-  if (!legalName(profile.company) && !supported && normalized(proof.body).includes(normalized(profile.company))) {
+  if (!legalName(profile.company) && !legalMatch && !official && normalizedBody.includes(normalized(profile.company))) {
     proof.ambiguous = true
   }
+  const body = redacted(proof.body)
+  if (containsSecretPattern(body) || !outboundAllowed(body)) proof.error = 'restricted'
   const decision = classify(proof, entity(profile))
-  const redact = (value: string) =>
-    value
-      .replace(/1[3-9]\d{9}|[\w.%+-]+@[\w.-]+\.[a-z]{2,}/gi, '〔联系方式已隐藏〕')
-      .replace(/(?:微信|QQ|电话)[号：:\s]*[A-Za-z0-9_-]{5,}/gi, '〔联系方式已隐藏〕')
   const visible = !proof.error && proof.complete
-  return {
+  const valid = decision.verdict !== 'UNKNOWN'
+  const report = view(t)
+  const position = report.answers.length
+  const advice = !valid
+    ? '请先核对采样状态、来源与企业主体，再决定是否需要优化。'
+    : decision.verdict === 'MISS'
+      ? ['公开服务对象、适用行业和服务范围。', '补充可核对的费用构成和交付边界。', '发布经客户授权的案例及核实入口。'][position]
+      : official === false
+        ? '正文已提及该名称，可检查官网是否有对应问题的公开说明。'
+        : '核实正文描述是否准确，再用相同问题、入口和模型复测。'
+  const evidence: Evidence = {
     source: simulated ? '离线协议测试' : '豆包助手官方接口 · 强制联网',
     at: Date.now(),
+    question: report.questions[position],
+    position: position + 1,
+    model: t.model,
+    api: 'doubao_app',
+    strategy: '强制联网',
     verdict: decision.verdict,
     reason: decision.reason,
-    body: visible ? redact(proof.body) : '',
+    body: visible ? body : '',
     search: visible ? proof.search : [],
     citations: visible ? proof.citations : [],
-    digest: sha(json(proof)),
+    proof: visible ? proof.network : '',
+    candidates: valid && visible ? namedPeers(body, profile) : [],
+    advice,
+    official: valid ? official : null,
   }
+  return { ...evidence, digest: fingerprint(t, evidence) }
 }
 
 type Transport = (url: string, options: RequestInit) => Promise<Response>
 
 export async function runQuick(db: Store, transport?: Transport) {
   if (db.realm !== 'live' || !db.get("SELECT 1 FROM quick_tasks WHERE state='queued'")) return false
+  ensure(!transport || (db.path === ':memory:' && transport !== fetch), '模拟响应仅允许在隔离的内存测试库使用', 403)
+  ensure(db.path !== ':memory:' || !!transport, '内存测试库禁止连接真实模型', 403)
   let job: ReturnType<typeof claim>
   try {
     job = db.transaction(() => claim(db))
@@ -434,7 +551,7 @@ export async function runQuick(db: Store, transport?: Transport) {
     }
     const answers = [...view(task).answers, interpret(task, result, !!transport)]
     const valid = answers.filter((a) => a.verdict !== 'UNKNOWN').length
-    const stop = uncertain || result.error === 'rate'
+    const stop = uncertain || result.error === 'rate' || result.error === 'restricted'
     const state =
       !stop && answers.length < 3 ? 'queued' : valid === 3 ? 'complete' : valid ? 'partial' : 'failed'
     const note = stop ? '未继续调用，请等待人工核查。' : ''

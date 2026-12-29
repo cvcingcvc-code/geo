@@ -6,7 +6,7 @@ import { cleanQuick, runQuick } from '../server/quick'
 import { providerFixture } from './provider-fixture'
 
 const company = '合成青栀工业设备有限公司'
-const input = { company, industry: '工业设备', consent: true, external: true, notice: 'quick-v1' }
+const input = { company, industry: '工业设备', consent: true, external: true, notice: 'quick-v2' }
 async function fixture(allow = false) {
   const env = { ...process.env }
   Object.assign(process.env, {
@@ -66,6 +66,11 @@ test('匿名初查按会话隔离，拒绝自选问题、缺少同意与同名�
     assert.equal((await a.post({ ...input, company: '青栀' })).statusCode, 400)
     assert.equal((await a.post({ ...input, company: '张三', city: '上海' })).statusCode, 400)
     const preview = (await a.post({ company }, '/preview')).json()
+    const alias = (await a.post({ company: '青栀', legal: company, specialty: '工业自动化' }, '/preview')).json()
+    assert.equal(alias.industry, '工业设备')
+    assert.equal(alias.need, '')
+    assert.ok(!JSON.stringify(alias.questions).includes('青栀'))
+    assert.equal((await a.post({ company: '有误', domain: 'test.local' }, '/preview')).statusCode, 400)
     assert.equal(preview.industry, '工业设备')
     assert.equal(preview.questions.length, 3)
     const local = { ...input, external: false }
@@ -102,6 +107,8 @@ test('三题单轮按题预占，合成回答与真实采样分开，失败不�
     const a = await visitor()
     const task = (await a.post(input)).json()
     assert.equal(task.state, 'queued')
+    await assert.rejects(runQuick(db), /禁止连接真实/)
+    await assert.rejects(runQuick(db, fetch), /仅允许/)
     const sent: string[] = []
     const fake = async (_url: string, options: RequestInit) => {
       const body = JSON.parse(String(options.body))
@@ -177,6 +184,34 @@ test('访客任务运行中断后转人工核查，迟到的结果不能覆盖�
     assert.equal(report.answers.length, 0)
     assert.equal(db.count("SELECT count(*) n FROM quick_attempts WHERE status='uncertain'"), 1)
     assert.equal(await runQuick(db, async () => assert.fail('中断后不可自动重发')), false)
+  } finally {
+    await context.close()
+  }
+})
+
+test('脱敏回答可回查其他企业与独立引用，数据异常时不展示未经校验的历史结果', async () => {
+  const context = await fixture(true)
+  const { visitor, db } = context
+  try {
+    const a = await visitor()
+    const task = (await a.post({ ...input, domain: 'doc.example' })).json()
+    const other = '合成黄栀工业设备有限公司'
+    const answer = company + '、' + other + '。联系电话 138 0000 0000。参考 [1]'
+    await runQuick(db, async () => Response.json(providerFixture(answer).doubao))
+    const report = (await a.read(task.id)).json()
+    const first = report.answers[0]
+    assert.deepEqual(first.candidates, [other])
+    assert.equal(first.question, report.questions[0])
+    assert.match(first.digest, /^[a-f0-9]{64}$/)
+    assert.ok(!first.body.includes('138 0000 0000'))
+    assert.equal(first.official, true)
+    assert.ok(first.advice)
+    const copy = report.answers
+    copy[0].body = '合成不一致记录'
+    db.run('UPDATE quick_tasks SET answers=? WHERE id=?', JSON.stringify(copy), task.id)
+    const withheld = (await a.read(task.id)).json()
+    assert.equal(withheld.state, 'review')
+    assert.deepEqual(withheld.answers, [])
   } finally {
     await context.close()
   }
