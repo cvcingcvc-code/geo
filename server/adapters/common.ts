@@ -1,7 +1,7 @@
 import { evidenceSchema, type Proof } from '../../shared/monitor'
 import { ensure } from '../db'
 export type Settings = Record<string, string | undefined>
-export type Wire = { url: string; body: Record<string, unknown> }
+export type Wire = { url: string; body: Record<string, unknown>; agentId?: string }
 export interface Provider {
   key: string
   config: string[]
@@ -48,7 +48,7 @@ export function parsed(
 ) {
   const blocked =
     refusal || /^(?:抱歉|对不起|很抱歉)[，, ]*(?:我)?(?:无法|不能|不便)(?:回答|协助|提供)/.test(body.trim())
-  const safeBody = body.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+  const safeBody = answerText(body)
   const good = !!safeBody && safeBody.length <= 24000 && !blocked && complete && !/<think>/i.test(safeBody)
   return evidenceSchema.parse({
     body: good ? safeBody : '',
@@ -57,16 +57,40 @@ export function parsed(
     error: blocked ? 'refusal' : !good ? 'incomplete' : '',
     network: search.length ? path + ' · 检索返回 ' + search.length + ' 条可核查链接' : '',
     search,
-    citations,
+    citations: good ? citations : [],
   })
 }
 export function messages(question: string) {
   return [{ role: 'user', content: question }]
 }
-export function markedReferences(body: string, rows: Obj[]) {
-  const marks = new Set(
-    [...body.matchAll(/\[(?:ref_?|citation:?)?(\d+)\]|【(\d+)】/gi)].map((m) => Number(m[1] || m[2])),
+export function answerText(body: string) {
+  return body.replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+}
+// A source card is only a candidate. Count a citation only with a corresponding marker or annotation.
+export function annotationUrls(body: string, annotations: Obj[]) {
+  const length = [...body].length
+  return urlList(
+    annotations
+      .filter((a) => a.type === 'url_citation')
+      .map((a) => (a.url ? a : obj(a.url_citation)))
+      .filter(({ start_index: start, end_index: end }) => {
+        if (start === undefined && end === undefined) return true
+        return (
+          typeof start === 'number' &&
+          typeof end === 'number' &&
+          Number.isInteger(start) &&
+          Number.isInteger(end) &&
+          start >= 0 &&
+          start < end &&
+          end <= length
+        )
+      })
+      .map((a) => a.url),
   )
+}
+export function markedReferences(body: string, rows: Obj[]) {
+  const markers = answerText(body).matchAll(/\[(?:ref_?|citation:?)?(\d+)\]|【(\d+)】/gi)
+  const marks = new Set([...markers].map((m) => Number(m[1] || m[2])))
   return urlList(rows.filter((r) => r.index !== undefined && marks.has(Number(r.index))).map((r) => r.url))
 }
 export async function readSmall(response: Response, max = 2_000_000) {
