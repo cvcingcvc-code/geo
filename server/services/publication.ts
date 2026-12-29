@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { issueStates } from '../../shared/content'
 import { required, date, safeURL, field } from '../../shared/project'
 import { type Ctx, operations, review } from '../auth'
@@ -149,7 +150,7 @@ export function linkRetest(ctx: Ctx, body: unknown) {
       before.entry === after.entry &&
       after.sealed &&
       after.starts >= reminder.due &&
-      after.signature === before.signature &&
+      sameContentConfig(before, after, contentScope(ctx, before)?.platform) &&
       after.no > before.no,
     '需选择到期后、已封存且配置与原轮一致的复测',
   )
@@ -279,8 +280,7 @@ export function delivery(ctx: Ctx) {
           after.no > source.no &&
           complete.has(source.id + ':' + ref.qid) &&
           scopes.get(source.id) === scopes.get(after.id) &&
-          (!scopes.get(source.id) || source.bank === after.bank) &&
-          source.signature === after.signature &&
+          sameContentConfig(source, after, scopes.get(source.id)) &&
           source.entry === after.entry &&
           initial === frozenText.get(after.bank + ':' + ref.qid)
         )

@@ -3,6 +3,7 @@ import { byPlatform, type Round } from '../../shared/monitor'
 import type { Ctx } from '../auth'
 import { ensure } from '../db'
 import { capturedRule, readRows, round, roundList } from '../services/rounds'
+import { contentRows, contentScope } from '../services/content-scope'
 import { intersect, policies } from '../services/rules'
 
 // 只传聚合数。失效、撤权、不可分析、不可导出或不可复核的原件不能贡献任何命中。
@@ -31,6 +32,30 @@ function permittedRows(ctx: Ctx, r: Round, qid?: string) {
 export function exportSummary(ctx: Ctx, rid: string, qid?: string) {
   const r = round(ctx, rid)
   ensure(r.sealed && r.scope === 'formal', '仅允许汇总已封存的正式轮次')
+  // 单题优化只可读取签认内容平台。报告辅助未指定题号，继续使用四平台正式口径。
+  const signed = qid && contentScope(ctx, r)
+  if (qid && signed) {
+    const source = contentRows(ctx, r, qid)[0]
+    const verdict = permittedRows(ctx, r, qid)[0]?.cells[signed.platform]
+    ensure(
+      source?.eligible.includes(signed.platform) && (verdict === 'HIT' || verdict === 'MISS'),
+      '签认平台原件已失效或缺少分析及导出授权',
+    )
+    return {
+      entry: r.entry,
+      strategy: r.config.strategy,
+      platform: signed.platform,
+      platforms: 1,
+      questions: 1,
+      valid: 1,
+      found: Number(verdict === 'HIT'),
+      notFound: Number(verdict === 'MISS'),
+      pending: 0,
+      comparable: 0,
+      gained: null,
+      lost: null,
+    }
+  }
   const previous = roundList(ctx).find(
     (x) => x.sealed && x.scope === r.scope && x.entry === r.entry && x.no < r.no,
   )

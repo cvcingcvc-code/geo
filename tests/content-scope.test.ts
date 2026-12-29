@@ -146,6 +146,10 @@ test('按客户签认范围排程，独立复测关联封存结果，失效证�
   record(operator, { ...answer, cell: dashboard(operator, 'demo', unsigned).rows[0].meta.doubao.id })
   seal(reviewer, { rid: unsigned })
   assert.throws(() => linkRetest(operator, { id: reminders[1].id, rid: unsigned, note: '未签认的普通轮次' }), /独立内容平台/)
+  db.run('UPDATE projects SET target=target+1 WHERE id=?', operator.pid)
+  assert.throws(() => startRound(operator, { ...config, reminder: reminders[1].id }), /题库/)
+  assert.equal(db.count('SELECT count(*) n FROM rounds WHERE sealed IS NULL'), 0)
+  db.run('UPDATE projects SET target=target-1 WHERE id=?', operator.pid)
   const repeated = startRound(operator, { ...config, reminder: reminders[1].id })
   const after = dashboard(operator, 'demo', repeated).rows[0]
   const sampleId = record(operator, { ...answer, cell: after.meta.doubao.id })

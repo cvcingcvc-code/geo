@@ -1,5 +1,6 @@
 import { briefFor, composeSection, factGap } from '../../shared/editorial'
 import { z } from 'zod'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { actions, formats, canWrite, defaultChannels } from '../../shared/content'
 import { platformNames, entries } from '../../shared/coverage'
 import { required, field } from '../../shared/project'
@@ -130,7 +131,7 @@ export function diagnose(ctx: Ctx, body: unknown) {
       if (
         !sampled.sealed ||
         sampled.no > r.no ||
-        sampled.signature !== r.signature ||
+        !sameContentConfig(r, sampled, row.platform) ||
         sampled.created < published
       )
         continue

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { required } from '../../shared/project'
 import type { Platform } from '../../shared/coverage'
 import { readable } from '../../shared/monitor'
@@ -166,7 +167,7 @@ function execute(ctx: Ctx, row: Dispatch) {
   // 多篇文章同一时段到期时，共用满足原问和配置的完整轮次，不重复产生调用费用。
   const shared = db.get<{ id: string }>(
     `SELECT r.id FROM rounds r JOIN retest_dispatches d ON d.rid=r.id AND d.pid=r.pid
-    WHERE r.pid=? AND r.signature=? AND r.entry=? AND r.scope='formal' AND r.starts>=? AND r.starts<=?
+    WHERE r.pid=? AND r.entry=? AND r.scope='formal' AND r.starts>=? AND r.starts<=?
       AND r.starts<? AND d.api=? AND r.sealed IS NULL AND r.ends>?
       AND NOT EXISTS(SELECT 1 FROM retest_dispatches used JOIN reminders orig ON orig.id=used.reminder AND orig.pid=used.pid
         WHERE used.rid=r.id AND used.pid=r.pid AND orig.release=? AND orig.rid=?)
@@ -177,7 +178,6 @@ function execute(ctx: Ctx, row: Dispatch) {
           AND NOT EXISTS(SELECT 1 FROM items i WHERE i.pid=r.pid AND i.bank=r.bank AND i.qid=b.qid AND i.text=b.text)
       ) LIMIT 1`,
     pid,
-    before.signature,
     before.entry,
     m.due,
     now,
@@ -192,8 +192,8 @@ function execute(ctx: Ctx, row: Dispatch) {
   )
   if (shared) {
     const candidate = round(ctx, shared.id)
-    if (contentScope(ctx, before)?.platform === contentScope(ctx, candidate)?.platform &&
-        (chosen.length !== 1 || candidate.bank === before.bank))
+    const platform = contentScope(ctx, before)?.platform
+    if (platform === contentScope(ctx, candidate)?.platform && sameContentConfig(before, candidate, platform))
       return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
   }
   if (

@@ -44,7 +44,7 @@ function ScopeCard() {
           {blocked ? (
             <small>{blocked}。</small>
           ) : !options.length ? (
-            <small>暂无具备分析权限并符合搜索策略的平台，请先核准授权再建轮。</small>
+            <small>没有符合条件的平台。请管理员核对模型、搜索策略、分析授权、合同、费用与调用预算。</small>
           ) : client ? (
             <Form
               key={round.id}

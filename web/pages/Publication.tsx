@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { ArrowRight, CalendarClock, ExternalLink, Link2, Search } from 'lucide-react'
 import { channelNotes, publicationIntervals, retestLabels } from '../../shared/production'
 import { issueStates, defaultChannels } from '../../shared/content'
@@ -474,9 +475,8 @@ export function Publication() {
               (x) =>
                 x.sealed &&
                 x.starts >= m.due &&
-                x.signature === r.signature &&
                 contentPlatformByRound[x.id] === platform &&
-                (!platform || x.bank === r.bank) &&
+                sameContentConfig(r, x, platform) &&
                 x.no > r.no &&
                 x.entry === r.entry &&
                 x.scope === 'formal' &&
