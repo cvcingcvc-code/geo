@@ -16,8 +16,8 @@ const fields = (e: FormEvent<HTMLFormElement>) => {
   const data = new FormData(e.currentTarget)
   return (name: string) => String(data.get(name) ?? '').trim()
 }
-function Metrics({ board, save }: { board: Overview; save: Command }) {
-  const { funnel, contacts, sources, ledger, spending, members, orders } = board
+function Metrics({ board, save, reviewPage }: { board: Overview; save: Command; reviewPage: (page:number)=>void }) {
+  const { funnel, contacts, sources, ledger, spending, members, orders, outcomes } = board
   const groups: [string, [string, string | number][]][] = [
     [
       '近24小时新访客',
@@ -50,6 +50,11 @@ function Metrics({ board, save }: { board: Overview; save: Command }) {
         ['30天内到期', members.due],
         ['付费项目', ledger.paying],
         ['多次付费项目', board.renewals],
+        ['累计确认续费项目', outcomes.renewed ?? '—'],
+        ['续费待核实订单', outcomes.orderCheck],
+        ['当前确认流失项目', outcomes.lost ?? '—'],
+        ['到期后重新联系', outcomes.recontact ?? '—'],
+        ['到期待核实项目', outcomes.expiryCheck],
       ],
     ],
     [
@@ -89,6 +94,37 @@ function Metrics({ board, save }: { board: Overview; save: Command }) {
         待核对接口费用 {spending.pending} 笔，退款 {ledger.unresolved}{' '}
         笔。缺少核对信息时显示「—」。交付毛利按累计收款扣减已确认退款、项目接口及服务成本估算，不含获客与税费。重复付费不等同于续费，服务到期不直接视作流失。
       </p>
+      <details>
+        <summary>续费与到期跟进 · {outcomes.total} 项</summary>
+        <p>累计续费按人工核对的对公订单、按项目去重。当前到期结论取平台管理员最近一次核实。退款、服务期变化后按有效依据重算。未核实项单列，缺少依据显示「—」。</p>
+        <p>请核对合同与收款。仅在有合法联系依据时登记重新联系，系统不会主动发送消息。</p>
+        {outcomes.rows.map(({pid,kind,item,basis,revision,decision,company,stamp,amount})=>(
+          <form key={[pid,kind,item,basis,revision].join('/')} onSubmit={e=>{
+            const value=fields(e)('decision')
+            void save({op:'decide',pid,kind,item,basis,revision,decision:value},
+              '已核对 '+company+' 的记录，确认登记「'+value+'」？')
+          }}>
+            <strong>{company} · {kind==='order'?'已核销 '+money(amount):'已到期'} · {fmt(stamp)}</strong>
+            <small>项目 {pid}　{kind==='order'?'本单 '+item+'，上一笔 '+basis:''}</small>
+            <label>
+              当前结论 · {decision ?? '待核实'}
+              <select name="decision" required defaultValue="">
+                <option value="" disabled>请选择核实结果</option>
+                {(kind==='order'?['续费','其他付款']:['流失','重新联系']).map(value=>(
+                  <option key={value} disabled={decision===value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <button>保存核实结果</button>
+          </form>
+        ))}
+        {!outcomes.total && <p>暂无符合核实条件的到期项目或后续订单。</p>}
+        {outcomes.total>12 && <div className="sales-actions">
+          <button disabled={outcomes.page<=1} onClick={()=>reviewPage(outcomes.page-1)}>上一组</button>
+          <span>第 {outcomes.page} 组</span>
+          <button disabled={outcomes.page*12>=outcomes.total} onClick={()=>reviewPage(outcomes.page+1)}>下一组</button>
+        </div>}
+      </details>
       <details>
         <summary>未来 30 天到期项目</summary>
         {board.renew.length ? (
@@ -391,7 +427,7 @@ function Follow({ lead, board, save }: { lead: Lead; board: SalesBoard; save: Co
   )
 }
 
-const initial = { text: '', stage: '', due: '0', page: '1' }
+const initial = { reviewPage:'1', text: '', stage: '', due: '0', page: '1' }
 export default function Sales() {
   const [board, setBoard] = useState<SalesBoard>()
   const [filter, setFilter] = useState(initial)
@@ -477,7 +513,7 @@ export default function Sales() {
       </div>
       {board && (
         <fieldset disabled={busy}>
-          {board.overview && <Metrics board={board.overview} save={save} />}
+          {board.overview && <Metrics board={board.overview} save={save} reviewPage={(page)=>void load({...filter,reviewPage:String(page)})} />}
           {board.admin && <Team board={board} save={save} />}
           <form
             className="sales-filter"
@@ -488,7 +524,7 @@ export default function Sales() {
                 return
               }
               setCurrent('')
-              void load({ page: '1', text: get('text'), stage: get('stage'), due: get('due') || '0' })
+              void load({ ...initial, text: get('text'), stage: get('stage'), due: get('due') || '0' })
             }}
           >
             <label>
