@@ -1,0 +1,11 @@
+[Unit]
+Description=基连互动 GEO 每日加密备份
+
+[Timer]
+OnCalendar=*-*-* 02:15:00 Asia/Shanghai
+Persistent=true
+RandomizedDelaySec=5min
+Unit=geo-backup.service
+
+[Install]
+WantedBy=timers.target
