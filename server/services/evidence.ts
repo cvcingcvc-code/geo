@@ -327,13 +327,8 @@ export function detail(ctx: Ctx, id: string) {
 export type Detail = ReturnType<typeof detail>
 export function prune(db: Store, now = Date.now()) {
   return db.transaction(() => {
-    const stopYuanbao = db.realm === 'live' && process.env.ALLOW_YUANBAO_RETENTION !== 'true'
-    const predicate =
-      'SELECT id FROM attempts WHERE purged IS NULL AND (expires<=?' +
-      (stopYuanbao
-        ? " OR cell IN (SELECT c.id FROM cells c JOIN rounds r ON c.rid=r.id WHERE c.platform='yuanbao' AND r.entry='api')"
-        : '') +
-      ')'
+    // 环境开关只控制访问。到期在这里清理，显式撤权由 saveRule 处理。
+    const predicate = 'SELECT id FROM attempts WHERE purged IS NULL AND expires<=?'
     db.run('DELETE FROM attachments WHERE attempt IN (' + predicate + ')', now)
     db.run(
       "UPDATE revisions SET reason='证据到期，复核说明已清除' WHERE attempt IN (" + predicate + ')',

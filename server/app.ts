@@ -1,3 +1,5 @@
+import { spendingSummary, reconcilePublic, pauseSpending } from './spending'
+import { z } from 'zod'
 import { policies } from './services/rules'
 import { workerReady } from './health'
 import { portfolio, exportPortfolio } from './services/portfolio'
@@ -132,6 +134,32 @@ export async function buildApp(live: Store, demo?: Store) {
     const { db, user } = auth(req)
     return access(db, user, (req.params as { pid: string }).pid)
   }
+  function globalAdmin(req: FastifyRequest) {
+    const { user, db } = auth(req)
+    ensure(db === live && user.admin === 1, '仅平台管理员可执行此操作', 403)
+    return user
+  }
+  app.get('/api/spending', async (req) => {
+    globalAdmin(req)
+    return {
+      ...spendingSummary(live),
+      pending: live.all(
+        'SELECT call,cents,created FROM public_costs WHERE settled IS NULL ORDER BY created LIMIT 100',
+      ),
+    }
+  })
+  app.post('/api/spending', async (req) => {
+    const user = globalAdmin(req)
+    const action = z
+      .union([
+        z.object({ paused: z.boolean() }).strict(),
+        z.object({ call: z.string().min(1).max(160), cents: z.number().int().nonnegative() }).strict(),
+      ])
+      .parse(req.body)
+    if ('paused' in action) pauseSpending(live, user, action.paused)
+    else reconcilePublic(live, user, action.call, action.cents)
+    return { ok: true }
+  })
   app.get('/api/ready', async (_, res) => {
     const ok = workerReady(live) && (!demo || workerReady(demo))
     return res.status(ok ? 200 : 503).send({ ok })

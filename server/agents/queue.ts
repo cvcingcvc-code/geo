@@ -1,3 +1,4 @@
+import { checkCeiling, paidOpen } from '../spending'
 import { modelInput, assistSchema, askModel } from './assist'
 import { material } from '../services/research'
 import { inspectWeb } from '../adapters/web'
@@ -213,10 +214,10 @@ export function queueState(ctx: Ctx) {
     return {
       bound: staff && bound,
       status: !bound ? '未配置' : verified ? '真实单题联调已通过' : failed ? '受限或失败' : '已有解析测试',
-      enabled: staff && bound && process.env.ALLOW_DETECTION === 'true',
+      enabled: staff && bound && paidOpen(db) && process.env.ALLOW_DETECTION === 'true',
     }
   })
-  const generation = staff && db.realm === 'live' && generationOn()
+  const generation = staff && db.realm === 'live' && paidOpen(db) && generationOn()
   const web =
     staff && db.realm === 'live' && process.env.ALLOW_RESEARCH === 'true' && !!process.env.RESEARCH_HOSTS
   const suggestions = staff
@@ -261,6 +262,7 @@ function budget(ctx: Ctx, calls: number, cents: number, at = Date.now()) {
 }
 function reserve(ctx: Ctx, job: Job, cents: number) {
   budget(ctx, 1, cents)
+  checkCeiling(ctx.db, job.kind === 'generation' ? 'generation' : 'detection', cents)
   ctx.db.run(
     "INSERT INTO costs VALUES(?,?,?,?,?,?,'reserved')",
     uid('cost'),
@@ -352,6 +354,7 @@ export function modelJob(ctx: Ctx, body: unknown) {
   const input = modelInput(ctx, data)
   const cents = Number(process.env.GENERATION_MAX_CENTS)
   budget(ctx, 1, cents)
+  checkCeiling(ctx.db, 'generation', cents)
   const model = process.env.GENERATION_MODEL
   const digest = sha(json([input, model]))
   return queue(ctx, data.agent, 'generation', digest, Date.now(), { ...data, cents, digest })
@@ -389,6 +392,10 @@ function detection(ctx: Ctx, id: string) {
   ensure(rule.paid && readable(rule) && rule.unitCents !== null, '缺少调用授权、证据权限或费用上界')
   ensure(r.config.provider?.[p] === providerFingerprint(p), '平台配置已变化，请新建轮次')
   ensure(Date.now() < r.ends, '采样窗口已经结束')
+  ensure(
+    !ctx.db.get("SELECT 1 FROM jobs WHERE pid=? AND cell=? AND status='uncertain'", ctx.pid, id),
+    '上一笔调用待核账，禁止重发',
+  )
   const seq = ctx.db.count('SELECT count(*) n FROM attempts WHERE cell=?', id) + 1
   ensure(seq <= r.config.retries + 1, '尝试次数已达上限')
   const req = providers[p].request(cell.text, r.config.strategy, process.env)
@@ -442,13 +449,20 @@ export function enqueue(ctx: Ctx, body: unknown) {
   })
   // 幂等命中不重复计价。按实际预约日做预检，外发前仍在事务内按执行日逐次预占。
   const attempts = prepared.reduce((sum, j) => sum + j.tries, 0)
-  if (attempts)
+  if (attempts) {
+    checkCeiling(
+      ctx.db,
+      'detection',
+      prepared.reduce((sum, j) => sum + j.cents * j.tries, 0),
+      Math.max(Date.now(), prepared[0].scheduled),
+    )
     budget(
       ctx,
       attempts,
       prepared.reduce((sum, j) => sum + j.cents * j.tries, 0),
       Math.max(Date.now(), prepared[0].scheduled),
     )
+  }
   let first = ''
   for (const j of prepared) {
     const id = queue(
@@ -690,7 +704,13 @@ export async function runNext(db: Store, transport?: Dispatch) {
           id,
         )
         db.run("UPDATE costs SET status='attempted' WHERE job=?", j.id)
-        finish(db, j, a.verdict === 'UNKNOWN' ? 'failed' : 'done', a.reason + ' · ' + id)
+        const unsure = response.error === 'timeout' || response.error === 'broken'
+        finish(
+          db,
+          j,
+          unsure ? 'uncertain' : a.verdict === 'UNKNOWN' ? 'failed' : 'done',
+          unsure ? '响应状态不明，核账前不得重发 · ' + id : a.reason + ' · ' + id,
+        )
         if (
           data.autoRetry &&
           current.retryControl !== 'cancelled' &&
