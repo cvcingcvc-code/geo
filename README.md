@@ -1,5 +1,7 @@
 # 基连互动 GEO 智能检索优化平台
 
+> **2026-12-29 商业化候选分支**　先读[交付结论与 8 项决策](docs/FINAL_DELIVERY_REPORT.md)，再看[受限预发布](docs/STAGING_DEPLOYMENT.md)、[业务验收](docs/BUSINESS_ACCEPTANCE.md)和[上线检查单](docs/GO_LIVE_CHECKLIST.md)。本版默认暂停付费，公开体验入口是正式后端的 `/quick`。未接入时仅保存问题，静态演示站不能收集真实线索。历史材料记录旧版流程，部署和模型配置请使用本次手册。
+
 为企业核对一件事，**本轮有多少个独立问题能在联网回答正文中搜到企业**。每个问题只计一次，原问、入口、采样过程、可查证据、内容与复测分开留存。系统包含中文浏览器界面、HTTP 服务、独立任务进程、SQLite 迁移和隔离演示。
 
 [业务操作手册](docs/USER_GUIDE.md) · [接口配置](docs/API_CONFIGURATION.md) · [架构和数据流](ARCHITECTURE.md) · [安全与留存](docs/SECURITY.md) · [测试报告](TEST_REPORT.md) · [开发进度](PROJECT_STATUS.md) · [任务表](TASKS.md) · [同行调研](COMPETITOR_RESEARCH.md)

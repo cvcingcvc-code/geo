@@ -706,8 +706,14 @@ export async function runNext(db: Store, transport?: Dispatch) {
       )
       db.transaction(() => reserve(ctx, j, data.cents))
       const provider = process.env.GENERATION_PROVIDER || 'bailian'
-      const output = await askModel(input, model, process.env.GENERATION_API_KEY!, transport, provider,
-        captureReceipt(db, j.id, '生成', provider, !!transport))
+      const output = await askModel(
+        input,
+        model,
+        process.env.GENERATION_API_KEY!,
+        transport,
+        provider,
+        captureReceipt(db, j.id, '生成', provider, !!transport),
+      )
       db.transaction(() => {
         if (!currentClaim(db, j)) return
         const active = executor(db, j)
@@ -740,7 +746,13 @@ export async function runNext(db: Store, transport?: Dispatch) {
         reserve(ctx, j, d.cents)
         return d
       })
-      const response = await send(d.p, d.req, process.env[providers[d.p].key]!, transport, captureReceipt(db,j.id,'检测',d.p,!!transport))
+      const response = await send(
+        d.p,
+        d.req,
+        process.env[providers[d.p].key]!,
+        transport,
+        captureReceipt(db, j.id, '检测', d.p, !!transport),
+      )
       db.transaction(() => {
         const current = currentClaim(db, j)
         if (!current) return

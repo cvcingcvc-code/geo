@@ -379,7 +379,9 @@ export function Diagnosis() {
           <section className="diag-hero" aria-label="品牌 AI 可见度诊断入口">
             <span className="diag-hero-eyebrow">
               <ShieldCheck size={14} />
-              {session.demo ? '问句防作弊体检 · 三态口径实验室 · 一页纸执行单' : '确认企业主体 · 预览检测问题 · 核对采样证据'}
+              {session.demo
+                ? '问句防作弊体检 · 三态口径实验室 · 一页纸执行单'
+                : '确认企业主体 · 预览检测问题 · 核对采样证据'}
             </span>
             <h1 className="diag-hero-title">
               <span className="diag-hero-icon" aria-hidden="true">
@@ -471,7 +473,11 @@ export function Diagnosis() {
               {diagnosisPlatformStatuses.map((platform) => {
                 const Icon = platformIcons[platform.id]
                 return (
-                  <div className="diag-platform-card" key={platform.id} title={session.demo ? platform.detail : undefined}>
+                  <div
+                    className="diag-platform-card"
+                    key={platform.id}
+                    title={session.demo ? platform.detail : undefined}
+                  >
                     <span className={`diag-platform-icon ${platform.id}`} aria-hidden="true">
                       <Icon size={20} />
                     </span>
@@ -488,111 +494,115 @@ export function Diagnosis() {
             <p className="diag-hub-note">
               平台状态以当前企业权限和服务端配置为准。正式联调需核实授权、证据与费用。下载采样计划不会调用模型。
             </p>
-            {session.demo && <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
-              <div className="diag-ext-head">
-                <strong>国内主流 AI 扩展观测生态（6 项预留接入）</strong>
-                <span>暂不计入核心四平台验收分母 · 按信源偏好辅助内容分发</span>
-              </div>
-              <div className="diag-ext-grid">
-                {extendedAiPlatforms.map((ext) => (
-                  <div className="diag-ext-card" key={ext.id}>
-                    <div className="diag-ext-top">
-                      <strong>{ext.name}</strong>
-                      <span className="diag-ext-badge">{ext.statusLabel}</span>
+            {session.demo && (
+              <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
+                <div className="diag-ext-head">
+                  <strong>国内主流 AI 扩展观测生态（6 项预留接入）</strong>
+                  <span>暂不计入核心四平台验收分母 · 按信源偏好辅助内容分发</span>
+                </div>
+                <div className="diag-ext-grid">
+                  {extendedAiPlatforms.map((ext) => (
+                    <div className="diag-ext-card" key={ext.id}>
+                      <div className="diag-ext-top">
+                        <strong>{ext.name}</strong>
+                        <span className="diag-ext-badge">{ext.statusLabel}</span>
+                      </div>
+                      <small>{ext.sourcePreference}</small>
                     </div>
-                    <small>{ext.sourcePreference}</small>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>}
+            )}
           </section>
 
           {/* 创新模块 1：口径实验室（真实调用 shared/coverage.ts） */}
-          {session.demo && <section className="diag-lab" aria-label="口径实验室">
-            <div className="diag-lab-head">
-              <div>
-                <h2>
-                  <FlaskConical size={18} style={{ color: '#2563eb' }} />
-                  口径实验室：点击切换平台结果，看真实判定差异
-                </h2>
-                <p>为什么我们不给模糊总分？这里直接调用平台底层三态真值表实时计算。</p>
-              </div>
-              <div className="diag-lab-presets">
-                <Button
-                  className="small"
-                  onClick={() =>
-                    setLabCells({ doubao: 'HIT', qwen: 'HIT', yuanbao: 'HIT', deepseek: 'HIT' })
-                  }
-                >
-                  4 平台全命中
-                </Button>
-                <Button
-                  className="small"
-                  onClick={() =>
-                    setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'UNKNOWN', deepseek: 'MISS' })
-                  }
-                >
-                  1 平台失败
-                </Button>
-                <Button
-                  className="small"
-                  onClick={() =>
-                    setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'MISS', deepseek: 'MISS' })
-                  }
-                >
-                  全未提及
-                </Button>
-              </div>
-            </div>
-
-            <div className="diag-lab-grid">
-              <div className="diag-lab-toggles">
-                {platforms.map((p) => {
-                  const val: Cell = labCells[p] ?? 'UNKNOWN'
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`diag-toggle-btn ${val}`}
-                      onClick={() =>
-                        setLabCells((prev) => ({
-                          ...prev,
-                          [p]: nextCellState[prev[p] ?? 'UNKNOWN'],
-                        }))
-                      }
-                    >
-                      <strong>{platformNames[p]}</strong>
-                      <span className="diag-toggle-pill">{verdicts[val]}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className={`diag-lab-result ${labResult.verdict}`}>
+          {session.demo && (
+            <section className="diag-lab" aria-label="口径实验室">
+              <div className="diag-lab-head">
                 <div>
-                  <small>本问题的判定结果</small>
-                  <div className="diag-lab-verdict">{labResult.verdictLabel}</div>
+                  <h2>
+                    <FlaskConical size={18} style={{ color: '#2563eb' }} />
+                    口径实验室：点击切换平台结果，看真实判定差异
+                  </h2>
+                  <p>为什么我们不给模糊总分？这里直接调用平台底层三态真值表实时计算。</p>
                 </div>
-                <p style={{ fontSize: 12, lineHeight: 1.65 }}>{labResult.explanation}</p>
-                <small>
-                  有效采样 {labResult.valid}/4 · 命中格 {labResult.hits} · 待核 {labResult.pending}
-                </small>
+                <div className="diag-lab-presets">
+                  <Button
+                    className="small"
+                    onClick={() =>
+                      setLabCells({ doubao: 'HIT', qwen: 'HIT', yuanbao: 'HIT', deepseek: 'HIT' })
+                    }
+                  >
+                    4 平台全命中
+                  </Button>
+                  <Button
+                    className="small"
+                    onClick={() =>
+                      setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'UNKNOWN', deepseek: 'MISS' })
+                    }
+                  >
+                    1 平台失败
+                  </Button>
+                  <Button
+                    className="small"
+                    onClick={() =>
+                      setLabCells({ doubao: 'MISS', qwen: 'MISS', yuanbao: 'MISS', deepseek: 'MISS' })
+                    }
+                  >
+                    全未提及
+                  </Button>
+                </div>
               </div>
-            </div>
 
-            <div className="diag-lab-compare">
-              <div className="diag-compare-card">
-                <strong>对照示例：同样 10 题、12 个命中格</strong>
-                <div className="diag-compare-num">甲企业：仅 3 条独立覆盖</div>
-                <small>3 题各在 4 个平台搜到品牌，共覆盖 3 道独立问题。</small>
+              <div className="diag-lab-grid">
+                <div className="diag-lab-toggles">
+                  {platforms.map((p) => {
+                    const val: Cell = labCells[p] ?? 'UNKNOWN'
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        className={`diag-toggle-btn ${val}`}
+                        onClick={() =>
+                          setLabCells((prev) => ({
+                            ...prev,
+                            [p]: nextCellState[prev[p] ?? 'UNKNOWN'],
+                          }))
+                        }
+                      >
+                        <strong>{platformNames[p]}</strong>
+                        <span className="diag-toggle-pill">{verdicts[val]}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className={`diag-lab-result ${labResult.verdict}`}>
+                  <div>
+                    <small>本问题的判定结果</small>
+                    <div className="diag-lab-verdict">{labResult.verdictLabel}</div>
+                  </div>
+                  <p style={{ fontSize: 12, lineHeight: 1.65 }}>{labResult.explanation}</p>
+                  <small>
+                    有效采样 {labResult.valid}/4 · 命中格 {labResult.hits} · 待核 {labResult.pending}
+                  </small>
+                </div>
               </div>
-              <div className="diag-compare-card">
-                <strong>相同的命中次数，覆盖不同的问题</strong>
-                <div className="diag-compare-num">乙企业：9 条独立覆盖</div>
-                <small>3 题各 2 格，6 题各 1 格。根据覆盖题数无法推算实际访客数。</small>
+
+              <div className="diag-lab-compare">
+                <div className="diag-compare-card">
+                  <strong>对照示例：同样 10 题、12 个命中格</strong>
+                  <div className="diag-compare-num">甲企业：仅 3 条独立覆盖</div>
+                  <small>3 题各在 4 个平台搜到品牌，共覆盖 3 道独立问题。</small>
+                </div>
+                <div className="diag-compare-card">
+                  <strong>相同的命中次数，覆盖不同的问题</strong>
+                  <div className="diag-compare-num">乙企业：9 条独立覆盖</div>
+                  <small>3 题各 2 格，6 题各 1 格。根据覆盖题数无法推算实际访客数。</small>
+                </div>
               </div>
-            </div>
-          </section>}
+            </section>
+          )}
 
           <section className="diag-why" aria-label="为什么要做 AI 可见度诊断">
             <span className="diag-why-eyebrow">为什么要做 AI 可见度诊断</span>

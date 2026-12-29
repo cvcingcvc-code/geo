@@ -171,8 +171,8 @@ export async function buildApp(live: Store, demo?: Store) {
   })
   app.get('/api/spending/receipts', async (req) => {
     globalAdmin(req)
-    const query = z.object({call:z.string().trim().max(160).optional()}).parse(req.query)
-    return receiptList(live,query.call)
+    const query = z.object({ call: z.string().trim().max(160).optional() }).parse(req.query)
+    return receiptList(live, query.call)
   })
   app.post('/api/spending', async (req) => {
     const user = globalAdmin(req)

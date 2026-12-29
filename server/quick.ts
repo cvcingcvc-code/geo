@@ -647,7 +647,13 @@ export async function runQuick(db: Store, transport?: Transport) {
   }
   if (!job) return false
   const { task, id, wire } = job
-  const result = await send('doubao', wire, process.env.ARK_API_KEY!, transport, captureReceipt(db,id,'初查','doubao',!!transport))
+  const result = await send(
+    'doubao',
+    wire,
+    process.env.ARK_API_KEY!,
+    transport,
+    captureReceipt(db, id, '初查', 'doubao', !!transport),
+  )
   const uncertain = !!result.error && ['broken', 'timeout', 'failed'].includes(result.error)
   db.transaction(() => {
     db.run(

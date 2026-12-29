@@ -11,7 +11,7 @@ type Summary = ReturnType<typeof spendingSummary> & {
 }
 export default function Control() {
   const [value, show] = useState<Summary>()
-  const [receipts,setReceipts]=useState<ReturnType<typeof receiptList>>()
+  const [receipts, setReceipts] = useState<ReturnType<typeof receiptList>>()
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   async function refresh(action?: object) {
@@ -78,27 +78,59 @@ export default function Control() {
           <p>服务端强制暂停须由运维解除。企业检测与生成账单在项目任务调度中核对。</p>
           <h2>供应商回执核对</h2>
           <p>留空看最近 30 笔。有 HTTP 响应也须核准实际账单。缺失的用量或请求编号保留为空。</p>
-          <form className="stack" onSubmit={async (event)=>{
-            event.preventDefault()
-            const call = String(new FormData(event.currentTarget).get('call')||'').trim()
-            lock(true)
-            setReceipts(undefined)
-            fail('')
-            try {
-              setReceipts(await request<ReturnType<typeof receiptList>>('/spending/receipts?call='+encodeURIComponent(call)))
-            } catch(e) {
-              fail(errorText(e))
-            } finally {lock(false)}
-          }}>
-            <label>任务编号或访客调用编号<input name="call" maxLength={160} /></label>
+          <form
+            className="stack"
+            onSubmit={async (event) => {
+              event.preventDefault()
+              const call = String(new FormData(event.currentTarget).get('call') || '').trim()
+              lock(true)
+              setReceipts(undefined)
+              fail('')
+              try {
+                setReceipts(
+                  await request<ReturnType<typeof receiptList>>(
+                    '/spending/receipts?call=' + encodeURIComponent(call),
+                  ),
+                )
+              } catch (e) {
+                fail(errorText(e))
+              } finally {
+                lock(false)
+              }
+            }}
+          >
+            <label>
+              任务编号或访客调用编号
+              <input name="call" maxLength={160} />
+            </label>
             <button disabled={busy}>查回执</button>
           </form>
           {receipts && !receipts.length && <p>无可用回执。请保留预占，人工查账。</p>}
-          {receipts?.map((r)=><div className="box" key={r.call}>
-             <b>{r.simulated ? '离线模拟 · ':''}{r.origin} · {({doubao:'豆包助手',deepseek:'DeepSeek',yuanbao:'元宝',qwen:'千问',ark:'方舟',bailian:'百炼'} as Record<string,string>)[r.provider] || '待确认'} · HTTP {r.http}</b>
-             <div>{r.call} · {new Date(r.created).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}</div>
-             <div>服务商编号 {r.reference??'—'} · 输入词元 {r.inputs??'—'} · 输出词元 {r.outputs??'—'}</div>
-          </div>)}
+          {receipts?.map((r) => (
+            <div className="box" key={r.call}>
+              <b>
+                {r.simulated ? '离线模拟 · ' : ''}
+                {r.origin} ·{' '}
+                {(
+                  {
+                    doubao: '豆包助手',
+                    deepseek: 'DeepSeek',
+                    yuanbao: '元宝',
+                    qwen: '千问',
+                    ark: '方舟',
+                    bailian: '百炼',
+                  } as Record<string, string>
+                )[r.provider] || '待确认'}{' '}
+                · HTTP {r.http}
+              </b>
+              <div>
+                {r.call} · {new Date(r.created).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
+              </div>
+              <div>
+                服务商编号 {r.reference ?? '—'} · 输入词元 {r.inputs ?? '—'} · 输出词元 {r.outputs ?? '—'}
+              </div>
+            </div>
+          ))}
           <h2>访客初查待核账</h2>
           {!value.pending.length && <p>暂无待核记录</p>}
           {value.pending.map((x) => (

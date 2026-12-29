@@ -18,11 +18,15 @@ bash deploy/upgrade.sh "$APPROVED_COMMIT"
 
 - 使用独立域名、HTTPS 证书和公司 VPN 或网关准入。预发布需对整个域名限制访问，不能只限制后台。端口约定为主机 `127.0.0.1:3031` 映射容器 3000。与生产的 3030 分开。
 - 由部署账号在仓库外建立私有目录 `/etc/geo`，权限 700。准备下列两个普通文件，禁止符号链接，权限 600。以下域名和镜像名均为占位，必须替换。禁止将实际密钥写入文档。检查当前进程的同名环境变量，避免覆盖文件值。
-- 第一个文件 `/etc/geo/staging.env` 用于首次关闭外发验收。测试留资时，通过受控的测试凭据系统额外注入独立的 `GEO_LEAD_KEY`，为 32 字节随机数的 64 位十六进制字符串。未注入时，联系人登记会被拒绝。不得复用厂商或备份凭据。
+- 第一个文件 `/etc/geo/staging.env` 用于首次关闭外发验收。测试留资时，通过受控的测试凭据系统额外注入独立的 `GEO_LEAD_KEY`，为 32 字节随机数的 64 位十六进制字符串。未注入时，联系人登记会被拒绝。以下公示信息与邮箱只供隔离验收，不接受实际客户申请。另需测试真实撤回流程时，由公司换成专用可接收邮件的测试地址。不得复用厂商或备份凭据。
 
 ```dotenv
 GEO_PUBLIC_ORIGIN=https://geo-staging.example.com
 GEO_HTTP_PORT=3031
+GEO_MIN_FREE_MB=256
+GEO_PUBLIC_ENTITY=合成验收企业有限公司
+GEO_PRIVACY_EMAIL=privacy@example.invalid
+GEO_AI_DISCLOSURE=预发布合成演练
 GEO_REQUIRE_ENTITLEMENTS=true
 PAUSE_PAID=true
 ALLOW_DETECTION=false

@@ -90,7 +90,7 @@ export async function send(
       signal: AbortSignal.timeout(providerSettings(platform).timeoutMs),
       cache: 'no-store',
     })
-    receipt?.(res,key)
+    receipt?.(res, key)
     if (!res.ok) {
       await res.body?.cancel()
       if (res.status === 401 || res.status === 403) return { error: 'restricted' }
@@ -100,7 +100,7 @@ export async function send(
     const raw = await readSmall(res)
     if (key.length >= 8 && raw.includes(key)) return { error: 'restricted' }
     const payload = JSON.parse(raw)
-    receipt?.(res,key,payload)
+    receipt?.(res, key, payload)
     if (obj(payload).error || obj(payload).code) return { error: 'failed' }
     return providers[platform].parse(payload)
   } catch (e) {
