@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { existsSync, linkSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -44,12 +52,26 @@ async function sample(t: TestContext, corrupt = false) {
     const follow = 'enc:v1:' + seal('合成旧跟进', 'legacy/' + pid + '/L1/follow')
     db.run(
       "INSERT INTO consultation_leads(id,pid,company,contact,phone,tier,note,uid,created,status,follow_note,updated) VALUES('L1',?,?,?,?,'custom',?,?,1,'pilot',?,2)",
-      pid, company, '合成客户甲', phone, label, u.id, corrupt ? 'enc:v1:invalid' : follow,
+      pid,
+      company,
+      '合成客户甲',
+      phone,
+      label,
+      u.id,
+      corrupt ? 'enc:v1:invalid' : follow,
     )
-    const lead = submitLead(db, { taskId: 'T1', visitorHash: 'visitor', company, contact: phone, consent: true })
+    const lead = submitLead(db, {
+      taskId: 'T1',
+      visitorHash: 'visitor',
+      company,
+      contact: phone,
+      consent: true,
+    })
     db.run(
       "INSERT INTO sales_notes(lead,author,stage,body,created) VALUES(?,?,'已联系',?,3)",
-      lead.id, u.id, seal('合成销售跟进', 'note/' + lead.id),
+      lead.id,
+      u.id,
+      seal('合成销售跟进', 'note/' + lead.id),
     )
   } finally {
     db.close()
@@ -94,8 +116,13 @@ test('历史咨询仅在新副本补保护并轮换两套线索，来源不变�
   } finally {
     db.close()
   }
-  const output = execFileSync(process.execPath, ['--import','tsx','scripts/legacy-leads.ts','verify',dir,result.sha256], { encoding: 'utf8' })
-  for (const value of [label, company, phone, pid, process.env.GEO_LEAD_KEY!, dir]) assert.ok(!output.includes(value))
+  const output = execFileSync(
+    process.execPath,
+    ['--import', 'tsx', 'scripts/legacy-leads.ts', 'verify', dir, result.sha256],
+    { encoding: 'utf8' },
+  )
+  for (const value of [label, company, phone, pid, process.env.GEO_LEAD_KEY!, dir])
+    assert.ok(!output.includes(value))
 })
 
 test('拒绝原库环境、摘要不符、旧密钥缺失、关联日志及覆盖已有文件', async (t) => {

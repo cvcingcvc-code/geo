@@ -45,6 +45,7 @@ export type Identity = {
   user: User | null
   demo: boolean
   demoEnabled: boolean
+  protectedProfiles?: boolean
   projects: ReturnType<typeof projects>
 }
 export async function buildApp(live: Store, demo?: Store) {
@@ -190,6 +191,7 @@ export async function buildApp(live: Store, demo?: Store) {
       user: user ?? null,
       demo: db.realm === 'demo',
       demoEnabled: !!demo,
+      protectedProfiles: db === live && process.env.GEO_REQUIRE_ENTITLEMENTS === 'true',
       projects: user ? projects(db, user) : [],
     }
   })

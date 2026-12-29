@@ -510,7 +510,8 @@ export function Jobs() {
           </>
         }
         extra={
-          role === 'admin' && (session.demo || !!session.user?.admin) && (
+          role === 'admin' &&
+          (session.demo || !!session.user?.admin) && (
             <Button className="small" onClick={() => set('limits')}>
               <Settings2 />
               限额设置
@@ -551,7 +552,8 @@ export function Jobs() {
       <Card
         title="官方连接状态"
         extra={
-          role === 'admin' && (session.demo || !!session.user?.admin) && (
+          role === 'admin' &&
+          (session.demo || !!session.user?.admin) && (
             <Button className="link" onClick={() => go('permissions')}>
               采样授权
             </Button>

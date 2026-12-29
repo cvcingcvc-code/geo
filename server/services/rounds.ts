@@ -24,22 +24,22 @@ import {
 import { date, entityOf, field, required } from '../../shared/project'
 import { leading } from '../../shared/questions'
 import { questions } from './questions'
-import { project } from './enterprise'
+import { project, protectedProfiles } from './enterprise'
 import { policies, intersect, entryAllowed } from './rules'
 
 type StoredRound = Omit<Round, 'config' | 'entity'> & { config: string; entity: string }
 const roundQuery =
   'SELECT r.*,b.version,b.entity,b.target FROM rounds r JOIN banks b ON b.id=r.bank AND b.pid=r.pid WHERE r.pid=?'
-const parseRound = (r: StoredRound): Round => ({
+const parseRound = (r: StoredRound, shield: boolean): Round => ({
   ...r,
   config: JSON.parse(r.config),
-  entity: JSON.parse(r.entity),
+  entity: { ...JSON.parse(r.entity), ...(shield ? { contact: '' } : {}) },
 })
 export function round({ db, pid }: Ctx, id: string) {
-  return parseRound(db.one<StoredRound>(roundQuery + ' AND r.id=?', pid, id))
+  return parseRound(db.one<StoredRound>(roundQuery + ' AND r.id=?', pid, id), protectedProfiles(db))
 }
 export function roundList({ db, pid }: Ctx) {
-  return db.all<StoredRound>(roundQuery + ' ORDER BY r.no DESC', pid).map(parseRound)
+  return db.all<StoredRound>(roundQuery + ' ORDER BY r.no DESC', pid).map((row) => parseRound(row, protectedProfiles(db)))
 }
 export const planSchema = configSchema.extend({
   entry: entrySchema,

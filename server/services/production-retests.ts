@@ -57,6 +57,7 @@ export function configureRetest(ctx: Ctx, body: unknown) {
   if (input.enabled) checkRelease(ctx, input.release)
   if (input.api) {
     allow(ctx, 'admin')
+    ensure(ctx.user.admin === 1, '自动付费复测须由平台管理员单独授权', 403)
     ensure(
       input.approved && input.enabled && input.maxCalls > 0 && db.realm === 'live',
       '自动提交官方 API 需管理员核准每轮次数及金额上限',
@@ -74,7 +75,10 @@ export function configureRetest(ctx: Ctx, body: unknown) {
       m.id,
     )
     if (existing?.rid && (existing.state === 'started' || !input.enabled)) continue
-    if (existing?.api) allow(ctx, 'admin')
+    if (existing?.api) {
+      allow(ctx, 'admin')
+      ensure(ctx.user.admin === 1, '请平台管理员检查已授权的付费复测计划', 403)
+    }
     if (!input.enabled && !existing) continue
     const state = !input.enabled ? 'paused' : existing?.rid ? 'started' : 'scheduled'
     const msg = !input.enabled
@@ -150,11 +154,12 @@ function execute(ctx: Ctx, row: Dispatch) {
   const chosen = contentPlatforms(ctx, before)
   const prices = chosen.map((platform) => intersect(before.config.rules[platform], current[platform]))
   ensure(
-    prices.every((rule) => rule.analyze && readable(rule)), 
+    prices.every((rule) => rule.analyze && readable(rule)),
     '原轮或当前采样权限不足，请核对授权',
   )
   if (row.api) {
     allow(ctx, 'admin')
+    ensure(ctx.user.admin === 1, '自动付费复测须由平台管理员单独授权', 403)
     ensure(
       db.realm === 'live' &&
         before.entry === 'api' &&
@@ -192,8 +197,10 @@ function execute(ctx: Ctx, row: Dispatch) {
   )
   if (shared) {
     const candidate = round(ctx, shared.id)
-    if (contentScope(ctx, before)?.platform === contentScope(ctx, candidate)?.platform &&
-        (chosen.length !== 1 || candidate.bank === before.bank))
+    if (
+      contentScope(ctx, before)?.platform === contentScope(ctx, candidate)?.platform &&
+      (chosen.length !== 1 || candidate.bank === before.bank)
+    )
       return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
   }
   if (
@@ -217,10 +224,14 @@ function execute(ctx: Ctx, row: Dispatch) {
   if (chosen.length === 1)
     ensure(round(ctx, rid).bank === before.bank, '独立内容复测题库已变化，请重新签认并建立基线')
   if (!row.api) return mark(ctx, m, 'started', '已建轮，需按原入口补齐采样和审核封存', rid)
-  const cells = db.all<{ id: string; platform: Platform }>('SELECT id,platform FROM cells WHERE pid=? AND rid=?', pid, rid)
+  const cells = db
+    .all<{ id: string; platform: Platform }>(
+      'SELECT id,platform FROM cells WHERE pid=? AND rid=?',
+      pid,
+      rid,
+    )
     .filter((c) => chosen.includes(c.platform))
-  const maxPrice =
-    (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / chosen.length
+  const maxPrice = (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / chosen.length
   ensure(cells.length <= row.maxCalls && maxPrice <= row.maxCents, '超出本轮授权次数或费用上限')
   enqueue(ctx, { rid, cells: cells.map((c) => c.id), approved: true, autoRetry: false })
   return mark(ctx, m, 'started', '已按核准上限排入官方 API 队列，待采样与审核封存', rid)

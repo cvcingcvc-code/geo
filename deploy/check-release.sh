@@ -45,6 +45,12 @@ def main():
         files.extend(["-f", "compose.staging.yaml"])
     cmd = ["docker", "compose", "--env-file", file, "-p", project, *files, "-f", str(overlay)]
     config = json.loads(capture(*cmd, "config", "--format", "json"))
+    # 覆盖文件只能选择测试过的镜像。拒绝其额外注入启动命令、挂载、权限或环境变量。
+    baseline = json.loads(capture(*cmd[:-2], "config", "--format", "json"))
+    selected = config["services"]["geo"].get("image")
+    verify(selected, "请提供已核准的镜像")
+    baseline["services"]["geo"]["image"] = selected
+    verify(baseline == config, "镜像覆盖文件只能选择镜像，不得修改其他部署项")
     verify(config["name"] == project and set(config["services"]) == {"geo"}, "工程或服务范围不符")
     geo = config["services"]["geo"]
     env = geo["environment"]
@@ -93,8 +99,14 @@ def main():
         verify(all(runtime.get(k)==v for k,v in env.items()),"运行环境与待验配置不一致")
         verify(not any(v for k,v in runtime.items() if k.endswith("_API_KEY") or k.startswith("FEISHU_WEBHOOK")),
                "运行实例不应携带外发凭据")
-        verify(actual["HostConfig"]["ReadonlyRootfs"] and not actual["HostConfig"]["Privileged"],
+        host = actual["HostConfig"]
+        verify(host["ReadonlyRootfs"] and not host["Privileged"] and not host.get("CapAdd")
+               and not host.get("Devices") and "ALL" in (host.get("CapDrop") or [])
+               and any(item in ("no-new-privileges", "no-new-privileges:true", "no-new-privileges=true")
+                       for item in host.get("SecurityOpt") or ()),
                "实例的根文件系统或权限异常")
+        verify(all(actual["Config"].get(key) == image["Config"].get(key)
+                   for key in ("Cmd", "Entrypoint")), "运行实例替换了启动命令")
         verify(any(v.get("Name")==volname and v["Destination"]=="/data" and v["RW"]
                    for v in actual["Mounts"]),"运行实例的数据卷不正确")
         verify(actual["NetworkSettings"]["Ports"].get("3000/tcp")==[{"HostIp":"127.0.0.1","HostPort":port}],

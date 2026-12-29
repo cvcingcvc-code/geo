@@ -7,7 +7,14 @@ import { type Platform } from '../../shared/coverage'
 import { recommendation } from '../../shared/cockpit'
 import { contentRows, contentScope } from './content-scope'
 import { round, roundList } from './rounds'
-import { assertContentBasis, assertPublishable, targets, channels, type Release, type Reminder } from './content'
+import {
+  assertContentBasis,
+  assertPublishable,
+  targets,
+  channels,
+  type Release,
+  type Reminder,
+} from './content'
 import { validFacts } from './research'
 import { detail } from './evidence'
 
@@ -177,7 +184,11 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     '最近一次页面核验未通过',
   )
   const rows = contentRows(ctx, after)
-  const baseline = new Map(contentRows(ctx, before).filter((x) => !x.missing).map((x) => [x.qid, x.text]))
+  const baseline = new Map(
+    contentRows(ctx, before)
+      .filter((x) => !x.missing)
+      .map((x) => [x.qid, x.text]),
+  )
   ensure(
     requiredIds.length &&
       requiredIds.every((qid) =>

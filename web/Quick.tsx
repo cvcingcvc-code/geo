@@ -4,7 +4,13 @@ import type { QuickPreview, QuickResult } from '../server/quick'
 import { errorText, fmt, request } from './api'
 import './quick.css'
 
-type Opening = { privacy: string | null; industries: string[]; enabled: boolean; leadReady: boolean; notice: string }
+type Opening = {
+  privacy: string | null
+  industries: string[]
+  enabled: boolean
+  leadReady: boolean
+  notice: string
+}
 const phases = {
   queued: '等待执行',
   running: '检测中',
@@ -165,7 +171,7 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
               </button>
             </form>
           )}
-          <button
+          {receipt && <button
             className="q-link"
             disabled={busy}
             onClick={() => {
@@ -173,7 +179,7 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
             }}
           >
             撤回本次咨询授权
-          </button>
+          </button>}
         </>
       )}
       {error && <p role="alert">{error}</p>}

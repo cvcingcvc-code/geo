@@ -130,15 +130,27 @@ export function DiagnosisTiersView() {
     const raw = receipts[orderId]?.trim() || ''
     const amountFen = order.amountFen || Math.round(Number(raw) * 100)
     if (!session.demo && order.tier !== 'trial') {
-      if ((!order.amountFen && !/^\d{1,7}(?:\.\d{1,2})?$/.test(raw)) || amountFen < 1 || amountFen > 100000000) {
+      if (
+        (!order.amountFen && !/^\d{1,7}(?:\.\d{1,2})?$/.test(raw)) ||
+        amountFen < 1 ||
+        amountFen > 100000000
+      ) {
         handle(new Error('请核实银行实际到账金额，最多两位小数'))
         return
       }
     }
-    if (!session.demo && !confirm('已核对公司对公账户实际到账 ' + (amountFen / 100).toFixed(2) + ' 元及凭证？')) return
+    if (
+      !session.demo &&
+      !confirm('已核对公司对公账户实际到账 ' + (amountFen / 100).toFixed(2) + ' 元及凭证？')
+    )
+      return
     setActingOrderId(orderId)
     try {
-      await act('确认收款开通', { id: orderId, contractRef: ref, amountFen }, '已核销收款并激活/顺延会员权益')
+      await act(
+        '确认收款开通',
+        { id: orderId, contractRef: ref, amountFen },
+        '已核销收款并激活/顺延会员权益',
+      )
       loadMembership()
     } catch (err) {
       handle(err)
@@ -148,7 +160,11 @@ export function DiagnosisTiersView() {
   }
 
   async function handleCancelOrder(orderId: string, isPaid: boolean) {
-    if (!session.demo && !confirm(isPaid ? '已线下完成退款并留存凭据？将重新核算权益。' : '确认取消待收款订单？')) return
+    if (
+      !session.demo &&
+      !confirm(isPaid ? '已线下完成退款并留存凭据？将重新核算权益。' : '确认取消待收款订单？')
+    )
+      return
     setActingOrderId(orderId)
     try {
       await act(

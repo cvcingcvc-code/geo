@@ -85,6 +85,11 @@ function protect(ctx: Ctx, id: string, field: string, value: string) {
 }
 
 export function submitLead(ctx: Ctx, body: unknown): string {
+  ensure(
+    ctx.db.realm !== 'live' || process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true',
+    '旧咨询入口已停用，请经免费初查单独授权，销售人员使用销售工作台',
+    403,
+  )
   const raw = z
     .object({
       contact: z.string(),
@@ -120,6 +125,11 @@ export function submitLead(ctx: Ctx, body: unknown): string {
 }
 
 export function updateLeadStatus(ctx: Ctx, body: unknown): string {
+  ensure(
+    ctx.db.realm !== 'live' || process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true',
+    '旧咨询入口已停用，请经免费初查单独授权，销售人员使用销售工作台',
+    403,
+  )
   operations(ctx)
   const parsed = z
     .object({

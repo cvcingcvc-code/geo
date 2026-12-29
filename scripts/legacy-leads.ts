@@ -1,8 +1,21 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  closeSync, constants, copyFileSync, createReadStream, existsSync, fsyncSync, linkSync,
-  lstatSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, statfsSync, writeFileSync,
+  closeSync,
+  constants,
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  fsyncSync,
+  linkSync,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  statfsSync,
+  writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { restoreDatabase } from './backup'
@@ -103,7 +116,13 @@ function batches<T>(db: DatabaseSync, query: string, visit: (row: T) => void) {
 
 function scan(db: DatabaseSync, crypto: Vault, compareKey: Buffer, change: boolean) {
   const counts: Counts = {
-    legacy: 0, sales: 0, notes: 0, protected: 0, previous: 0, plaintext: 0, outdatedLookup: 0,
+    legacy: 0,
+    sales: 0,
+    notes: 0,
+    protected: 0,
+    previous: 0,
+    plaintext: 0,
+    outdatedLookup: 0,
   }
   const tag = crypto.keyTag(crypto.leadKey()) + '.'
   // 仅在同一进程内比较迁移前后内容。禁止输出手机号、明文摘要、记录标识或密钥版本。
@@ -132,23 +151,40 @@ function scan(db: DatabaseSync, crypto: Vault, compareKey: Buffer, change: boole
   }
 
   if (table(db, 'consultation_leads')) {
-    const follow = db.prepare("SELECT 1 FROM pragma_table_info('consultation_leads') WHERE name='follow_note'").get()
+    const follow = db
+      .prepare("SELECT 1 FROM pragma_table_info('consultation_leads') WHERE name='follow_note'")
+      .get()
     const columns = follow ? 'follow_note' : "'' AS follow_note"
     const write = change
-      ? db.prepare('UPDATE consultation_leads SET contact=?,phone=?,note=?' + (follow ? ',follow_note=?' : '') + ' WHERE pid=? AND id=?')
+      ? db.prepare(
+          'UPDATE consultation_leads SET contact=?,phone=?,note=?' +
+            (follow ? ',follow_note=?' : '') +
+            ' WHERE pid=? AND id=?',
+        )
       : null
-    type Legacy = { id: string; pid: string; contact: string; phone: string; note: string; follow_note: string }
-    batches<Legacy>(db, 'SELECT id,pid,contact,phone,note,' + columns + ' FROM consultation_leads ORDER BY id', (r) => {
-      counts.legacy++
-      const base = 'legacy/' + r.pid + '/' + r.id + '/'
-      const contact = visit(r.contact, base + 'contact', true).next
-      const phone = visit(r.phone, base + 'phone', true).next
-      const note = visit(r.note, base + 'note', true).next
-      const after = visit(r.follow_note, base + 'follow', true).next
-      if (r.contact !== contact || r.phone !== phone || r.note !== note || r.follow_note !== after) {
-        write?.run(contact, phone, note, ...(follow ? [after] : []), r.pid, r.id)
-      }
-    })
+    type Legacy = {
+      id: string
+      pid: string
+      contact: string
+      phone: string
+      note: string
+      follow_note: string
+    }
+    batches<Legacy>(
+      db,
+      'SELECT id,pid,contact,phone,note,' + columns + ' FROM consultation_leads ORDER BY id',
+      (r) => {
+        counts.legacy++
+        const base = 'legacy/' + r.pid + '/' + r.id + '/'
+        const contact = visit(r.contact, base + 'contact', true).next
+        const phone = visit(r.phone, base + 'phone', true).next
+        const note = visit(r.note, base + 'note', true).next
+        const after = visit(r.follow_note, base + 'follow', true).next
+        if (r.contact !== contact || r.phone !== phone || r.note !== note || r.follow_note !== after) {
+          write?.run(contact, phone, note, ...(follow ? [after] : []), r.pid, r.id)
+        }
+      },
+    )
   }
   if (table(db, 'sales_leads')) {
     type Lead = { id: string; contact: string; company: string; match_key: string; masked: string }
@@ -156,7 +192,10 @@ function scan(db: DatabaseSync, crypto: Vault, compareKey: Buffer, change: boole
     batches<Lead>(db, 'SELECT id,contact,company,match_key,masked FROM sales_leads ORDER BY id', (r) => {
       counts.sales++
       const { plain, next } = visit(r.contact, 'phone/' + r.id)
-      requireSafe(/^1[3-9]\d{9}$/.test(plain) && r.masked === plain.slice(0, 3) + '****' + plain.slice(-4), '销售联系方式与掩码不一致')
+      requireSafe(
+        /^1[3-9]\d{9}$/.test(plain) && r.masked === plain.slice(0, 3) + '****' + plain.slice(-4),
+        '销售联系方式与掩码不一致',
+      )
       const match = crypto.match(plain, r.company)
       if (match !== r.match_key) counts.outdatedLookup++
       if (r.contact !== next || match !== r.match_key) update?.run(next, match, r.id)
@@ -188,7 +227,10 @@ export async function convertLeads(mode: Mode, directory: string, sha256: string
   const crypto = await import('../server/lead-crypto')
   crypto.leadKey()
   if (process.env.GEO_LEAD_PREVIOUS_KEY) {
-    requireSafe(!crypto.leadKey().equals(crypto.leadKey(process.env.GEO_LEAD_PREVIOUS_KEY)), '新旧密钥不得相同')
+    requireSafe(
+      !crypto.leadKey().equals(crypto.leadKey(process.env.GEO_LEAD_PREVIOUS_KEY)),
+      '新旧密钥不得相同',
+    )
   }
   const work = mkdtempSync(join(dir, '.geo-lead-job-'))
   const compareKey = randomBytes(32)
@@ -204,7 +246,11 @@ export async function convertLeads(mode: Mode, directory: string, sha256: string
     try {
       db.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY')
       for (const name of ['quick_visits', 'quick_tasks']) {
-        if (table(db, name)) requireSafe(!db.prepare('SELECT 1 FROM ' + name + ' LIMIT 1').get(), '请先使用隔离快照排除访客会话与记录')
+        if (table(db, name))
+          requireSafe(
+            !db.prepare('SELECT 1 FROM ' + name + ' LIMIT 1').get(),
+            '请先使用隔离快照排除访客会话与记录',
+          )
       }
       if (change) db.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE')
       const before = scan(db, crypto, compareKey, change)
@@ -216,9 +262,16 @@ export async function convertLeads(mode: Mode, directory: string, sha256: string
         counts = after.counts
       }
       if (mode !== 'inspect') {
-        requireSafe(!counts.plaintext && !counts.previous && !counts.outdatedLookup, '候选库仍存在未迁移记录')
+        requireSafe(
+          !counts.plaintext && !counts.previous && !counts.outdatedLookup,
+          '候选库仍存在未迁移记录',
+        )
       }
-      requireSafe(db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok' && !db.prepare('PRAGMA foreign_key_check').get(), '候选库一致性检查未通过')
+      requireSafe(
+        db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok' &&
+          !db.prepare('PRAGMA foreign_key_check').get(),
+        '候选库一致性检查未通过',
+      )
     } finally {
       if (db.isTransaction) db.exec('ROLLBACK')
       db.close()
@@ -242,13 +295,19 @@ export async function convertLeads(mode: Mode, directory: string, sha256: string
 if (import.meta.main) {
   const [action, directory, hash, ...extra] = process.argv.slice(2)
   if (!['inspect', 'migrate', 'verify'].includes(action) || !directory || !hash || extra.length) {
-    console.error('用法  node --import tsx scripts/legacy-leads.ts <inspect|migrate|verify> <独立目录> <来源摘要>')
+    console.error(
+      '用法  node --import tsx scripts/legacy-leads.ts <inspect|migrate|verify> <独立目录> <来源摘要>',
+    )
     process.exitCode = 2
   } else {
     try {
       console.log(JSON.stringify(await convertLeads(action as Mode, directory, hash)))
     } catch (error) {
-      console.error(error instanceof OfflineError ? error.message : '处理失败，请核对隔离副本、权限、版本、授权密钥与校验记录')
+      console.error(
+        error instanceof OfflineError
+          ? error.message
+          : '处理失败，请核对隔离副本、权限、版本、授权密钥与校验记录',
+      )
       process.exitCode = 1
     }
   }

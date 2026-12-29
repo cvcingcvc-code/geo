@@ -20,7 +20,8 @@ export function queueHealth(db: Store) {
     waiting: count('waiting') + quick('queued'),
     running: count('running') + quick('running'),
     uncertain:
-      count('uncertain') + db.count(
+      count('uncertain') +
+      db.count(
         `SELECT count(*) n FROM quick_attempts a JOIN public_costs c ON a.id=c.call
          WHERE a.status='uncertain' AND c.settled IS NULL`,
       ),

@@ -20,7 +20,10 @@ export function contentScope(ctx: Ctx, r: Round) {
       source.config.reminder,
     )
     const previous = round(ctx, parent.rid)
-    ensure(previous.no < source.no && previous.sealed && previous.signature === source.signature, '复测依据不一致')
+    ensure(
+      previous.no < source.no && previous.sealed && previous.signature === source.signature,
+      '复测依据不一致',
+    )
     source = previous
   }
   const signed = ctx.db.get<Approval>(
@@ -72,12 +75,14 @@ export function contentScopeState(ctx: Ctx, r: Round | null) {
 }
 export function signContent(ctx: Ctx, body: unknown) {
   customer(ctx)
-  const input = z.strictObject({
-    rid: required(),
-    platform: z.enum(platforms),
-    accepted: z.literal(true),
-    version: z.literal('content-v1'),
-  }).parse(body)
+  const input = z
+    .strictObject({
+      rid: required(),
+      platform: z.enum(platforms),
+      accepted: z.literal(true),
+      version: z.literal('content-v1'),
+    })
+    .parse(body)
   const r = round(ctx, input.rid)
   const state = contentScopeState(ctx, r)!
   ensure(!state.blocked, state.blocked, 409)
@@ -109,14 +114,16 @@ export function contentRows(
   const valid = new Set<string>()
   const channel = r.entry === 'demo' ? '模拟数据' : r.entry === 'api' ? '官方直连' : '人工提交'
   const matching = new Set(
-    ctx.db.all<{ id: string }>(
-      `SELECT a.id FROM attempts a JOIN cells c ON c.pid=a.pid AND c.id=a.cell AND c.selected=a.id
+    ctx.db
+      .all<{ id: string }>(
+        `SELECT a.id FROM attempts a JOIN cells c ON c.pid=a.pid AND c.id=a.cell AND c.selected=a.id
        WHERE c.pid=? AND c.rid=? AND a.channel=?` + (qid ? ' AND c.qid=?' : ''),
-      ctx.pid,
-      r.id,
-      channel,
-      ...(qid ? [qid] : []),
-    ).map((x) => x.id),
+        ctx.pid,
+        r.id,
+        channel,
+        ...(qid ? [qid] : []),
+      )
+      .map((x) => x.id),
   )
   forEachPermitted(ctx, r, 'internal', rows, (sample) => {
     const { row, platform, proof } = sample
@@ -130,9 +137,15 @@ export function contentRows(
   return rows.map((row) => {
     const eligible = chosen.filter((p) => valid.has(row.meta[p].selected || ''))
     const missing = chosen.length - eligible.length
-    const result: Result = eligible.some((p) => row.cells[p] === 'HIT') ? 'FOUND' : missing ? 'PENDING' : 'NOT_FOUND'
+    const result: Result = eligible.some((p) => row.cells[p] === 'HIT')
+      ? 'FOUND'
+      : missing
+        ? 'PENDING'
+        : 'NOT_FOUND'
     const description = scope
-      ? platformNames[scope.platform] + '独立内容口径 · ' + (result === 'NOT_FOUND' ? '未提及' : results[result])
+      ? platformNames[scope.platform] +
+        '独立内容口径 · ' +
+        (result === 'NOT_FOUND' ? '未提及' : results[result])
       : results[result]
     return {
       ...row,

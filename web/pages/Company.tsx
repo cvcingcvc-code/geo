@@ -74,7 +74,7 @@ export function ProjectForm({
             placeholder="https://"
           />
           <Field name="accounts" label="认证账号" defaultValue={initial?.accounts} />
-          <Field name="contact" label="公开联系方式" defaultValue={initial?.contact} />
+          {!session.protectedProfiles && <Field name="contact" label="公开联系方式" defaultValue={initial?.contact} />}
         </div>
         <Field name="business" label="主营业务" defaultValue={initial?.business} rows={2} />
         <Field name="products" label="产品与服务" defaultValue={initial?.products} rows={2} />
@@ -99,7 +99,11 @@ export function ProjectForm({
           <Field name="start" type="date" label="服务开始" defaultValue={initial?.start} />
           <Field name="end" type="date" label="服务结束" defaultValue={initial?.end} />
         </div>
-        <Field name="contract" label="合同编号及服务约定" defaultValue={initial?.contract} />
+        {session.protectedProfiles ? (
+          <Alert kind="info">企业档案只录公开资料。联系方式在销售工作台管理，合同与收款在订单中核对。</Alert>
+        ) : (
+          <Field name="contract" label="合同编号及服务约定" defaultValue={initial?.contract} />
+        )}
         <small>档案用于整理业务范围。公开写稿还需要在调研中心提交有来源的事实并审核。</small>
       </Form>
     </Modal>
