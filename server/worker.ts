@@ -21,6 +21,7 @@ function cleanup() {
     if (maintaining.has(db)) continue
     maintaining.add(db)
     const issues: string[] = []
+    if (!db.storage().ok) issues.push('磁盘空间不足或无法读取')
     for (const [name, task] of [
       ['任务恢复', recover],
       [
@@ -61,7 +62,7 @@ function cleanup() {
   }
 }
 function next() {
-  if (stopping || busy >= 8) return
+  if (stopping || busy >= 8 || !stores[0].storage().ok) return
   const slot = cursor++ % (stores.length + 1)
   const job = slot === stores.length ? runQuick(stores[0]) : runNext(stores[slot])
   busy++

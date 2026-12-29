@@ -98,6 +98,11 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   assert.throws(()=>assertEntitlement(ctx,'questions',1),/未核准/)
   const grant = {op:'grant',confirmed:true, revision:0, detections:2, generations:1, downloads:false, models:['doubao']}
   assert.equal((await call(adminToken,pid,grant)).statusCode,409)
+  const operator = insertUser(db, 'operator', '合成运营', null)
+  db.run("INSERT INTO members VALUES(?,?,'operator')", pid, operator.id)
+  const ops = access(db, operator, pid)
+  assert.throws(() => confirmBillingOrder(ops, { id: order, contractRef: 'TEST-DENIED' }), /仅平台管理员/)
+  assert.throws(() => cancelBillingOrder(ops, { id: order }), /仅平台管理员/)
   confirmBillingOrder(ctx,{id:order,contractRef:'TEST-COMMERCIAL'})
   assert.equal((await call(clientToken,pid,grant)).statusCode,403)
   assert.equal((await call(adminToken,pid,grant)).statusCode,200)
@@ -137,6 +142,53 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   } finally {
     restored.close()
   }
+  const renewal = createBillingOrder(ctx, { tier: 'standard', months: 1, amountFen: 50000 })
+  confirmBillingOrder(ctx, { id: renewal, contractRef: 'TEST-ROLLBACK' })
+  cancelBillingOrder(ctx, { id: renewal, reason: '恢复原服务周期' })
+  assert.equal((await call(clientToken, pid)).json().selected.current, false)
+  assert.throws(() => assertEntitlement(ctx, 'questions', 1), /重新核准/)
+  assert.equal((await call(adminToken, pid, { ...grant, revision: 1 })).statusCode, 200)
+  assert.equal((await call(clientToken, pid)).json().selected.current, true)
+  assertEntitlement(ctx, 'questions', 1)
   db.run("UPDATE project_memberships SET expires_at=? WHERE pid=?",now-1,pid)
   assert.throws(()=>assertEntitlement(ctx,'questions',1),/到期/)
+})
+
+test('正式合同模式限制对公操作，兼容项目和独立演示仍沿用原运营流程', () => {
+  const previous = process.env.GEO_REQUIRE_ENTITLEMENTS
+  try {
+    for (const realm of ['live', 'demo'] as const) {
+      const db = new Store(realm, ':memory:')
+      try {
+        const director = insertUser(db, 'director', '合成管理员', null, true)
+        const agent = insertUser(db, 'agent', '合成运营', null)
+        const pid = createProject(db, director, { name: '合成服务企业' })
+        db.run("INSERT INTO members VALUES(?,?,'operator')", pid, agent.id)
+        const ops = access(db, agent, pid)
+        const admin = access(db, director, pid)
+        const id = createBillingOrder(ops, { tier: 'standard', amountFen: 100 })
+        const receipt = { id, contractRef: 'TEST-SCOPE' }
+        process.env.GEO_REQUIRE_ENTITLEMENTS = 'true'
+        if (realm === 'live') {
+          assert.throws(() => confirmBillingOrder(ops, receipt), /仅平台管理员/)
+          assert.throws(() => cancelBillingOrder(ops, { id }), /仅平台管理员/)
+          assert.equal(getMembershipState(admin).orders[0].status, 'pending_payment')
+          confirmBillingOrder(admin, receipt)
+          assert.throws(() => cancelBillingOrder(ops, { id }), /仅平台管理员/)
+          assert.equal(getMembershipState(admin).orders[0].status, 'paid')
+          cancelBillingOrder(admin, { id })
+          assert.equal(getMembershipState(admin).orders[0].status, 'refunded')
+          process.env.GEO_REQUIRE_ENTITLEMENTS = 'false'
+        }
+        const legacy = createBillingOrder(ops, { tier: 'standard', amountFen: 100 })
+        assert.equal(confirmBillingOrder(ops, { id: legacy, contractRef: 'TEST-LEGACY' }), legacy)
+        assert.equal(cancelBillingOrder(ops, { id: legacy }), legacy)
+      } finally {
+        db.close()
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.GEO_REQUIRE_ENTITLEMENTS
+    else process.env.GEO_REQUIRE_ENTITLEMENTS = previous
+  }
 })

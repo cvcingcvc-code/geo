@@ -2,13 +2,12 @@ import { z } from 'zod'
 import { issueStates } from '../../shared/content'
 import { required, date, safeURL, field } from '../../shared/project'
 import { type Ctx, operations, review } from '../auth'
-import { ensure, day, uid, sha } from '../db'
+import { ensure, day, uid } from '../db'
 import { type Platform } from '../../shared/coverage'
 import { recommendation } from '../../shared/cockpit'
-import { readable, type Proof, type Policy } from '../../shared/monitor'
-import { policies, intersect } from './rules'
-import { round, roundList, readRows } from './rounds'
-import { assertPublishable, targets, channels, type Release, type Reminder } from './content'
+import { contentRows, contentScope } from './content-scope'
+import { round, roundList } from './rounds'
+import { assertContentBasis, assertPublishable, targets, channels, type Release, type Reminder } from './content'
 import { validFacts } from './research'
 import { detail } from './evidence'
 
@@ -86,6 +85,7 @@ export function verifyRelease(ctx: Ctx, body: unknown) {
       (JSON.parse(v.facts) as string[]).every((id) => valid.some((f) => f.id === id)),
       '关键事实失效，请先更新文章并重审',
     )
+    assertContentBasis(ctx, l.versionId)
     if (!l.verified) {
       db.run(
         'UPDATE releases SET verified=?,verifier=?,verification=? WHERE pid=? AND id=?',
@@ -158,6 +158,13 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     reminder.release,
     pid,
   )
+  assertContentBasis(ctx, l.versionId)
+  const origin = contentScope(ctx, before)
+  const linked = contentScope(ctx, after)
+  ensure(
+    origin?.platform === linked?.platform && (!origin || before.bank === after.bank),
+    '两轮独立内容平台或题库不同，请按原范围复测',
+  )
   const requiredIds = targets(ctx, l.versionId)
     .filter((x) => x.rid === before.id)
     .map((x) => x.qid)
@@ -169,8 +176,8 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     )?.result === '通过',
     '最近一次页面核验未通过',
   )
-  const rows = readRows(ctx, after)
-  const baseline = new Map(readRows(ctx, before).map((x) => [x.qid, x.text]))
+  const rows = contentRows(ctx, after)
+  const baseline = new Map(contentRows(ctx, before).filter((x) => !x.missing).map((x) => [x.qid, x.text]))
   ensure(
     requiredIds.length &&
       requiredIds.every((qid) =>
@@ -216,6 +223,8 @@ export function delivery(ctx: Ctx) {
   const hits = new Map<string, Ref[]>()
   const byRound = new Map(rounds.map((r) => [r.id, r]))
   const frozenText = new Map<string, string>()
+  const complete = new Set<string>()
+  const scopes = new Map(rounds.map((r) => [r.id, contentScope(ctx, r)?.platform ?? null]))
   if (list.length) {
     const links = new Set(list.map((l) => l.url))
     for (const item of db.all<{ bank: string; qid: string; text: string }>(
@@ -223,76 +232,43 @@ export function delivery(ctx: Ctx) {
       pid,
     ))
       frozenText.set(item.bank + ':' + item.qid, item.text)
-    const permissions = new Map(
-      rounds.map((r) => [
-        r.id,
-        { frozen: r.config.rules, current: policies(ctx, r.entry), scope: r.scope },
-      ]),
-    )
-    const observations = db.all<
-      Ref & {
-        proof: string | null
-        digest: string | null
-        verdict: string
-        expires: number
-        risk: number
-        policy: string
-      }
-    >(
-      `SELECT a.id AS attempt,c.rid,c.qid,c.platform,a.proof,a.digest,c.verdict,a.expires,a.observed,c.risk,a.policy
-  FROM cells c JOIN attempts a ON a.id=c.selected WHERE c.pid=? AND a.pid=? AND c.verdict<>'UNKNOWN' AND (a.proof IS NULL OR proof_ok(a.proof,a.digest)) AND (a.purged IS NULL OR a.purged>=a.expires)`,
-      pid,
-      pid,
-    )
-    for (const {
-      rid,
-      qid,
-      attempt,
-      platform,
-      observed,
-      verdict,
-      proof,
-      digest,
-      expires,
-      risk,
-      policy: atCapture,
-    } of observations) {
-      const source = permissions.get(rid)!
-      const policy = intersect(
-        JSON.parse(atCapture) as Policy,
-        intersect(source.frozen[platform], source.current[platform]),
-      )
-      if (!readable(policy) || source.scope !== 'formal') continue
-      if (verdict === 'HIT') {
-        const existing = hits.get(qid) || []
-        const matched = existing.find((x) => x.rid === rid)
-        if (!matched) existing.push({ rid, qid, observed, platform, attempt })
-        else if (observed > matched.observed) Object.assign(matched, { observed, platform, attempt })
-        hits.set(qid, existing)
-      }
-      if (!policy.analyze || !policy.retain || !proof || sha(proof) !== digest || expires <= Date.now())
-        continue
-      const { public: captured, match } = JSON.parse(proof) as { public: Proof; match: string }
-      const ref = { rid, qid, platform, attempt, observed }
-      if (verdict === 'HIT' && !risk && !captured.ambiguous && recommendation(captured.body, match))
-        recommendations.set(qid, [...(recommendations.get(qid) || []), ref])
-      const collect = (urls: string[], map: Map<string, Ref[]>) => {
-        const unique = new Set<string>()
-        for (const raw of urls) {
-          if (!URL.canParse(raw)) continue
-          const u = new URL(raw)
-          u.hash = ''
-          if (links.has(u.href)) unique.add(u.href)
+    for (const r of rounds) {
+      if (r.scope !== 'formal' || !r.sealed) continue
+      const rid = r.id
+      const rows = contentRows(ctx, r, undefined, ({ row, platform, proof, match, observed }) => {
+        const qid = row.qid
+        const meta = row.meta[platform]
+        const ref: Ref = { rid, qid, platform, attempt: meta.selected!, observed }
+        if (row.cells[platform] === 'HIT') {
+          const existing = hits.get(qid) || []
+          const found = existing.find((x) => x.rid === rid)
+          if (!found) existing.push(ref)
+          else if (observed > found.observed) existing[existing.indexOf(found)] = ref
+          hits.set(qid, existing)
+          if (!meta.risk && !proof.ambiguous && recommendation(proof.body, match))
+            recommendations.set(qid, [...(recommendations.get(qid) || []), ref])
         }
-        for (const url of unique) map.set(url, [...(map.get(url) || []), ref])
-      }
-      collect(captured.citations, references)
-      collect(captured.search, searches)
+        const collect = (urls: string[], map: Map<string, Ref[]>) => {
+          const unique = new Set<string>()
+          for (const raw of urls) {
+            if (!URL.canParse(raw)) continue
+            const u = new URL(raw)
+            u.hash = ''
+            if (links.has(u.href)) unique.add(u.href)
+          }
+          for (const url of unique) map.set(url, [...(map.get(url) || []), ref])
+        }
+        collect(proof.citations, references)
+        collect(proof.search, searches)
+      })
+      for (const row of rows) if (!row.missing) complete.add(rid + ':' + row.qid)
     }
   }
   const releases = list.map((l) => {
     const sections = targets(ctx, l.versionId)
+    const history = checks.filter((x) => x.release === l.id)
     const relevant = (ref: Ref) =>
+      history[0]?.result === '通过' &&
       sections.some((t) => {
         if (t.qid !== ref.qid || ref.observed < l.published) return false
         const source = byRound.get(t.rid)!,
@@ -301,6 +277,9 @@ export function delivery(ctx: Ctx) {
         return (
           !!initial &&
           after.no > source.no &&
+          complete.has(source.id + ':' + ref.qid) &&
+          scopes.get(source.id) === scopes.get(after.id) &&
+          (!scopes.get(source.id) || source.bank === after.bank) &&
           source.signature === after.signature &&
           source.entry === after.entry &&
           initial === frozenText.get(after.bank + ':' + ref.qid)
@@ -311,7 +290,8 @@ export function delivery(ctx: Ctx) {
     return {
       ...l,
       sections,
-      checks: checks.filter((x) => x.release === l.id),
+      checks: history,
+      contentPlatforms: [...new Set(sections.map((t) => scopes.get(t.rid) ?? null))],
       hits: later(hits),
       recommendations: later(recommendations),
       searched: (searches.get(l.url) || []).filter(relevant),
@@ -319,7 +299,13 @@ export function delivery(ctx: Ctx) {
       late: l.created - l.published > day,
     }
   })
-  return { releases, reminders, corrections, channels: channels(ctx) }
+  return {
+    releases,
+    reminders,
+    corrections,
+    channels: channels(ctx),
+    contentPlatformByRound: Object.fromEntries(scopes),
+  }
 }
 export function correction(ctx: Ctx, body: unknown) {
   operations(ctx)

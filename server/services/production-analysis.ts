@@ -8,17 +8,22 @@ import type { Decision } from './content'
 import type { Material } from './research'
 import type { Question } from './questions'
 import type { readRows } from './rounds'
+import type { contentRows } from './content-scope'
 
 type Sample = ReturnType<typeof readRows>[number]
 export function productionPlan(
   profile: Profile,
   pages: Material[],
   q: Question,
-  row?: Sample,
+  row?: Sample | ReturnType<typeof contentRows>[number],
   decision?: Decision,
   supported = false,
 ): ProductionPlan {
-  const present = !row ? '未关联正式检测' : results[row.result] + '，有效回答 ' + (4 - row.missing) + '/4'
+  const present = !row
+    ? '未关联正式检测'
+    : 'description' in row
+      ? row.description + '，有效回答 ' + row.eligible.length + '/' + row.chosen.length
+      : results[row.result] + '，有效回答 ' + (4 - row.missing) + '/4'
   const write = row?.result === 'NOT_FOUND'
   const action = decision?.plan.action || (!q.demand ? '补调研' : !write ? '补测' : '撰写新稿')
   const brief = briefFor({ text: q.text, kind: q.kind, action, table: false })

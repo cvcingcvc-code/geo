@@ -152,7 +152,12 @@ function mismatch(r: Round, prev: Round | undefined, selected: Platform[]) {
     return '所选平台的接口配置不同或缺失'
   return ''
 }
-function change(ctx: Ctx, r: Round, selected: Platform[], now: ReturnType<typeof observations>['questions']) {
+function change(
+  ctx: Ctx,
+  r: Round,
+  selected: Platform[],
+  now: ReturnType<typeof observations>['questions'],
+) {
   const previous = roundList(ctx).find(
     (x) => x.scope === 'formal' && x.entry === r.entry && x.no < r.no && x.sealed,
   )

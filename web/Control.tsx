@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { request, errorText } from './api'
 import type { spendingSummary } from '../server/spending'
 
+import type { queueHealth } from '../server/health'
+
 type Summary = ReturnType<typeof spendingSummary> & {
+  queue: ReturnType<typeof queueHealth>
   pending: { call: string; cents: number; created: number }[]
 }
 export default function Control() {
@@ -43,6 +46,19 @@ export default function Control() {
       </button>
       {value && (
         <>
+          <h2>任务与存储</h2>
+          <p>
+            {value.queue.ready ? '后台就绪' : '后台未就绪'} · 等待 {value.queue.waiting} · 执行中{' '}
+            {value.queue.running} · 扣费待确认 {value.queue.uncertain}
+          </p>
+          <p>
+            数据盘可用 {value.queue.storage.free ?? '未知'} MiB · 保护阈值{' '}
+            {value.queue.storage.minimum ?? '设置无效'} MiB
+          </p>
+          {!value.queue.storage.ok && <p role="alert">请检查数据盘与阈值，恢复前暂停付费调用。</p>}
+          {value.siteCap > 0 && value.total >= value.siteCap * 0.8 && (
+            <p role="alert">今日已占用至少八成全站预算，请核对账单和任务来源。</p>
+          )}
           <h2>{value.open ? '总开关允许，仍需逐项授权' : '当前已暂停'}</h2>
           <p>
             全站 {value.total} / {value.siteCap} · 检测 {value.detection} / {value.detectionCap}（含访客{' '}

@@ -11,7 +11,8 @@ import { configureRetest, triggerRetest, retestDispatches } from './production-r
 import { release } from './publication'
 import { questions } from './questions'
 import { materials, validFacts } from './research'
-import { readRows, round } from './rounds'
+import { round } from './rounds'
+import { contentRows } from './content-scope'
 
 const schedule = z.object({
   start: date.default(() => Date.now()),
@@ -66,7 +67,7 @@ function prepare(ctx: Ctx, b: Batch) {
           .map((v) => v.qid)
       : [],
   )
-  const rows = new Map((session ? readRows(ctx, session) : []).map((row) => [row.qid, row]))
+  const rows = new Map((session ? contentRows(ctx, session) : []).map((row) => [row.qid, row]))
   const latest = new Map<string, ReturnType<typeof decisions>[number]>()
   for (const d of session ? decisions(ctx) : []) {
     if (d.rid === b.rid && !latest.has(d.qid)) latest.set(d.qid, d)

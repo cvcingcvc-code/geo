@@ -7,6 +7,7 @@ export function paidOpen(db: Store) {
   return (
     db.realm === 'live' &&
     process.env.PAUSE_PAID !== 'true' &&
+    db.storage().ok &&
     db.count('SELECT paused n FROM spending_guard WHERE singleton=1') === 0
   )
 }

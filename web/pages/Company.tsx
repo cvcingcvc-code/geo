@@ -243,14 +243,21 @@ export function Company() {
                     {m.displayName} · {m.role === 'admin' ? '企业管理员' : roles[m.role]}
                     <small>{m.username}</small>
                   </span>
-                  {!session.demo && !!session.user?.admin && (m.role === 'operator' || m.role === 'admin') && (
-                    <Action className="small" run={async () => {
-                      const enabled = m.role !== 'admin'
-                      if (!confirm('调整本企业管理权限将使该成员的旧会话失效，确定继续？')) return
-                      await request('/projects/' + p.id + '/delegate', { id: m.id, enabled })
-                      await reload()
-                    }}>{m.role === 'admin' ? '解除管理' : '设为企业管理员'}</Action>
-                  )}
+                  {!session.demo &&
+                    !!session.user?.admin &&
+                    (m.role === 'operator' || m.role === 'admin') && (
+                      <Action
+                        className="small"
+                        run={async () => {
+                          const enabled = m.role !== 'admin'
+                          if (!confirm('调整本企业管理权限将使该成员的旧会话失效，确定继续？')) return
+                          await request('/projects/' + p.id + '/delegate', { id: m.id, enabled })
+                          await reload()
+                        }}
+                      >
+                        {m.role === 'admin' ? '解除管理' : '设为企业管理员'}
+                      </Action>
+                    )}
                   {!session.demo && (m.role !== 'admin' || !!session.user?.admin) && (
                     <Action
                       className="small"
@@ -316,7 +323,11 @@ export function Company() {
             <Field
               name="mode"
               label="账号来源"
-              options={session.user?.admin ? { new: '创建独立账号', existing: '授权已有账号' } : { new: '创建独立账号' }}
+              options={
+                session.user?.admin
+                  ? { new: '创建独立账号', existing: '授权已有账号' }
+                  : { new: '创建独立账号' }
+              }
               onChange={(s) => binding(s === 'existing')}
             />
             <Field name="username" label="登录账号" required autoComplete="off" />

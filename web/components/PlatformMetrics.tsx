@@ -51,14 +51,25 @@ function Metrics({ path }: { path: string }) {
   return (
     <div className="stack" aria-live="polite">
       <div className="row">
-        <Tag>第 {data.no} 轮 · {entries[data.entry]}</Tag>
-        <Tag>{data.scope === 'formal' ? '正式题库' : '探索题库'}第 {data.version} 版</Tag>
-        <Tag>{data.region} · {data.strategy}</Tag>
+        <Tag>
+          第 {data.no} 轮 · {entries[data.entry]}
+        </Tag>
+        <Tag>
+          {data.scope === 'formal' ? '正式题库' : '探索题库'}第 {data.version} 版
+        </Tag>
+        <Tag>
+          {data.region} · {data.strategy}
+        </Tag>
         <Button onClick={reload}>更新统计</Button>
       </div>
       <div className="muted" style={{ overflowWrap: 'anywhere' }}>
-        登记模型 {data.models || '版本待核实'} · 计划 {fmt(data.starts, true)} 至 {fmt(data.ends, true)}（北京时间）
-        {data.valid > 0 && <div>有效采样 {fmt(data.earliest, true)} 至 {fmt(data.latest, true)}</div>}
+        登记模型 {data.models || '版本待核实'} · 计划 {fmt(data.starts, true)} 至 {fmt(data.ends, true)}
+        （北京时间）
+        {data.valid > 0 && (
+          <div>
+            有效采样 {fmt(data.earliest, true)} 至 {fmt(data.latest, true)}
+          </div>
+        )}
       </div>
       <div className="grid4">
         {[
@@ -89,7 +100,9 @@ function Metrics({ path }: { path: string }) {
                     ) : (
                       <>
                         <strong>{percent(rate.numerator, rate.denominator)}</strong>
-                        <span className="muted">{rate.numerator} / {rate.denominator}</span>
+                        <span className="muted">
+                          {rate.numerator} / {rate.denominator}
+                        </span>
                       </>
                     )}
                   </div>
@@ -100,46 +113,79 @@ function Metrics({ path }: { path: string }) {
               )
             })}
           </div>
-          {!!data.valid && <div>
-            品牌提及中的明确态度 · 推荐 {tone.positive} 答 · 反对 {tone.negative} 答 · 未判定 {tone.unclassified} 答
-          </div>}
+          {!!data.valid && (
+            <div>
+              品牌提及中的明确态度 · 推荐 {tone.positive} 答 · 反对 {tone.negative} 答 · 未判定{' '}
+              {tone.unclassified} 答
+            </div>
+          )}
         </>
       )}
       <div className="box">
         <b>{delta.previous === null ? '覆盖变化' : '与同入口第 ' + delta.previous + ' 轮比较'}</b>
-        <p>可比 {delta.comparable} 题 · 不可比 {delta.incomparable} 题</p>
+        <p>
+          可比 {delta.comparable} 题 · 不可比 {delta.incomparable} 题
+        </p>
         {delta.reason ? (
           <div className="muted">{delta.reason}，暂无可比变化。</div>
         ) : (
-          <div>新增 {delta.gained} 题 · 丢失 {delta.lost} 题 · 净增 {delta.net} 题</div>
+          <div>
+            新增 {delta.gained} 题 · 丢失 {delta.lost} 题 · 净增 {delta.net} 题
+          </div>
         )}
       </div>
       {billing && (
         <div>
           检测费用 {cost(billing.actualCents)} · 每份有效报告 {cost(billing.perReportCents)}
           <div className="muted">
-            共 {billing.calls} 笔预占，待核账 {billing.pending} 笔。所选样本全部有效且正式报告封存后计算单份成本。
+            共 {billing.calls} 笔预占，待核账 {billing.pending}{' '}
+            笔。所选样本全部有效且正式报告封存后计算单份成本。
           </div>
         </div>
       )}
       <details>
         <summary>统计口径与缺失值</summary>
-        <p>每题每平台计一次。失败和未完成不计入品牌未提及。检测有效率按有证据的实际检测计算，其他比例以适用的有效回答为分母。官网与第三方可同答引用。</p>
-        <p>两轮所选平台都有效且采样条件一致时，至少一个平台提及就算该题覆盖。数据不足、未授权或未核账显示“—”。品牌曝光变化不能证明成交变化。</p>
+        <p>
+          每题每平台计一次。失败和未完成不计入品牌未提及。检测有效率按有证据的实际检测计算，其他比例以适用的有效回答为分母。官网与第三方可同答引用。
+        </p>
+        <p>
+          两轮所选平台都有效且采样条件一致时，至少一个平台提及就算该题覆盖。数据不足、未授权或未核账显示“—”。品牌曝光变化不能证明成交变化。
+        </p>
       </details>
     </div>
   )
 }
 
 function Selector() {
-  const { state: { rows, round, queue }, route: { pid } } = useApp()
-  const observed = platforms.filter((p) => rows.some((row) => row.meta[p].count > 0 && !row.meta[p].limited))
-  const available = platforms.filter((p) => round?.entry !== 'api' || observed.includes(p) || queue.connections[p].bound)
+  const {
+    state: { rows, round, queue },
+    route: { pid },
+  } = useApp()
+  const observed = platforms.filter((p) =>
+    rows.some((row) => row.meta[p].count > 0 && !row.meta[p].limited),
+  )
+  const available = platforms.filter(
+    (p) => round?.entry !== 'api' || observed.includes(p) || queue.connections[p].bound,
+  )
   const [selection, choose] = useState<Platform[] | null>(null)
-  const selected = available.filter((p) => (selection ?? (observed.length ? observed : available)).includes(p))
+  const selected = available.filter((p) =>
+    (selection ?? (observed.length ? observed : available)).includes(p),
+  )
   if (!round) return null
-  const path = '/projects/' + encodeURIComponent(pid) + '/metrics/' + encodeURIComponent(round.id) + '?platforms=' + selected.join(',')
-  const version = rows.map((row) => selected.map((p) => row.meta[p].selected + ':' + row.cells[p] + ':' + row.meta[p].available).join(',')).join('|')
+  const path =
+    '/projects/' +
+    encodeURIComponent(pid) +
+    '/metrics/' +
+    encodeURIComponent(round.id) +
+    '?platforms=' +
+    selected.join(',')
+  const version = rows
+    .map((row) =>
+      selected
+        .map((p) => row.meta[p].selected + ':' + row.cells[p] + ':' + row.meta[p].available)
+        .join(','),
+    )
+    .join('|')
   return (
     <Card title="按平台查看检测效果" extra={<Tag>独立统计</Tag>}>
       <p className="muted">本页按所选平台计算，四平台正式验收结果保持原口径。</p>
@@ -150,24 +196,35 @@ function Selector() {
               type="checkbox"
               disabled={!available.includes(p)}
               checked={selected.includes(p)}
-              onChange={(e) => choose(e.target.checked ? [...selected, p] : selected.filter((x) => x !== p))}
+              onChange={(e) =>
+                choose(e.target.checked ? [...selected, p] : selected.filter((x) => x !== p))
+              }
             />
-            {platformNames[p]}{!available.includes(p) && '（暂无样本）'}
+            {platformNames[p]}
+            {!available.includes(p) && '（暂无样本）'}
           </label>
         ))}
       </div>
       {selected.length ? (
         <Metrics key={path + ':' + version + ':' + round.sealed} path={path} />
       ) : (
-        <p role="status">{available.length ? '请勾选至少一个平台。' : '暂无可统计的平台，请核对授权和模型配置。'}</p>
+        <p role="status">
+          {available.length ? '请勾选至少一个平台。' : '暂无可统计的平台，请核对授权和模型配置。'}
+        </p>
       )}
     </Card>
   )
 }
 
 export default function PlatformMetrics() {
-  const { ready, client, route, state: { role, round } } = useApp()
-  if (import.meta.env.MODE === 'netlify' || !ready || !round || !route.pid || round.pid !== route.pid) return null
+  const {
+    ready,
+    client,
+    route,
+    state: { role, round },
+  } = useApp()
+  if (import.meta.env.MODE === 'netlify' || !ready || !round || !route.pid || round.pid !== route.pid)
+    return null
   if (client && (!round.sealed || round.scope !== 'formal')) return null
   return <Selector key={[route.pid, round.id, role].join(':')} />
 }

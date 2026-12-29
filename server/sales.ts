@@ -467,6 +467,18 @@ function post(db: Store, user: User, body: unknown) {
     )
     ensure(!lead.order_id || order === lead.order_id, '已有订单关联，禁止覆盖', 409)
     ensure([bill.company, bill.brand].includes(lead.company), '企业或品牌不匹配，请核对订单')
+    ensure(
+      !db.get(
+        `SELECT 1 FROM sales_conversions
+         WHERE (lead=? AND order_id<>?) OR (order_id=? AND lead IS NOT ?)`,
+        id,
+        order,
+        order,
+        id,
+      ),
+      '线索与原转单记录不一致，已撤回的转单也不能重新绑定',
+      409,
+    )
     const stage = bill.status === 'paid' ? '已成交' : '已签约'
     db.run('UPDATE sales_leads SET order_id=?,stage=?,revision=revision+1 WHERE id=?', order, stage, id)
     audit(db, null, user.id, '确认已签合同并绑定订单', id + '/' + order)

@@ -82,7 +82,10 @@ test('证据过期、分析撤权、损坏、歧义不参与分母，无有效�
   assert.equal(view().rates.mention.ratio, 0)
   db.run("UPDATE attempts SET policy=json_set(policy,'$.analyze',json('false')) WHERE cell=?", second)
   assert.equal(view().rates.mention.ratio, null)
-  db.run("UPDATE attempts SET policy=json_set(policy,'$.analyze',json('true')),digest='x' WHERE cell=?", second)
+  db.run(
+    "UPDATE attempts SET policy=json_set(policy,'$.analyze',json('true')),digest='x' WHERE cell=?",
+    second,
+  )
   assert.equal(view().valid, 0)
   db.run('UPDATE attempts SET expires=? WHERE cell=?', Date.now() - 1, first)
   assert.equal(view().actual, 0)
@@ -111,7 +114,11 @@ test('相邻正式轮只有所选平台证据均完整且模型和地区一致�
   assert.equal(delta(d).net, null)
   assert.equal(delta(e).net, null)
   assert.equal(platformMetrics(operator, b, ['doubao', 'qwen']).delta.incomparable, 1)
-  db.run('UPDATE attempts SET expires=? WHERE cell IN (SELECT id FROM cells WHERE rid=?)', Date.now() - 1, a)
+  db.run(
+    'UPDATE attempts SET expires=? WHERE cell IN (SELECT id FROM cells WHERE rid=?)',
+    Date.now() - 1,
+    a,
+  )
   assert.equal(delta(b).net, null)
 })
 

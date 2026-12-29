@@ -1,5 +1,5 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { readFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync, existsSync, statfsSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 
@@ -65,6 +65,18 @@ export class Store {
       if (realmRow) ensure(realmRow.name === realm, '禁止混用演示库和正式库')
       else this.run('INSERT INTO realm VALUES (?)', realm)
     })
+  }
+  storage() {
+    const value = process.env.GEO_MIN_FREE_MB ?? '256'
+    const minimum = /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null
+    if (this.path === ':memory:') return { free: null, minimum, ok: true }
+    try {
+      const { bavail, bsize } = statfsSync(dirname(this.path))
+      const free = Math.floor((bavail * bsize) / 1048576)
+      return { free, minimum, ok: minimum !== null && free >= minimum }
+    } catch {
+      return { free: null, minimum, ok: false }
+    }
   }
   get<T>(sql: string, ...args: Param[]): T | undefined {
     return this.sql.prepare(sql).get(...args) as T | undefined

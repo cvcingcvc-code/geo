@@ -66,6 +66,7 @@ export function intersect(frozen: Policy, current: Policy): Policy {
 }
 export function saveRule(ctx: Ctx, body: unknown) {
   allow(ctx, 'admin')
+  ensure(ctx.db.realm === 'demo' || ctx.user.admin === 1, '需平台管理员确认供应商授权和留存范围', 403)
   const { entry, platform, config } = z
     .object({ entry: entrySchema, platform: z.enum(platforms), config: ruleSchema })
     .parse(body)

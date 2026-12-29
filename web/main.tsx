@@ -225,6 +225,12 @@ function App() {
     const current = ++generation.current
     let next = await request<Identity>('/session')
     if (generation.current !== current) return
+    if (!portable && !next.user && !next.demoEnabled && location.pathname === '/' && !location.hash) {
+      const source = new URLSearchParams(location.search).get('from') || ''
+      const known = ['小红书', '企业微信', '线下', '转介绍'].includes(source)
+      location.replace('/quick' + (known ? '?from=' + encodeURIComponent(source) : ''))
+      return
+    }
     const atLogin = location.pathname === '/login' || (portable && location.pathname === '/login/')
     if (
       !next.user &&

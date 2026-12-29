@@ -477,7 +477,9 @@ export function Diagnosis() {
                     </span>
                     <div className="diag-platform-meta">
                       <strong>{platform.name}</strong>
-                      <span className="diag-status-badge">{session.demo ? platform.statusLabel : state.queue.connections[platform.id].status}</span>
+                      <span className="diag-status-badge">
+                        {session.demo ? platform.statusLabel : state.queue.connections[platform.id].status}
+                      </span>
                     </div>
                   </div>
                 )

@@ -1,3 +1,4 @@
+import { contentScopeState, signContent } from './services/content-scope'
 import { showcase } from './services/showcase'
 import { importEvidence } from './services/intake'
 import { samplingProgress } from './services/progress'
@@ -81,6 +82,7 @@ const commands: Record<string, (ctx: Ctx, body: unknown) => string> = {
   添加候选: addQuestion,
   导入候选: importCSV,
   词条处理: transition,
+  签认内容平台: signContent,
   保存决策: decide,
   生成文稿: generate,
   修订文稿: revise,
@@ -192,6 +194,7 @@ export function workspace(ctx: Ctx, query: Record<string, string>) {
     renewals: renewals(ctx),
     queue: queueState(ctx),
     ...snapshot,
+    contentScope: contentScopeState(ctx, snapshot.round),
     progress: samplingProgress(ctx, snapshot),
     ...delivery(ctx),
     decisions: decisions(ctx),

@@ -27,6 +27,8 @@ const tierLabels: Record<ConsultationLead['tier'], string> = {
 export function DiagnosisTiersView() {
   const { state, ops, act, handle, session } = useApp()
   const pid = state?.project.id || ''
+  const billing = ops && (session.demo || !!session.user?.admin)
+  const [receipts, setReceipts] = useState<Record<string, string>>({})
 
   // --- 会员权益与本地订单/核销 ---
   const [membershipState, setMembershipState] = useState<MembershipState | null>(null)
@@ -105,7 +107,7 @@ export function DiagnosisTiersView() {
           paymentChannel: 'offline_contract',
           note: orderNote,
         },
-        '已创建本地对公/合同订单，请由运营凭合同号或流水号核销开通',
+        '已创建本地对公/合同订单，请由平台管理员凭合同号或流水号核销开通',
       )
       setOrderYuan('')
       setOrderNote('')
@@ -123,9 +125,20 @@ export function DiagnosisTiersView() {
       handle(new Error('请先填写合同编号或银行对公流水号（至少 2 字）'))
       return
     }
+    const order = membershipState?.orders.find((item) => item.id === orderId)
+    if (!order) return
+    const raw = receipts[orderId]?.trim() || ''
+    const amountFen = order.amountFen || Math.round(Number(raw) * 100)
+    if (!session.demo && order.tier !== 'trial') {
+      if ((!order.amountFen && !/^\d{1,7}(?:\.\d{1,2})?$/.test(raw)) || amountFen < 1 || amountFen > 100000000) {
+        handle(new Error('请核实银行实际到账金额，最多两位小数'))
+        return
+      }
+    }
+    if (!session.demo && !confirm('已核对公司对公账户实际到账 ' + (amountFen / 100).toFixed(2) + ' 元及凭证？')) return
     setActingOrderId(orderId)
     try {
-      await act('确认收款开通', { id: orderId, contractRef: ref }, '已核销收款并激活/顺延会员权益')
+      await act('确认收款开通', { id: orderId, contractRef: ref, amountFen }, '已核销收款并激活/顺延会员权益')
       loadMembership()
     } catch (err) {
       handle(err)
@@ -135,6 +148,7 @@ export function DiagnosisTiersView() {
   }
 
   async function handleCancelOrder(orderId: string, isPaid: boolean) {
+    if (!session.demo && !confirm(isPaid ? '已线下完成退款并留存凭据？将重新核算权益。' : '确认取消待收款订单？')) return
     setActingOrderId(orderId)
     try {
       await act(
@@ -383,7 +397,7 @@ export function DiagnosisTiersView() {
           </div>
           <div className="diag-wizard-footer">
             <small>
-              创建后进入「待核销收款」状态，由运营凭合同号或银行流水确认后自动激活/顺延会员权益。
+              创建后进入「待核销收款」状态，由平台管理员凭合同号或银行流水确认后自动激活/顺延会员权益。
             </small>
             <Button type="submit" className="primary" disabled={creatingOrder}>
               <Receipt size={14} />
@@ -421,8 +435,18 @@ export function DiagnosisTiersView() {
                   </div>
                   {ord.note && <div className="diag-evidence-tip">备注：{ord.note}</div>}
 
-                  {ops && ord.status === 'pending_payment' && (
+                  {billing && ord.status === 'pending_payment' && (
                     <div className="diag-lead-follow">
+                      {!session.demo && !ord.amountFen && ord.tier !== 'trial' && (
+                        <input
+                          aria-label="实际到账金额（元）"
+                          placeholder="请填写实际到账金额（元）"
+                          inputMode="decimal"
+                          maxLength={10}
+                          value={receipts[ord.id] || ''}
+                          onChange={(event) => setReceipts({ ...receipts, [ord.id]: event.target.value })}
+                        />
+                      )}
                       <input
                         aria-label={`核销凭证 ${ord.id}`}
                         placeholder="输入合同编号或银行流水号（如 HT-2026-001）"
@@ -448,7 +472,7 @@ export function DiagnosisTiersView() {
                     </div>
                   )}
 
-                  {ops && ord.status === 'paid' && (
+                  {billing && ord.status === 'paid' && (
                     <div className="diag-lead-follow">
                       <Button
                         className="small"

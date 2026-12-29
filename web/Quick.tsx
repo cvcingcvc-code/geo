@@ -4,7 +4,7 @@ import type { QuickPreview, QuickResult } from '../server/quick'
 import { errorText, fmt, request } from './api'
 import './quick.css'
 
-type Opening = { industries: string[]; enabled: boolean; leadReady: boolean; notice: string }
+type Opening = { privacy: string | null; industries: string[]; enabled: boolean; leadReady: boolean; notice: string }
 const phases = {
   queued: '等待执行',
   running: '检测中',
@@ -41,12 +41,19 @@ function Report({ task }: { task: QuickResult }) {
         <h2>{task.company}</h2>
         <strong role="status">{phases[task.state]}</strong>
       </div>
-      <p>{[task.legal, task.industry, task.specialty, task.city, task.domain, fmt(task.created, true)].filter(Boolean).join(' · ')}</p>
+      <p>
+        {[task.legal, task.industry, task.specialty, task.city, task.domain, fmt(task.created, true)]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
       {pending && <progress value={task.answers.length} max={3} aria-label="已处理问题数" />}
       {task.note && <p className="q-alert">{task.note}</p>}
       {task.model && <p>本次模型 {task.model} · 独立新会话 · 强制联网</p>}
       {task.answers.length > 0 && (
-        <p>计划 3 题 · 已返回 {task.answers.length} 题 · 有效 {task.valid} 题 · 待核实 {task.answers.length - task.valid} 题。回答由 AI 生成，请核实原始来源。</p>
+        <p>
+          计划 3 题 · 已返回 {task.answers.length} 题 · 有效 {task.valid} 题 · 待核实{' '}
+          {task.answers.length - task.valid} 题。回答由 AI 生成，请核实原始来源。
+        </p>
       )}
       {task.valid ? (
         <>
@@ -153,7 +160,9 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
                 <input type="checkbox" required />
                 我同意基连互动使用我的手机号和企业名称联系我，跟进本次复核申请。
               </label>
-              <button className="q-primary" disabled={busy}>提交复核申请</button>
+              <button className="q-primary" disabled={busy}>
+                提交复核申请
+              </button>
             </form>
           )}
           <button
@@ -284,30 +293,51 @@ export default function Quick() {
   return (
     <div className="quick-page">
       <div className="q-top">
-        <a href="/quick"><Globe2 size={24} /> 基连互动</a>
-        <a href="/login">企业登录 <ArrowRight size={15} /></a>
+        <a href="/quick">
+          <Globe2 size={24} /> 基连互动
+        </a>
+        <a href="/login">
+          企业登录 <ArrowRight size={15} />
+        </a>
       </div>
       <div className="q-wrap">
         {!task && !plan && (
           <div className="q-heading">
             <strong>企业 AI 可见度初查</strong>
-            <h1>当客户向 AI 提问时，<br />能找到你的企业吗？</h1>
+            <h1>
+              当客户向 AI 提问时，
+              <br />
+              能找到你的企业吗？
+            </h1>
             <p>从 3 个常见采购场景出发，查看品牌提及、同行信息与 AI 引用的来源。</p>
           </div>
         )}
         {message && <p role="alert">{message}</p>}
         {(!opening || retry) && !busy && (
-          <button className="q-link" onClick={() => location.reload()}>重新连接</button>
+          <button className="q-link" onClick={() => location.reload()}>
+            重新连接
+          </button>
         )}
         {task ? (
           <>
             <Report task={task} />
-            {opening?.leadReady && <Consultation key={task.id} id={task.id} saved={(task as {receipt?:string}).receipt} />}
+            {opening?.leadReady && (
+              <Consultation key={task.id} id={task.id} saved={(task as { receipt?: string }).receipt} />
+            )}
             <div className="q-row">
-              <button className="q-link" onClick={() => { reset(); setCompany('') }} disabled={busy}>
+              <button
+                className="q-link"
+                onClick={() => {
+                  reset()
+                  setCompany('')
+                }}
+                disabled={busy}
+              >
                 查询其他企业
               </button>
-              <button className="q-link" onClick={remove} disabled={busy}>删除本次初查记录</button>
+              <button className="q-link" onClick={remove} disabled={busy}>
+                删除本次初查记录
+              </button>
             </div>
           </>
         ) : (
@@ -333,27 +363,56 @@ export default function Quick() {
                 <p className="q-notice">
                   仅支持企业。请勿输入个人姓名或联系方式。先在本站确认主体，确认前不请求外部模型。
                 </p>
-                {opening && !opening.enabled && <p className="q-alert">自动检测暂未开放，可免费预览问题清单。</p>}
+                {opening && !opening.enabled && (
+                  <p className="q-alert">自动检测暂未开放，可免费预览问题清单。</p>
+                )}
                 <div className="q-benefits">
-                  <div><CircleHelp /><h3>客户会怎么问</h3><p>从选型、对比、案例出发，问题中不预先点名。</p></div>
-                  <div><FileSearch /><h3>回答依据是什么</h3><p>检索来源与正文引用分开展示，缺证据就标为待核实。</p></div>
-                  <div><ShieldCheck /><h3>哪些地方值得改</h3><p>核对缺失的企业事实，自愿申请进一步复核。</p></div>
+                  <div>
+                    <CircleHelp />
+                    <h3>客户会怎么问</h3>
+                    <p>从选型、对比、案例出发，问题中不预先点名。</p>
+                  </div>
+                  <div>
+                    <FileSearch />
+                    <h3>回答依据是什么</h3>
+                    <p>检索来源与正文引用分开展示，缺证据就标为待核实。</p>
+                  </div>
+                  <div>
+                    <ShieldCheck />
+                    <h3>哪些地方值得改</h3>
+                    <p>核对缺失的企业事实，自愿申请进一步复核。</p>
+                  </div>
                 </div>
               </>
             ) : (
               <section className="q-sheet">
-                <button type="button" className="q-link" disabled={busy} onClick={reset}>修改名称</button>
+                <button type="button" className="q-link" disabled={busy} onClick={reset}>
+                  修改名称
+                </button>
                 <h2>{plan.company}</h2>
                 {confirmPlan ? (
                   <>
                     <div className="q-row">
-                      <p>{[plan.legal, plan.industry, plan.specialty, plan.city, plan.domain].filter(Boolean).join(' · ')}</p>
-                      <button type="button" className="q-link" disabled={busy} onClick={() => setConfirmPlan(false)}>
+                      <p>
+                        {[plan.legal, plan.industry, plan.specialty, plan.city, plan.domain]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      <button
+                        type="button"
+                        className="q-link"
+                        disabled={busy}
+                        onClick={() => setConfirmPlan(false)}
+                      >
                         修正行业或地区
                       </button>
                     </div>
                     <h3>将分别核对以下三个问题</h3>
-                    <ol>{plan.questions.map((q) => <li key={q}>{q}</li>)}</ol>
+                    <ol>
+                      {plan.questions.map((q) => (
+                        <li key={q}>{q}</li>
+                      ))}
+                    </ol>
                     <p>
                       初查仅匹配您填写的名称或全称。行业按关键词初选，地区、官网和主营细分只在本站辅助判断。
                       基连互动在本浏览器会话对应的服务端保存企业资料及初查记录 24 小时，可主动删除。
@@ -377,27 +436,54 @@ export default function Quick() {
                 ) : (
                   <>
                     <p>{plan.need || '请核对主体资料'}</p>
-                    <label>所属行业
-                      <select name="industry" defaultValue={plan.industry}>
-                        <option value="">按名称或主营细分匹配</option>
-                        {opening?.industries.map((i) => <option key={i}>{i}</option>)}
+                    <label>
+                      所属行业
+                      <select aria-label="所属行业" name="industry" defaultValue={plan.industry}>
+                        <option value="">按名称或业务描述匹配</option>
+                        {opening?.industries.map((i) => (
+                          <option key={i}>{i}</option>
+                        ))}
                       </select>
                     </label>
-                    <label>主营细分（可选）
-                      <input name="specialty" defaultValue={plan.specialty} placeholder="例如工业自动化" maxLength={24} />
+                    <label>
+                      主营细分（可选）
+                      <input
+                        name="specialty"
+                        defaultValue={plan.specialty}
+                        placeholder="例如工业自动化"
+                        maxLength={24}
+                      />
                     </label>
-                    <label>同名企业全称（可选）
-                      <input name="legal" defaultValue={plan.legal} placeholder="填写品牌对应的企业全称" maxLength={80} />
+                    <label>
+                      同名企业全称（可选）
+                      <input
+                        name="legal"
+                        defaultValue={plan.legal}
+                        placeholder="填写品牌对应的企业全称"
+                        maxLength={80}
+                      />
                     </label>
-                    <label>所在城市<input name="city" defaultValue={plan.city} placeholder="例如上海" /></label>
-                    <label>企业官网域名<input name="domain" defaultValue={plan.domain} placeholder="example.com" /></label>
-                    <button className="q-primary" disabled={busy}>预览检测问题</button>
+                    <label>
+                      所在城市
+                      <input name="city" defaultValue={plan.city} placeholder="例如上海" />
+                    </label>
+                    <label>
+                      企业官网域名
+                      <input name="domain" defaultValue={plan.domain} placeholder="example.com" />
+                    </label>
+                    <button className="q-primary" disabled={busy}>
+                      预览检测问题
+                    </button>
                   </>
                 )}
               </section>
             )}
           </form>
         )}
+        <footer className="q-notice">
+          初查资料保存 24 小时。自愿提交的咨询单独保存 90 天。删除初查前可先撤回咨询。
+          {opening?.privacy && <span> 查询、更正或申请删除请联系 {opening.privacy}。</span>}
+        </footer>
       </div>
     </div>
   )

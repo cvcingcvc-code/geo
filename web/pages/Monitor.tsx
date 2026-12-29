@@ -463,7 +463,7 @@ export function Permissions() {
                   单次费用上界: item.unitCents === null ? '未知' : '¥' + (item.unitCents / 100).toFixed(2),
                 }}
               />
-              {!session.demo && <Button onClick={() => set(p)}>配置授权</Button>}
+              {!session.demo && !!session.user?.admin && <Button onClick={() => set(p)}>配置授权</Button>}
             </Card>
           )
         })}

@@ -30,9 +30,17 @@ test('全站上限、生成分账、重复预占、跨日重置、紧急暂停�
     pauseSpending(db, root, false)
     assert.equal(paidOpen(db), true)
     const now = Date.now()
-    db.run('INSERT INTO public_costs(call,cents,created) VALUES(?,?,?),(?,?,?)', 'one',1,now,'two',1,now)
-    assert.equal(assistantSlot(db,now),false)
-    assert.equal(assistantSlot(db,now+1001),true)
+    db.run(
+      'INSERT INTO public_costs(call,cents,created) VALUES(?,?,?),(?,?,?)',
+      'one',
+      1,
+      now,
+      'two',
+      1,
+      now,
+    )
+    assert.equal(assistantSlot(db, now), false)
+    assert.equal(assistantSlot(db, now + 1001), true)
     process.env.SITE_DAILY_CENTS = 'invalid'
     assert.throws(() => checkCeiling(db, 'detection', 1))
     assert.throws(() => reservePublic(db, 'outside-tx', 1))

@@ -153,8 +153,25 @@ export function createBillingOrder(ctx: Ctx, body: unknown): string {
   return id
 }
 
-export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
+// 核销或退款即使在同一毫秒内恢复了原始起止日，也不能让旧审批重新生效。
+function changedAfterGrant(ctx: Ctx, now: number) {
+  const grant = ctx.db.get<{ created: number }>(
+    'SELECT created FROM service_grants WHERE pid=? ORDER BY revision DESC LIMIT 1',
+    ctx.pid,
+  )
+  return grant ? Math.max(now, grant.created + 1) : now
+}
+
+function requireBillingAuthority(ctx: Ctx) {
   operations(ctx)
+  if (ctx.db.realm !== 'live') return
+  if (contractRequired(ctx) || ctx.db.get('SELECT 1 FROM service_grants WHERE pid=? LIMIT 1', ctx.pid)) {
+    ensure(ctx.user.admin === 1, '仅平台管理员可核销、取消或登记退款', 403)
+  }
+}
+
+export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
+  requireBillingAuthority(ctx)
   const parsed = z
     .object({
       id: z.string().min(1),
@@ -240,13 +257,13 @@ export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
     startedAt,
     expiresAt,
     ctx.user.id,
-    now,
+    changedAfterGrant(ctx, now),
   )
   return order.id
 }
 
 export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
-  operations(ctx)
+  requireBillingAuthority(ctx)
   const parsed = z
     .object({
       id: z.string().min(1),
@@ -285,7 +302,7 @@ export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
       ctx.db.run(
         "UPDATE project_memberships SET status='suspended', updated_by=?, updated_at=? WHERE pid=?",
         ctx.user.id,
-        now,
+        changedAfterGrant(ctx, now),
         ctx.pid,
       )
     } else {
@@ -305,7 +322,7 @@ export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
         `UPDATE project_memberships SET tier=?,status=?,question_limit=?,competitor_limit=?,brand_limit=?,
          started_at=?,expires_at=?,updated_by=?,updated_at=? WHERE pid=?`,
         restored.id,ends<=now?'expired':'active',restored.questionLimit,restored.competitorLimit,
-        restored.brandLimit,started,ends,ctx.user.id,now,ctx.pid,
+        restored.brandLimit,started,ends,ctx.user.id,changedAfterGrant(ctx, now),ctx.pid,
       )
     }
   }
@@ -350,13 +367,13 @@ export function assertEntitlement(
     ensure(!contractRequired(ctx),'项目未核准合同权益，请管理员确认',403)
     return
   }
-  const m=ctx.db.one<{tier:string;status:string;started_at:number;expires_at:number;question_limit:number}>(
-    'SELECT tier,status,started_at,expires_at,question_limit FROM project_memberships WHERE pid=?',ctx.pid)
+  const m=ctx.db.one<{tier:string;status:string;started_at:number;expires_at:number;updated_at:number;question_limit:number}>(
+    'SELECT tier,status,started_at,expires_at,updated_at,question_limit FROM project_memberships WHERE pid=?',ctx.pid)
   const now=Date.now()
   ensure(m.status==='active' && m.started_at<=now && now<m.expires_at && now<grant.ends,
     '服务已暂停或到期，请核对续费与权益',403)
-  ensure(grant.tier===m.tier && grant.starts===m.started_at && grant.ends===m.expires_at,
-    '套餐或服务期变化，请重新核准合同权益',403)
+  ensure(grant.tier===m.tier && grant.starts===m.started_at && grant.ends===m.expires_at && grant.created>=m.updated_at,
+    '账务、套餐或服务期变化，请重新核准合同权益',403)
   if(action==='questions'){
     ensure(typeof value==='number' && value>0 && value<=m.question_limit, '本轮题数超过合同套餐限额',403)
     return

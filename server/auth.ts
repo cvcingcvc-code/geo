@@ -221,8 +221,12 @@ export function delegate(ctx: Ctx, body: unknown) {
   ensure(db.realm === 'live' && user.admin === 1, '仅平台管理员可授权企业管理员', 403)
   const { id, enabled } = z.object({ id: required(), enabled: z.boolean() }).strict().parse(body)
   db.transaction(() => {
-    ensure(db.get("SELECT 1 FROM members WHERE pid=? AND uid=? AND role='operator'", pid, id), '请选择本企业运营')
-    if (enabled) db.run('INSERT OR IGNORE INTO project_admins VALUES(?,?,?,?)', pid, id, user.id, Date.now())
+    ensure(
+      db.get("SELECT 1 FROM members WHERE pid=? AND uid=? AND role='operator'", pid, id),
+      '请选择本企业运营',
+    )
+    if (enabled)
+      db.run('INSERT OR IGNORE INTO project_admins VALUES(?,?,?,?)', pid, id, user.id, Date.now())
     else db.run('DELETE FROM project_admins WHERE pid=? AND uid=?', pid, id)
     db.run('DELETE FROM sessions WHERE uid=?', id)
     audit(db, pid, user.id, enabled ? '设为企业管理员' : '解除企业管理员', id)
@@ -234,8 +238,11 @@ export function revoke(ctx: Ctx, body: unknown) {
   const { db, pid } = ctx
   ensure(db.realm === 'live', '演示库使用内置角色')
   const { id } = z.object({ id: required() }).parse(body)
-  ensure(ctx.user.admin || !db.get('SELECT 1 FROM project_admins WHERE pid=? AND uid=?', pid, id),
-    '请由平台管理员解除该授权', 403)
+  ensure(
+    ctx.user.admin || !db.get('SELECT 1 FROM project_admins WHERE pid=? AND uid=?', pid, id),
+    '请由平台管理员解除该授权',
+    403,
+  )
   ensure(db.run('DELETE FROM members WHERE pid=? AND uid=?', pid, id).changes, '成员不存在', 404)
   db.run('DELETE FROM sessions WHERE uid=?', id)
   return id

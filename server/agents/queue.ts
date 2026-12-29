@@ -63,6 +63,7 @@ function limits({ db, pid }: Ctx) {
 }
 export function saveLimits(ctx: Ctx, body: unknown) {
   allow(ctx, 'admin')
+  ensure(ctx.db.realm === 'demo' || ctx.user.admin === 1, '仅平台管理员可管理调用预算及核账', 403)
   const c = limitSchema.parse(body)
   ensure(!c.active || ctx.db.realm === 'live', '演示环境禁止付费调用')
   ctx.db.run(
@@ -104,6 +105,7 @@ function billing(ctx: Ctx) {
 }
 export function settle(ctx: Ctx, body: unknown) {
   allow(ctx, 'admin')
+  ensure(ctx.db.realm === 'demo' || ctx.user.admin === 1, '仅平台管理员可管理调用预算及核账', 403)
   const { db, pid, user } = ctx
   const input = z
     .object({
@@ -141,6 +143,7 @@ export function settle(ctx: Ctx, body: unknown) {
       input.id,
       pid,
     )
+  audit(db, pid, user.id, '核对企业模型账单', input.id)
   if (input.cents > row.cents) {
     db.run('UPDATE limits SET active=0,updated=? WHERE pid=?', now, pid)
     audit(db, pid, user.id, '实付超过预占，自动停用预算', input.id)
@@ -211,7 +214,7 @@ export function queueState(ctx: Ctx) {
         '$.provider.' + p,
         providerFingerprint(p),
       )
-    const latest = jobs.find((x) => x.platform === p && ['done','failed','uncertain'].includes(x.status))
+    const latest = jobs.find((x) => x.platform === p && ['done', 'failed', 'uncertain'].includes(x.status))
     const failed = jobs.some((x) => x.platform === p && ['failed', 'uncertain'].includes(x.status))
     return {
       bound: staff && bound,
@@ -357,7 +360,8 @@ function generationOn() {
     !!process.env.GENERATION_MODEL?.trim() &&
     !!val &&
     Number.isSafeInteger(Number(val)) &&
-    Number(val) >= 0 &&
+    process.env.GENERATION_MODEL?.trim() !== process.env.GENERATION_API_KEY?.trim() &&
+    Number(val) > 0 &&
     Number(val) <= 1000000
   )
 }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { access, delegate, insertUser, memberList, revoke, enroll } from '../server/auth'
 import { Store } from '../server/db'
 import { createProject } from '../server/services/enterprise'
+import { settle, saveLimits } from '../server/agents/queue'
+import { saveRule } from '../server/services/rules'
 import { pauseSpending } from '../server/spending'
 
 test('企业管理员仅本项目有效，不能再授权或接管其他企业与全站预算', async () => {
@@ -22,6 +24,9 @@ test('企业管理员仅本项目有效，不能再授权或接管其他企业�
     assert.throws(() => access(db, staff, b))
     assert.throws(() => delegate(manager, { id: staff.id, enabled: false }))
     assert.throws(() => pauseSpending(db, staff, true))
+    assert.throws(() => settle(manager, {}), /平台管理员/)
+    assert.throws(() => saveLimits(manager, {}), /平台管理员/)
+    assert.throws(() => saveRule(manager, {}), /平台管理员/)
     assert.throws(() => revoke(manager, { id: staff.id }))
     await assert.rejects(enroll(manager, { mode: 'existing', username: 'staff1', role: 'customer' }))
     delegate(ctx, { id: staff.id, enabled: false })

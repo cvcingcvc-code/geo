@@ -66,7 +66,9 @@ test('匿名初查按会话隔离，拒绝自选问题、缺少同意与同名�
     assert.equal((await a.post({ ...input, company: '青栀' })).statusCode, 400)
     assert.equal((await a.post({ ...input, company: '张三', city: '上海' })).statusCode, 400)
     const preview = (await a.post({ company }, '/preview')).json()
-    const alias = (await a.post({ company: '青栀', legal: company, specialty: '工业自动化' }, '/preview')).json()
+    const alias = (
+      await a.post({ company: '青栀', legal: company, specialty: '工业自动化' }, '/preview')
+    ).json()
     assert.equal(alias.industry, '工业设备')
     assert.equal(alias.need, '')
     assert.ok(!JSON.stringify(alias.questions).includes('青栀'))
@@ -89,7 +91,7 @@ test('匿名初查按会话隔离，拒绝自选问题、缺少同意与同名�
     const receipt = await a.post(lead, route)
     assert.ok(receipt.json().id)
     assert.equal((await a.read(task.id)).json().receipt, receipt.json().id)
-    assert.equal((await b.read(task.id)).statusCode,404)
+    assert.equal((await b.read(task.id)).statusCode, 404)
     assert.ok(!receipt.body.includes(lead.contact))
     assert.equal((await a.post(lead, route)).json().id, receipt.json().id)
     assert.equal((await a.post({}, route + '/revoke')).statusCode, 200)
@@ -141,7 +143,7 @@ test('三题单轮按题预占，合成回答与真实采样分开，失败不�
     const restricted = (await a.read(task.id)).json()
     assert.equal(restricted.state, 'review')
     assert.deepEqual(restricted.answers, [])
-    assert.equal(db.count("SELECT count(*) n FROM quick_tasks WHERE valid=2"), 1)
+    assert.equal(db.count('SELECT count(*) n FROM quick_tasks WHERE valid=2'), 1)
   } finally {
     await context.close()
   }

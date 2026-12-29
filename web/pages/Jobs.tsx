@@ -510,7 +510,7 @@ export function Jobs() {
           </>
         }
         extra={
-          role === 'admin' && (
+          role === 'admin' && (session.demo || !!session.user?.admin) && (
             <Button className="small" onClick={() => set('limits')}>
               <Settings2 />
               限额设置
@@ -551,7 +551,7 @@ export function Jobs() {
       <Card
         title="官方连接状态"
         extra={
-          role === 'admin' && (
+          role === 'admin' && (session.demo || !!session.user?.admin) && (
             <Button className="link" onClick={() => go('permissions')}>
               采样授权
             </Button>
@@ -564,7 +564,15 @@ export function Jobs() {
               <PlatformName p={p} />
               <Tag tone={q.connections[p].enabled ? 'good' : ''}>{q.connections[p].status}</Tag>
               <small>{q.connections[p].enabled ? '服务端已启用' : '未开放调用'} · 本地解析用例已提供</small>
-              {q.connections[p].lastChecked && <small>最近任务 {new Date(q.connections[p].lastChecked!).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {statuses[q.connections[p].lastOutcome!]}</small>}
+              {q.connections[p].lastChecked && (
+                <small>
+                  最近任务{' '}
+                  {new Date(q.connections[p].lastChecked!).toLocaleString('zh-CN', {
+                    timeZone: 'Asia/Shanghai',
+                  })}{' '}
+                  · {statuses[q.connections[p].lastOutcome!]}
+                </small>
+              )}
             </div>
           ))}
         </div>

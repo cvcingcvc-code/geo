@@ -32,7 +32,7 @@ test('匿名品牌初查展示本次问题，刷新恢复，换访客和换企�
   await expect(page.getByText(company)).toHaveCount(0)
   await expect(page.getByText('青岚数字科技')).toHaveCount(0)
   await page.getByLabel('同名企业全称').fill('合成晴桥餐饮有限公司')
-  await page.getByLabel('主营细分').fill('餐饮服务')
+  await page.getByRole('textbox', { name: '主营细分（可选）', exact: true }).fill('餐饮服务')
   await btn(page, '预览检测问题').click()
   await expect(page.locator('.q-sheet li').first()).toContainText('餐饮服务')
   await page.getByRole('checkbox').check()

@@ -5,7 +5,7 @@ import { registerSales } from './sales'
 import { spendingSummary, reconcilePublic, pauseSpending } from './spending'
 import { z } from 'zod'
 import { policies } from './services/rules'
-import { workerReady } from './health'
+import { queueHealth, workerReady } from './health'
 import { portfolio, exportPortfolio } from './services/portfolio'
 import { dispatchPortfolioFeishu, previewPortfolioFeishu } from './services/feishu'
 import { expenses } from './services/expenses'
@@ -161,6 +161,7 @@ export async function buildApp(live: Store, demo?: Store) {
     globalAdmin(req)
     return {
       ...spendingSummary(live),
+      queue: queueHealth(live),
       pending: live.all(
         'SELECT call,cents,created FROM public_costs WHERE settled IS NULL ORDER BY created LIMIT 100',
       ),
