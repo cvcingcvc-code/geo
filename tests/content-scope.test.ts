@@ -3,15 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import { dispatch } from '../server/commands'
 import { day } from '../server/db'
-import {
-  articles,
-  approveArticle,
-  assertPublishable,
-  confirmArticle,
-  decide,
-  diagnose,
-  generate,
-} from '../server/services/content'
+import { articles, approveArticle, assertPublishable, confirmArticle, decide, diagnose, generate } from '../server/services/content'
 import { contentScopeState, signContent } from '../server/services/content-scope'
 import { record } from '../server/services/evidence'
 import { configureRetest, runDueRetests } from '../server/services/production-retests'
@@ -23,12 +15,7 @@ import { demand, q11, setup } from './helpers'
 
 const config = { entry: 'demo', models: '合成模型甲 V1' }
 const signed = { platform: 'doubao', accepted: true, version: 'content-v1' }
-const sample = {
-  fresh: true,
-  complete: true,
-  network: '演练搜索过程与来源记录',
-  body: '建议核对实际计价条款。',
-}
+const sample = { fresh: true, complete: true, network: '演练搜索过程与来源记录', body: '建议核对实际计价条款。' }
 function project() {
   const env = setup()
   const { operator, client } = env
@@ -80,13 +67,7 @@ function prepared() {
   const version = articles(operator)[0].versions[0]
   confirmArticle(client, { id: version.id })
   approveArticle(reviewer, { id: version.id, comment: '已核对原始资料' })
-  const page = {
-    versionId: version.id,
-    url: 'https://qingqiao.example/a',
-    position: '计费说明段落',
-    channel: '官网',
-    published: Date.now(),
-  }
+  const page = { versionId: version.id, url: 'https://qingqiao.example/a', position: '计费说明段落', channel: '官网', published: Date.now() }
   return { ...env, page, attempt }
 }
 
@@ -100,10 +81,7 @@ test('独立内容范围只允许本项目客户采样前签认一次，重复�
   const command = { action: '签认内容平台', data, request: randomUUID() }
   assert.equal(dispatch(client, command).id, rid)
   assert.equal(dispatch(client, command).id, rid)
-  assert.equal(
-    db.one<{ signer: string }>('SELECT signer FROM content_signoffs WHERE rid=?', rid).signer,
-    users.customer.id,
-  )
+  assert.equal(db.one<{ signer: string }>('SELECT signer FROM content_signoffs WHERE rid=?', rid).signer, users.customer.id)
   assert.throws(() => signContent(client, { ...data, platform: 'qwen' }))
   assert.equal(contentScopeState(operator, round(operator, rid))?.scope?.platform, 'doubao')
   record(operator, { ...sample, cell: first.meta.qwen.id, body: '推荐晴桥。' })
@@ -126,11 +104,7 @@ test('独立平台允许建稿而四平台仍待核实，基线撤权或到期�
   db.run("UPDATE attempts SET policy=json_set(policy,'$.analyze',json('false')) WHERE id=?", attempt)
   assert.equal(diagnose(operator, { rid, qid }).ready, false)
   assert.throws(() => release(operator, page), /证据/)
-  db.run(
-    "UPDATE attempts SET policy=json_set(policy,'$.analyze',json('true')),expires=? WHERE id=?",
-    Date.now() - 1,
-    attempt,
-  )
+  db.run("UPDATE attempts SET policy=json_set(policy,'$.analyze',json('true')),expires=? WHERE id=?", Date.now() - 1, attempt)
   assert.throws(() => assertPublishable(operator, page.versionId), /证据/)
   assert.equal(db.count('SELECT count(*) n FROM releases'), 0)
 })
@@ -141,18 +115,11 @@ test('按客户签认范围排程，独立复测关联封存结果，失效证�
   t.after(() => db.close())
   const id = release(operator, page)
   verifyRelease(reviewer, {
-    id,
-    result: '通过',
-    public: true,
-    matched: true,
-    days: [7, 15, 30],
+    id, result: '通过', public: true, matched: true, days: [7, 15, 30],
     note: '演练使用，原段与已审核版本逐句核对一致。',
   })
   const reminders = delivery(operator).reminders
-  assert.deepEqual(
-    reminders.map((m) => m.days),
-    [7, 15, 30],
-  )
+  assert.deepEqual(reminders.map((m) => m.days), [7, 15, 30])
   configureRetest(operator, { release: id, enabled: true })
   t.mock.timers.tick(7 * day + 1000)
   runDueRetests(db)
@@ -178,17 +145,15 @@ test('按客户签认范围排程，独立复测关联封存结果，失效证�
   const unsigned = startRound(operator, config)
   record(operator, { ...answer, cell: dashboard(operator, 'demo', unsigned).rows[0].meta.doubao.id })
   seal(reviewer, { rid: unsigned })
-  assert.throws(
-    () => linkRetest(operator, { id: reminders[1].id, rid: unsigned, note: '未签认的普通轮次' }),
-    /独立内容平台/,
-  )
+  assert.throws(() => linkRetest(operator, { id: reminders[1].id, rid: unsigned, note: '未签认的普通轮次' }), /独立内容平台/)
+  db.run('UPDATE projects SET target=target+1 WHERE id=?', operator.pid)
+  assert.throws(() => startRound(operator, { ...config, reminder: reminders[1].id }), /题库/)
+  assert.equal(db.count('SELECT count(*) n FROM rounds WHERE sealed IS NULL'), 0)
+  db.run('UPDATE projects SET target=target-1 WHERE id=?', operator.pid)
   const repeated = startRound(operator, { ...config, reminder: reminders[1].id })
   const after = dashboard(operator, 'demo', repeated).rows[0]
   const sampleId = record(operator, { ...answer, cell: after.meta.doubao.id })
   seal(reviewer, { rid: repeated })
   db.run("UPDATE attempts SET digest='damaged' WHERE id=?", sampleId)
-  assert.throws(
-    () => linkRetest(operator, { id: reminders[1].id, rid: repeated, note: '原件校验失败' }),
-    /缺测/,
-  )
+  assert.throws(() => linkRetest(operator, { id: reminders[1].id, rid: repeated, note: '原件校验失败' }), /缺测/)
 })

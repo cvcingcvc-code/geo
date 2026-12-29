@@ -1,4 +1,4 @@
-import { platformMetrics } from './services/platform-metrics'
+import { platformMetrics, platformReport } from './services/platform-metrics'
 import { platforms } from '../shared/coverage'
 import { registerQuick } from './quick'
 import { registerSales } from './sales'
@@ -256,11 +256,19 @@ export async function buildApp(live: Store, demo?: Store) {
     await checkUpload(context(req), req.body)
     return dispatch(context(req), req.body)
   })
-  app.get(base + '/metrics/:rid', async (req) => {
+  app.get(base + '/metrics/:rid', async (req, res) => {
     const ctx = context(req)
     const { rid } = req.params as { rid: string }
-    const raw = z.object({ platforms: z.string().max(50) }).parse(req.query)
+    const raw = z.object({ platforms: z.string().max(50), format: z.literal('csv').optional() }).parse(req.query)
     const selected = z.array(z.enum(platforms)).min(1).max(4).parse(raw.platforms.split(','))
+    if (raw.format === 'csv') {
+      const file = ctx.db.transaction(() => {
+        const csv = platformReport(ctx, rid, selected)
+        audit(ctx.db, ctx.pid, ctx.user.id, '导出平台补充报告', rid + '/' + selected.join(','))
+        return csv
+      })
+      return res.header('Content-Disposition','attachment; filename="GEO-platforms.csv"').type('text/csv; charset=utf-8').send(file)
+    }
     return ctx.db.transaction(() => platformMetrics(ctx, rid, selected), true)
   })
   app.get(base + '/expenses/:window', async (req) => {

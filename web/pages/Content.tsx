@@ -23,13 +23,7 @@ import {
 type Article = Workspace['articles'][number]
 type Version = Article['versions'][number]
 function ScopeCard() {
-  const {
-    state: { round, contentScope },
-    client,
-    ops,
-    act,
-    go,
-  } = useApp()
+  const { state: { round, contentScope }, client, ops, act, go } = useApp()
   if (!round || !contentScope) return null
   const { scope, blocked, options } = contentScope
   return (
@@ -50,7 +44,7 @@ function ScopeCard() {
           {blocked ? (
             <small>{blocked}。</small>
           ) : !options.length ? (
-            <small>暂无具备分析权限并符合搜索策略的平台，请先核准授权再建轮。</small>
+            <small>没有符合条件的平台。请管理员核对模型、搜索策略、分析授权、合同、费用与调用预算。</small>
           ) : client ? (
             <Form
               key={round.id}
@@ -65,8 +59,7 @@ function ScopeCard() {
               }}
             >
               <p className="muted">
-                第 {round.no} 轮 · {entries[round.entry]} · {round.config.models} · {round.config.region} ·{' '}
-                {round.config.strategy}
+                第 {round.no} 轮 · {entries[round.entry]} · {round.config.models} · {round.config.region} · {round.config.strategy}
               </p>
               <Field
                 name="platform"
@@ -144,10 +137,7 @@ function Generate({
                   <span>
                     {d.qid} · {d.plan.evidence.text}
                     <small>
-                      {d.plan.evidence.contentPlatform
-                        ? platformNames[d.plan.evidence.contentPlatform] + '独立口径'
-                        : '四平台'}{' '}
-                      · {fmt(d.created, true)} · {d.plan.channel} · {d.plan.outline}
+                      {d.plan.evidence.contentPlatform ? platformNames[d.plan.evidence.contentPlatform] + '独立口径' : '四平台'} · {fmt(d.created, true)} · {d.plan.channel} · {d.plan.outline}
                     </small>
                   </span>
                 }
@@ -473,11 +463,8 @@ export function Content() {
                 </div>
                 <p>{p.outline || p.gap || p.evidence.observation}</p>
                 <small>
-                  第 {r.no} 轮 · {entries[r.entry]} ·{' '}
-                  {p.evidence.contentPlatform
-                    ? platformNames[p.evidence.contentPlatform] + '独立口径'
-                    : '四平台'}{' '}
-                  · {p.channel || '尚未选择渠道'} · {p.facts.length} 条已关联事实
+                  第 {r.no} 轮 · {entries[r.entry]} · {p.evidence.contentPlatform ? platformNames[p.evidence.contentPlatform] + '独立口径' : '四平台'} · {p.channel || '尚未选择渠道'} · {p.facts.length}{' '}
+                  条已关联事实
                 </small>
                 <details>
                   <summary>查看选题依据与复测安排</summary>

@@ -220,3 +220,23 @@ test('脱敏回答可回查其他企业与独立引用，数据异常时不展�
     await context.close()
   }
 })
+
+test('商业模式核对公示主体和受理渠道，禁止未配置时收集电话和开启公开初查', async () => {
+  const context = await fixture(true)
+  try {
+    process.env.GEO_REQUIRE_ENTITLEMENTS='true'
+    process.env.GEO_PUBLIC_ENTITY=''
+    process.env.GEO_PRIVACY_EMAIL=''
+    const session = await context.visitor()
+    const res = await session.post(input)
+    assert.equal(res.statusCode,409)
+    const local = (await session.post({...input,external:false})).json()
+    assert.ok(local.id)
+    const contact = await session.post({consent:true,contact:'13900000001'},'/'+local.id+'/lead')
+    assert.equal(contact.statusCode,503)
+    assert.equal(context.db.count('SELECT count(*) n FROM sales_leads'),0)
+    assert.equal(context.db.count('SELECT count(*) n FROM public_costs'),0)
+  } finally {
+    await context.close()
+  }
+})

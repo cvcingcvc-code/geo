@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { issueStates } from '../../shared/content'
 import { required, date, safeURL, field } from '../../shared/project'
 import { type Ctx, operations, review } from '../auth'
@@ -7,14 +8,7 @@ import { type Platform } from '../../shared/coverage'
 import { recommendation } from '../../shared/cockpit'
 import { contentRows, contentScope } from './content-scope'
 import { round, roundList } from './rounds'
-import {
-  assertContentBasis,
-  assertPublishable,
-  targets,
-  channels,
-  type Release,
-  type Reminder,
-} from './content'
+import { assertContentBasis, assertPublishable, targets, channels, type Release, type Reminder } from './content'
 import { validFacts } from './research'
 import { detail } from './evidence'
 
@@ -156,7 +150,7 @@ export function linkRetest(ctx: Ctx, body: unknown) {
       before.entry === after.entry &&
       after.sealed &&
       after.starts >= reminder.due &&
-      after.signature === before.signature &&
+      sameContentConfig(before, after, contentScope(ctx, before)?.platform) &&
       after.no > before.no,
     '需选择到期后、已封存且配置与原轮一致的复测',
   )
@@ -184,11 +178,7 @@ export function linkRetest(ctx: Ctx, body: unknown) {
     '最近一次页面核验未通过',
   )
   const rows = contentRows(ctx, after)
-  const baseline = new Map(
-    contentRows(ctx, before)
-      .filter((x) => !x.missing)
-      .map((x) => [x.qid, x.text]),
-  )
+  const baseline = new Map(contentRows(ctx, before).filter((x) => !x.missing).map((x) => [x.qid, x.text]))
   ensure(
     requiredIds.length &&
       requiredIds.every((qid) =>
@@ -290,8 +280,7 @@ export function delivery(ctx: Ctx) {
           after.no > source.no &&
           complete.has(source.id + ':' + ref.qid) &&
           scopes.get(source.id) === scopes.get(after.id) &&
-          (!scopes.get(source.id) || source.bank === after.bank) &&
-          source.signature === after.signature &&
+          sameContentConfig(source, after, scopes.get(source.id)) &&
           source.entry === after.entry &&
           initial === frozenText.get(after.bank + ':' + ref.qid)
         )

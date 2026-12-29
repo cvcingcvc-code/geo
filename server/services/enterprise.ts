@@ -9,7 +9,10 @@ export function protectedProfiles(db: Store) {
 function parseProfile(db: Store, body: unknown) {
   const profile = profileSchema.parse(body)
   if (protectedProfiles(db))
-    ensure(!profile.contact && !profile.contract, '请通过咨询与合同模块管理联系方式和协议，企业档案仅录公开资料')
+    ensure(
+      !profile.contact && !profile.contract,
+      '请通过咨询与合同模块管理联系方式和协议，企业档案仅录公开资料',
+    )
   return profile
 }
 
@@ -56,7 +59,9 @@ export function saveProject(ctx: Ctx, body: unknown) {
   )
   // 隐藏的历史值不得因运营更新公开档案而被清空。
   if (protectedProfiles(db)) {
-    const old = JSON.parse(db.one<{ profile: string }>('SELECT profile FROM projects WHERE id=?', pid).profile)
+    const old = JSON.parse(
+      db.one<{ profile: string }>('SELECT profile FROM projects WHERE id=?', pid).profile,
+    )
     profile.contact = old.contact || ''
     profile.contract = old.contract || ''
   }

@@ -1,6 +1,8 @@
 import { providerFingerprint } from '../adapters'
 import { z } from 'zod'
 import { ensure, day, uid, json, sha } from '../db'
+import { sameContentConfig } from '../../shared/content-comparison'
+import { contentRows, contentScope } from './content-scope'
 import { assertEntitlement } from './membership'
 import { operations, review, type Ctx } from '../auth'
 import {
@@ -39,7 +41,9 @@ export function round({ db, pid }: Ctx, id: string) {
   return parseRound(db.one<StoredRound>(roundQuery + ' AND r.id=?', pid, id), protectedProfiles(db))
 }
 export function roundList({ db, pid }: Ctx) {
-  return db.all<StoredRound>(roundQuery + ' ORDER BY r.no DESC', pid).map((row) => parseRound(row, protectedProfiles(db)))
+  return db
+    .all<StoredRound>(roundQuery + ' ORDER BY r.no DESC', pid)
+    .map((row) => parseRound(row, protectedProfiles(db)))
 }
 export const planSchema = configSchema.extend({
   entry: entrySchema,
@@ -131,17 +135,28 @@ export function startRound(ctx: Ctx, body: unknown) {
       provider,
     ]),
   )
+  const fingerprint = sha(
+    json([scope, p.target, entity, selected.map((q) => [q.qid, q.text, q.demand, q.confirmedAt])]),
+  )
+  let bank = db.get<{ id: string }>(
+    'SELECT id FROM banks WHERE pid=? AND fingerprint=?',
+    pid,
+    fingerprint,
+  )?.id
   if (cfg.reminder) {
-    const m = db.one<{ rid: string; due: number; versionId: string }>(
-      `SELECT m.rid,m.due,l.versionId FROM reminders m JOIN releases l ON l.id=m.release AND l.pid=m.pid
+    const m = db.one<{ rid: string; due: number; versionId: string; release: string }>(
+      `SELECT m.rid,m.due,l.versionId,m.release FROM reminders m JOIN releases l ON l.id=m.release AND l.pid=m.pid
     WHERE m.pid=? AND m.id=? AND l.verified IS NOT NULL AND m.completedRound IS NULL`,
       pid,
       cfg.reminder,
     )
     const source = round(ctx, m.rid)
+    const signed = contentScope(ctx, source)
     ensure(starts >= m.due, '请在约定的复测日期之后采样')
+    ensure(!signed || bank === source.bank, '独立内容复测题库已变化，请重新签认并建立基线')
     ensure(
-      source.sealed && scope === 'formal' && signature === source.signature,
+      source.sealed && scope === 'formal' &&
+        sameContentConfig(source, { entry, scope, bank: bank || '', signature, config }, signed?.platform),
       '企业主体、入口或配置与原轮次不同，请另外安排常规监测',
     )
     const items = db.all<{ qid: string; text: string }>(
@@ -156,15 +171,22 @@ export function startRound(ctx: Ctx, body: unknown) {
       items.length && items.every((x) => selected.some((q) => q.qid === x.qid && q.text === x.text)),
       '原问已变更或退出本期词单，请另行安排常规监测',
     )
+    if (signed) {
+      const { platform } = signed
+      const rule = intersect(source.config.rules[platform], config.rules[platform])
+      ensure(readable(rule) && rule.analyze, '独立内容复测采样或分析授权失效')
+      ensure(entry !== 'api' || (rule.paid && !!rule.unitCents), '复测付费授权或单价已变化')
+      ensure(
+        db.get<{ result: string }>(
+          'SELECT result FROM release_checks WHERE pid=? AND release=? ORDER BY rowid DESC LIMIT 1',
+          pid, m.release,
+        )?.result === '通过',
+        '最新页面核验未通过',
+      )
+      const original = new Set(contentRows(ctx, source).filter((x) => !x.missing).map((x) => x.qid))
+      ensure(items.every((x) => original.has(x.qid)), '原轮证据已失效，请勿重复付费采样')
+    }
   }
-  const fingerprint = sha(
-    json([scope, p.target, entity, selected.map((q) => [q.qid, q.text, q.demand, q.confirmedAt])]),
-  )
-  let bank = db.get<{ id: string }>(
-    'SELECT id FROM banks WHERE pid=? AND fingerprint=?',
-    pid,
-    fingerprint,
-  )?.id
   if (!bank) {
     bank = uid('b')
     const version = db.count('SELECT count(*) n FROM banks WHERE pid=?', pid) + 1

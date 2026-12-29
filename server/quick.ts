@@ -232,6 +232,25 @@ function publicView(t: Task) {
 export type QuickResult = ReturnType<typeof view>
 export type QuickPreview = ReturnType<typeof plan>
 
+function publicNotice() {
+  const email = process.env.GEO_PRIVACY_EMAIL?.trim() || ''
+  const field = (s = '') => {
+    const value = s.trim()
+    return /^[\p{Script=Han}A-Za-z0-9 （）()·、\-：]{2,120}$/u.test(value) &&
+      /\p{Script=Han}/u.test(value) &&
+      !containsSecretPattern(value) && outboundAllowed(value)
+      ? value : null
+  }
+  return {
+    privacy: /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,100}\.[A-Za-z]{2,24}$/.test(email) ? email : null,
+    entity: field(process.env.GEO_PUBLIC_ENTITY),
+    disclosure: field(process.env.GEO_AI_DISCLOSURE),
+  }
+}
+function consultationReady() {
+  const info = publicNotice()
+  return process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true' || !!(info.privacy && info.entity)
+}
 function options(db: Store) {
   const env = process.env
   const unit = Number(env.QUICK_UNIT_CENTS)
@@ -240,6 +259,7 @@ function options(db: Store) {
   const settings = providerSettings('doubao')
   const enabled =
     db.realm === 'live' &&
+    consultationReady() &&
     env.ALLOW_QUICK_DETECTION === 'true' &&
     env.ALLOW_DETECTION === 'true' &&
     env.DOUBAO_TERMS_CONFIRMED === 'true' &&
@@ -253,7 +273,7 @@ function options(db: Store) {
     Number.isSafeInteger(daily) &&
     daily >= unit * 3 &&
     paidOpen(db)
-  const fingerprint = sha(json([providerFingerprint('doubao'), policy, unit, notice]))
+  const fingerprint = sha(json([providerFingerprint('doubao'), policy, unit, notice, publicNotice()]))
   return { enabled, unit, daily, policy, fingerprint, concurrency: settings.concurrency }
 }
 function canStart(db: Store, settings = options(db)) {
@@ -369,11 +389,10 @@ export function registerQuick(app: FastifyInstance, live: Store) {
       live.run('INSERT INTO quick_visits VALUES(?,?,?)', sha(token), Date.now(), Date.now() + day)
       setVisitor(reply, token)
     }
-    const email = process.env.GEO_PRIVACY_EMAIL?.trim() || ''
     return {
-      privacy: /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9.-]{1,100}\.[A-Za-z]{2,24}$/.test(email) ? email : null,
+      ...publicNotice(),
       enabled: canStart(live),
-      leadReady: /^[a-f0-9]{64}$/i.test(process.env.GEO_LEAD_KEY || ''),
+      leadReady: consultationReady() && /^[a-f0-9]{64}$/i.test(process.env.GEO_LEAD_KEY || ''),
       industries: Object.keys(industries),
       notice,
     }
@@ -398,6 +417,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
     return { ...publicView(t), receipt: lead?.id || '' }
   })
   app.post('/api/quick/:id/lead', limited, async (req) => {
+    ensure(consultationReady(), '尚未公布受理单位和隐私联络方式，暂不接收咨询',503)
     const t = owned(req)
     const data = z
       .strictObject({

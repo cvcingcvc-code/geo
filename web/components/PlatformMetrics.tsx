@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { entries, platforms, platformNames, type Platform } from '../../shared/coverage'
 import { percent } from '../../shared/cockpit'
 import type { PlatformMetricsData } from '../../server/services/platform-metrics'
-import { errorText, fmt, request, useApp } from '../api'
+import { downloadFile, errorText, fmt, request, useApp } from '../api'
 import { Alert, Button, Card, Tag } from './UI'
 
 const rates = {
@@ -18,6 +18,7 @@ function cost(cents: number | null) {
 }
 
 function Metrics({ path }: { path: string }) {
+  const { state: {role, round} } = useApp()
   const [data, setData] = useState<PlatformMetricsData>()
   const [error, setError] = useState('')
   const [attempt, refresh] = useState(0)
@@ -61,6 +62,11 @@ function Metrics({ path }: { path: string }) {
           {data.region} · {data.strategy}
         </Tag>
         <Button onClick={reload}>更新统计</Button>
+        {round?.sealed && role !== 'reviewer' && data.scope==='formal' && data.valid>0 && (
+          <Button onClick={() => void downloadFile('/api'+path+'&format=csv').catch(e=>setError(errorText(e)))}>
+            导出所选平台补充报告
+          </Button>
+        )}
       </div>
       <div className="muted" style={{ overflowWrap: 'anywhere' }}>
         登记模型 {data.models || '版本待核实'} · 计划 {fmt(data.starts, true)} 至 {fmt(data.ends, true)}

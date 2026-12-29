@@ -6,6 +6,8 @@ import './quick.css'
 
 type Opening = {
   privacy: string | null
+  entity: string | null
+  disclosure: string | null
   industries: string[]
   enabled: boolean
   leadReady: boolean
@@ -171,15 +173,17 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
               </button>
             </form>
           )}
-          {receipt && <button
-            className="q-link"
-            disabled={busy}
-            onClick={() => {
-              if (confirm('撤回咨询授权并停止后续联系？')) void change(true)
-            }}
-          >
-            撤回本次咨询授权
-          </button>}
+          {receipt && (
+            <button
+              className="q-link"
+              disabled={busy}
+              onClick={() => {
+                if (confirm('撤回咨询授权并停止后续联系？')) void change(true)
+              }}
+            >
+              撤回本次咨询授权
+            </button>
+          )}
         </>
       )}
       {error && <p role="alert">{error}</p>}
@@ -327,7 +331,7 @@ export default function Quick() {
         {task ? (
           <>
             <Report task={task} />
-            {opening?.leadReady && (
+            {(opening?.leadReady || !!(task as {receipt?:string}).receipt) && (
               <Consultation key={task.id} id={task.id} saved={(task as { receipt?: string }).receipt} />
             )}
             <div className="q-row">
@@ -487,6 +491,9 @@ export default function Quick() {
           </form>
         )}
         <footer className="q-notice">
+          {opening?.entity && <p>服务提供方　{opening.entity}</p>}
+          {opening?.disclosure && <p>生成式人工智能服务　{opening.disclosure}</p>}
+          <p>本站通过必要的浏览器会话恢复进度，按日使用网络地址摘要限制重复提交。</p>
           初查资料保存 24 小时。自愿提交的咨询单独保存 90 天。删除初查前可先撤回咨询。
           {opening?.privacy && <span> 查询、更正或申请删除请联系 {opening.privacy}。</span>}
         </footer>

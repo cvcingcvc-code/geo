@@ -147,45 +147,88 @@ const reviews = `WITH paid AS (
 ) `
 const decisionSchema = z.object({
   pid: reference,
-  kind: z.enum(['order','expiry']),
+  kind: z.enum(['order', 'expiry']),
   item: reference,
   basis: reference,
   revision: z.number().int().min(0),
-  decision: z.enum(['续费','其他付款','流失','重新联系']),
+  decision: z.enum(['续费', '其他付款', '流失', '重新联系']),
 })
 type Review = z.infer<typeof decisionSchema>
 function outcomes(db: Store, now: number, page: number) {
-  const totals = db.one<{ paidCandidates:number; renewed:number; lost:number; recontact:number; orderCheck:number; expiryCheck:number; total:number }>(
-    reviews + `SELECT
+  const totals = db.one<{
+    paidCandidates: number
+    renewed: number
+    lost: number
+    recontact: number
+    orderCheck: number
+    expiryCheck: number
+    total: number
+  }>(
+    reviews +
+      `SELECT
       count(CASE WHEN kind='order' THEN 1 END) paidCandidates,
       count(DISTINCT CASE WHEN decision='续费' THEN pid END) renewed,
       count(CASE WHEN decision='流失' THEN 1 END) lost,
       count(CASE WHEN decision='重新联系' THEN 1 END) recontact,
       count(CASE WHEN kind='order' AND decision IS NULL THEN 1 END) orderCheck,
       count(CASE WHEN kind='expiry' AND decision IS NULL THEN 1 END) expiryCheck,
-      count(*) total FROM candidates`, now)
-  const rows = db.all<Omit<Review,'decision'> & {decision:Review['decision']|null;company:string;stamp:number;amount:number|null}>(
-    reviews + `SELECT c.*,p.name company FROM candidates c JOIN projects p ON p.id=c.pid
-      ORDER BY decision IS NOT NULL,stamp DESC,c.pid,c.kind,c.item LIMIT 12 OFFSET ?`, now,(page-1)*12)
+      count(*) total FROM candidates`,
+    now,
+  )
+  const rows = db.all<
+    Omit<Review, 'decision'> & {
+      decision: Review['decision'] | null
+      company: string
+      stamp: number
+      amount: number | null
+    }
+  >(
+    reviews +
+      `SELECT c.*,p.name company FROM candidates c JOIN projects p ON p.id=c.pid
+      ORDER BY decision IS NOT NULL,stamp DESC,c.pid,c.kind,c.item LIMIT 12 OFFSET ?`,
+    now,
+    (page - 1) * 12,
+  )
   return {
     ...totals,
     renewed: totals.renewed || (totals.orderCheck || !totals.paidCandidates ? null : 0),
     lost: totals.lost || (totals.expiryCheck || !totals.recontact ? null : 0),
     recontact: totals.recontact || (totals.expiryCheck || !totals.lost ? null : 0),
-    rows, page,
+    rows,
+    page,
   }
 }
 
-function decide(db: Store, user: User, input:unknown) {
-  const { pid,kind,item,basis,revision,decision } = decisionSchema.parse(input)
-  ensure((kind==='order')===['续费','其他付款'].includes(decision),'请按核实项目选择结论')
-  const now=Date.now()
-  ensure(db.get(reviews + `SELECT 1 FROM candidates WHERE pid=? AND kind=? AND item=? AND basis=? AND revision=?`,
-    now,pid,kind,item,basis,revision),'核实依据已变化，请刷新并检查订单、服务期及最新结论',409)
-  db.run(`INSERT INTO sales_reviews(pid,kind,item,basis,revision,decision,actor,created) VALUES(?,?,?,?,?,?,?,?)`,
-    pid,kind,item,basis,revision+1,decision,user.id,now)
-  audit(db,null,user.id,'确认客户状态 · '+decision,[pid,kind,item,revision+1].join('/'))
-  return {ok:true}
+function decide(db: Store, user: User, input: unknown) {
+  const { pid, kind, item, basis, revision, decision } = decisionSchema.parse(input)
+  ensure((kind === 'order') === ['续费', '其他付款'].includes(decision), '请按核实项目选择结论')
+  const now = Date.now()
+  ensure(
+    db.get(
+      reviews + `SELECT 1 FROM candidates WHERE pid=? AND kind=? AND item=? AND basis=? AND revision=?`,
+      now,
+      pid,
+      kind,
+      item,
+      basis,
+      revision,
+    ),
+    '核实依据已变化，请刷新并检查订单、服务期及最新结论',
+    409,
+  )
+  db.run(
+    `INSERT INTO sales_reviews(pid,kind,item,basis,revision,decision,actor,created) VALUES(?,?,?,?,?,?,?,?)`,
+    pid,
+    kind,
+    item,
+    basis,
+    revision + 1,
+    decision,
+    user.id,
+    now,
+  )
+  audit(db, null, user.id, '确认客户状态 · ' + decision, [pid, kind, item, revision + 1].join('/'))
+  return { ok: true }
 }
 
 function overview(db: Store, now: number, reviewPage: number) {
@@ -418,7 +461,8 @@ function seller(live: Store, body: unknown) {
 function post(db: Store, user: User, body: unknown) {
   const { op } = opSchema.parse(body)
   if (!['follow', 'history', 'reveal'].includes(op)) adminOnly(user)
-  if (['disable', 'link', 'erase', 'rotate', 'ledger', 'reveal', 'decide'].includes(op)) confirmation.parse(body)
+  if (['disable', 'link', 'erase', 'rotate', 'ledger', 'reveal', 'decide'].includes(op))
+    confirmation.parse(body)
   if (op === 'decide') return decide(db, user, body)
   if (op === 'disable') {
     const owner = seller(db, body)

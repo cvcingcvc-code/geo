@@ -1,13 +1,15 @@
 import { z } from 'zod'
 import { allow, type Ctx } from '../auth'
-import { ensure } from '../db'
-import { platforms, type Platform } from '../../shared/coverage'
+import { ensure, sha } from '../db'
+import { entries, platforms, platformNames, type Platform } from '../../shared/coverage'
 import { recommendation } from '../../shared/cockpit'
 import { cleanBody, readable, type Round } from '../../shared/monitor'
 import { leading } from '../../shared/questions'
 import { forEachPermitted } from './cockpit'
 import { competition } from './competition'
 import { capturedRule, readRows, round, roundList } from './rounds'
+import { assertEntitlement } from './membership'
+import { formatDate, safeCSV } from './reports'
 import { intersect, policies } from './rules'
 
 const selection = z.array(z.enum(platforms)).min(1).max(platforms.length)
@@ -38,9 +40,15 @@ function negative(body: string, match: string) {
       return rest.startsWith(name) && /^(?:$|[\s,，、:：()（）])/.test(rest.slice(name.length))
     })
 }
-function observations(ctx: Ctx, r: Round, selected: Platform[], includeCompetition: boolean) {
+function observations(ctx: Ctx, r: Round, selected: Platform[], includeCompetition: boolean, mode: 'internal' | 'export' = 'internal') {
+  if (mode === 'export') {
+    const index = ctx.db.one<{manifest:string;digest:string}>(
+      'SELECT manifest,digest FROM reports WHERE pid=? AND rid=?', ctx.pid, r.id
+    )
+    ensure(sha(index.manifest) === index.digest, '封存索引已变化，请重新复核', 409)
+  }
   const site = host(r.entity.website)
-  const rows = readRows(ctx, r).filter((row) => !leading(row.text, r.entity))
+  const rows = readRows(ctx, r, mode).filter((row) => !leading(row.text, r.entity))
   const wanted = new Set(selected)
   const current = policies(ctx, r.entry)
   const channel = r.entry === 'demo' ? '模拟数据' : r.entry === 'api' ? '官方直连' : '人工提交'
@@ -60,6 +68,7 @@ function observations(ctx: Ctx, r: Round, selected: Platform[], includeCompetiti
     const p = item.platform
     if (!wanted.has(p)) continue
     const allowed = capturedRule(intersect(r.config.rules[p], current[p]), item.policy)
+    if (mode === 'export' && !allowed.export) continue
     if (allowed.analyze && readable(allowed)) retained.add(item.id)
   }
   const competitor = includeCompetition && ctx.role !== 'customer' ? competition(ctx, r.id) : null
@@ -90,7 +99,7 @@ function observations(ctx: Ctx, r: Round, selected: Platform[], includeCompetiti
   let eligibleForRivals = 0
   let first = Infinity
   let last = 0
-  forEachPermitted(ctx, r, 'internal', rows, ({ row, platform, proof, match, observed }) => {
+  forEachPermitted(ctx, r, mode, rows, ({ row, platform, proof, match, observed }) => {
     const meta = row.meta[platform]
     if (!wanted.has(platform) || !meta.selected || !retained.has(meta.selected)) return
     if (proof.ambiguous && !meta.reviewed) return
@@ -157,12 +166,13 @@ function change(
   r: Round,
   selected: Platform[],
   now: ReturnType<typeof observations>['questions'],
+  mode: 'internal' | 'export' = 'internal',
 ) {
   const previous = roundList(ctx).find(
     (x) => x.scope === 'formal' && x.entry === r.entry && x.no < r.no && x.sealed,
   )
   const reason = mismatch(r, previous, selected)
-  const before = !reason && previous ? observations(ctx, previous, selected, false).questions : null
+  const before = !reason && previous ? observations(ctx, previous, selected, false, mode).questions : null
   let comparable = 0
   let gained = 0
   let lost = 0
@@ -239,3 +249,45 @@ export function platformMetrics(ctx: Ctx, rid: string, requested: Platform[]) {
   }
 }
 export type PlatformMetricsData = ReturnType<typeof platformMetrics>
+
+// 补充报告只含已授权的汇总。与正式四平台报告共用封存、导出和权益约束。
+export function platformReport(ctx: Ctx, rid: string, requested: Platform[]) {
+  allow(ctx, 'admin', 'operator', 'customer')
+  assertEntitlement(ctx,'download')
+  const list = selection.parse(requested)
+  const selected = platforms.filter((p)=>list.includes(p))
+  ensure(selected.length===list.length,'平台不得重复')
+  const r = round(ctx,rid)
+  ensure(r.scope === 'formal' && r.sealed, '只能导出已封存的正式轮次',403)
+  const scope = policies(ctx, r.entry)
+  for (const p of selected) {
+    const permitted = intersect(r.config.rules[p],scope[p])
+    ensure(permitted.export && permitted.analyze && readable(permitted),'所选平台缺少分析或导出权限',403)
+  }
+  const stats = observations(ctx, r, selected, false, 'export')
+  ensure(stats.valid > 0,'暂无可授权导出的有效样本',409)
+  const delta = change(ctx, r, selected, stats.questions, 'export')
+  const rate = (name: string, v: typeof stats.rates.valid) => [name,v.ratio===null?null:(v.ratio*100).toFixed(2)+'%',v.numerator,v.denominator]
+  return safeCSV([
+    ['按平台补充报告','仅限所选平台，不替代四平台验收，不代表销售增长'],
+    ['企业',r.entity.name],
+    ['平台',selected.map(p=>platformNames[p]).join('、')],
+    ['检测入口', entries[r.entry]],
+    ['搜索策略',r.config.strategy],
+    ['模型版本', r.config.models],
+    ['地区',r.config.region],
+    ['轮次及题库版本',r.no,r.version],
+    ['观测时段（北京时间）',formatDate(stats.earliest),formatDate(stats.latest)],
+    ['统计口径','仅限获准分析和导出的自然曝光问题。空值表示不可判定。'],
+    ['指标','数值','分子','分母'],
+    ['计划检测数',stats.planned],['可复核实际检测数',stats.actual],['有效回答数',stats.valid],
+    ['待核实或未采样',stats.pending],
+    rate('检测有效率',stats.rates.valid),rate('自然提及率',stats.rates.mention),
+    rate('明确推荐率',stats.rates.recommended),rate('官网引用率',stats.rates.official),
+    rate('第三方引用率',stats.rates.external),
+    ['直接反对数',stats.tone.negative],['倾向未判定数',stats.tone.unclassified],
+    ['比较基线轮次',delta.previous],['比较说明',delta.reason || '同题、同条件、同一组平台'],
+    ['可比题数',delta.comparable],['不可比题数',delta.incomparable],
+    ['新增覆盖',delta.gained],['丢失覆盖',delta.lost],['净增覆盖',delta.net],
+  ])
+}

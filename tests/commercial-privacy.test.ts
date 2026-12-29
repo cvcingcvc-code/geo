@@ -23,7 +23,7 @@ test('正式权益模式禁止旧咨询写入，更新公开资料不覆盖存�
     assert.throws(() => updateLeadStatus(ctx, {}), /旧咨询/)
     assert.throws(() => saveProject(ctx, { name: '合成企业', contact: '新联系人' }), /咨询与合同/)
     saveProject(ctx, { name: '合成企业', brand: '合成企业' })
-    const stored = db.one<{profile:string}>('SELECT profile FROM projects WHERE id=?', pid)
+    const stored = db.one<{ profile: string }>('SELECT profile FROM projects WHERE id=?', pid)
     assert.equal(JSON.parse(stored.profile).contact, '历史联系人')
     assert.equal(JSON.parse(stored.profile).contract, '历史合同')
     const manager = access(db, owner, pid)

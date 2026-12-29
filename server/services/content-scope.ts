@@ -3,7 +3,11 @@ import { type Platform, platforms, platformNames, results, type Result } from '.
 import { type Round, readable } from '../../shared/monitor'
 import { required } from '../../shared/project'
 import { customer, type Ctx } from '../auth'
-import { ensure } from '../db'
+import { ensure, Problem } from '../db'
+import { configured, providerFingerprint } from '../adapters'
+import { checkCeiling } from '../spending'
+import { assertEntitlement } from './membership'
+import { sameContentConfig } from '../../shared/content-comparison'
 import { forEachPermitted } from './cockpit'
 import { readRows, round } from './rounds'
 import { intersect, policies } from './rules'
@@ -13,6 +17,7 @@ type Approval = { platform: Platform; signed: number; rid: string; bank: string;
 // 复测从已关联的发布提醒追溯到签认的原轮，运营不能借建轮或更换题库重选平台。
 export function contentScope(ctx: Ctx, r: Round) {
   let source = r
+  const descendants: Round[] = []
   while (source.config.reminder) {
     const parent = ctx.db.one<{ rid: string }>(
       'SELECT rid FROM reminders WHERE pid=? AND id=?',
@@ -20,10 +25,8 @@ export function contentScope(ctx: Ctx, r: Round) {
       source.config.reminder,
     )
     const previous = round(ctx, parent.rid)
-    ensure(
-      previous.no < source.no && previous.sealed && previous.signature === source.signature,
-      '复测依据不一致',
-    )
+    ensure(previous.no < source.no && previous.sealed, '复测依据不一致')
+    descendants.push(source)
     source = previous
   }
   const signed = ctx.db.get<Approval>(
@@ -31,6 +34,7 @@ export function contentScope(ctx: Ctx, r: Round) {
     ctx.pid,
     source.id,
   )
+  ensure(descendants.every((x) => sameContentConfig(source, x, signed?.platform)), '复测依据不一致')
   if (!signed) return null
   ensure(source.signature === signed.signature && source.bank === signed.bank, '签认的轮次或题库已变化')
   return { platform: signed.platform, signed: signed.signed, source: signed.rid, bank: signed.bank }
@@ -57,6 +61,31 @@ function available(ctx: Ctx, r: Round) {
     return '已有采样或检测任务，不能事后选择平台'
   return ''
 }
+// 此处只做静态准入与当前额度检查。执行时队列仍需重查授权、余额和预占。
+function canSignApi(ctx: Ctx, r: Round, p: Platform, unitCents: number | null) {
+  if (ctx.db.realm !== 'live' || process.env.ALLOW_DETECTION !== 'true' || !configured(p)) return false
+  if (!unitCents || unitCents < 0 || r.config.provider?.[p] !== providerFingerprint(p)) return false
+  if (p === 'doubao' && (r.config.strategy !== '强制搜索' || process.env.DOUBAO_TERMS_CONFIRMED !== 'true')) return false
+  if (p === 'yuanbao' && process.env.ALLOW_YUANBAO_RETENTION !== 'true') return false
+  if ((p === 'yuanbao' || p === 'deepseek') && r.config.strategy !== '自然触发') return false
+  if (!ctx.db.get(
+    'SELECT 1 FROM limits WHERE pid=? AND active=1 AND maxCalls>0 AND accountCalls>0 AND maxCents>=? AND accountCents>=?',
+    ctx.pid, unitCents, unitCents,
+  )) return false
+  const cell = ctx.db.get<{ id: string }>(
+    'SELECT id FROM cells WHERE pid=? AND rid=? AND platform=? LIMIT 1',
+    ctx.pid, r.id, p,
+  )
+  if (!cell) return false
+  try {
+    checkCeiling(ctx.db, 'detection', unitCents, Math.max(Date.now(), r.starts))
+    assertEntitlement(ctx, 'detection', cell.id)
+  } catch (error) {
+    if (error instanceof Problem) return false
+    throw error
+  }
+  return true
+}
 export function contentScopeState(ctx: Ctx, r: Round | null) {
   if (!r) return null
   const scope = contentScope(ctx, r)
@@ -67,22 +96,21 @@ export function contentScopeState(ctx: Ctx, r: Round | null) {
     const policy = intersect(r.config.rules[p], current[p])
     if (!policy.analyze || !readable(policy)) return false
     if (r.entry !== 'api') return true
-    if (p === 'doubao') return r.config.strategy === '强制搜索'
-    if (p === 'yuanbao' || p === 'deepseek') return r.config.strategy === '自然触发'
-    return true
+    return policy.paid && canSignApi(ctx, r, p, policy.unitCents)
   })
-  return { scope, blocked, options }
+  const items = scope && (r.sealed || ctx.role !== 'customer')
+    ? contentRows(ctx, r).map(({ qid, result, description, risk }) => ({ qid, result, description, risk }))
+    : []
+  return { scope, blocked, options, items }
 }
 export function signContent(ctx: Ctx, body: unknown) {
   customer(ctx)
-  const input = z
-    .strictObject({
-      rid: required(),
-      platform: z.enum(platforms),
-      accepted: z.literal(true),
-      version: z.literal('content-v1'),
-    })
-    .parse(body)
+  const input = z.strictObject({
+    rid: required(),
+    platform: z.enum(platforms),
+    accepted: z.literal(true),
+    version: z.literal('content-v1'),
+  }).parse(body)
   const r = round(ctx, input.rid)
   const state = contentScopeState(ctx, r)!
   ensure(!state.blocked, state.blocked, 409)
@@ -114,16 +142,14 @@ export function contentRows(
   const valid = new Set<string>()
   const channel = r.entry === 'demo' ? '模拟数据' : r.entry === 'api' ? '官方直连' : '人工提交'
   const matching = new Set(
-    ctx.db
-      .all<{ id: string }>(
-        `SELECT a.id FROM attempts a JOIN cells c ON c.pid=a.pid AND c.id=a.cell AND c.selected=a.id
+    ctx.db.all<{ id: string }>(
+      `SELECT a.id FROM attempts a JOIN cells c ON c.pid=a.pid AND c.id=a.cell AND c.selected=a.id
        WHERE c.pid=? AND c.rid=? AND a.channel=?` + (qid ? ' AND c.qid=?' : ''),
-        ctx.pid,
-        r.id,
-        channel,
-        ...(qid ? [qid] : []),
-      )
-      .map((x) => x.id),
+      ctx.pid,
+      r.id,
+      channel,
+      ...(qid ? [qid] : []),
+    ).map((x) => x.id),
   )
   forEachPermitted(ctx, r, 'internal', rows, (sample) => {
     const { row, platform, proof } = sample
@@ -137,15 +163,9 @@ export function contentRows(
   return rows.map((row) => {
     const eligible = chosen.filter((p) => valid.has(row.meta[p].selected || ''))
     const missing = chosen.length - eligible.length
-    const result: Result = eligible.some((p) => row.cells[p] === 'HIT')
-      ? 'FOUND'
-      : missing
-        ? 'PENDING'
-        : 'NOT_FOUND'
+    const result: Result = eligible.some((p) => row.cells[p] === 'HIT') ? 'FOUND' : missing ? 'PENDING' : 'NOT_FOUND'
     const description = scope
-      ? platformNames[scope.platform] +
-        '独立内容口径 · ' +
-        (result === 'NOT_FOUND' ? '未提及' : results[result])
+      ? platformNames[scope.platform] + '独立内容口径 · ' + (result === 'NOT_FOUND' ? '未提及' : results[result])
       : results[result]
     return {
       ...row,

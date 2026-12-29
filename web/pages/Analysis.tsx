@@ -212,7 +212,7 @@ function Diagnose({ qid, close }: { qid: string; close: () => void }) {
 }
 export function Analysis() {
   const {
-    state: { rows, round: r, decisions, corrections },
+    state: { rows, round: r, decisions, corrections, contentScope },
     route,
     go,
     canReview,
@@ -224,17 +224,19 @@ export function Analysis() {
     [filter, choose] = useState(''),
     [search, find] = useState('')
   const selected = rows.find((x) => x.qid === evidence)
+  const signed = contentScope?.scope?.platform
+  const content = new Map(contentScope?.items.map((item) => [item.qid, item] as const))
   const list = rows
     .filter(
       (row) =>
-        (!filter || row.result === filter) &&
+        (!filter || (content.get(row.qid)?.result ?? row.result) === filter) &&
         (row.text + row.qid).toLowerCase().includes(search.toLowerCase()),
     )
     .sort(
       (a, b) =>
-        Number(b.risk) - Number(a.risk) ||
-        ['NOT_FOUND', 'PENDING', 'FOUND'].indexOf(a.result) -
-          ['NOT_FOUND', 'PENDING', 'FOUND'].indexOf(b.result),
+        Number(content.get(b.qid)?.risk ?? b.risk) - Number(content.get(a.qid)?.risk ?? a.risk) ||
+        ['NOT_FOUND', 'PENDING', 'FOUND'].indexOf(content.get(a.qid)?.result ?? a.result) -
+          ['NOT_FOUND', 'PENDING', 'FOUND'].indexOf(content.get(b.qid)?.result ?? b.result),
     )
   return (
     <>
@@ -249,6 +251,11 @@ export function Analysis() {
         先核实需求和有效样本，再检查可访问性、实际引用与企业事实。规则建议会分别列出观察、推测和未知，不能据此断言平台偏好。
       </Alert>
       <PlatformMetrics />
+      {signed && (
+        <Alert kind="info">
+          本轮选题与复测按客户签认的{platformNames[signed]}独立分析。四平台状态仅供核对正式验收，勾选统计不会更改选题范围。
+        </Alert>
+      )}
       {corrections.length > 0 && (
         <Card title="纠错任务">
           {corrections.map((f) => (
@@ -287,7 +294,9 @@ export function Analysis() {
               label="诊断范围"
               value={filter}
               change={choose}
-              options={{ '': '全部状态', ...results }}
+              options={signed && content.size
+                ? { '': '全部内容状态', FOUND: '签认平台已提及', NOT_FOUND: '签认平台未提及', PENDING: '签认平台待核实' }
+                : { '': '全部状态', ...results }}
             />
           </>
         }
@@ -295,6 +304,8 @@ export function Analysis() {
         {list.length ? (
           list.map((row) => {
             const d = decisions.find((d) => d.rid === r?.id && d.qid === row.qid)
+            const single = content.get(row.qid)
+            const status = single?.result ?? row.result
             return (
               <div key={row.qid} className="list-row">
                 <div className="grow">
@@ -302,19 +313,20 @@ export function Analysis() {
                     {row.qid} · {row.topic}　
                     {d
                       ? '已决策 · ' + d.plan.action
-                      : row.risk
+                      : (single?.risk ?? row.risk)
                         ? '存在负面或事实风险'
-                        : row.result === 'PENDING'
+                        : status === 'PENDING'
                           ? '先核查缺测'
-                          : row.result === 'NOT_FOUND'
+                          : status === 'NOT_FOUND'
                             ? '检查资料与页面缺口'
                             : '核对现有信息'}
                   </small>
                   <b>{row.text}</b>
+                  {single && <small>{single.description}</small>}
                 </div>
                 <div className="actions">
                   <button onClick={() => open(row.qid)}>
-                    <ResultTag result={row.result} short />
+                    {signed && '四平台验收 · '}<ResultTag result={row.result} short />
                   </button>
                   <Button className="small" onClick={() => set(row.qid)}>
                     <Lightbulb />
@@ -328,7 +340,7 @@ export function Analysis() {
           <Empty title={r ? '没有匹配项' : '尚未检测'} info="基线检测完成后，可按实际结果生成诊断。" />
         )}
       </Card>
-      {selected && <Evidence row={selected} platform="doubao" close={() => open('')} />}
+      {selected && <Evidence row={selected} platform={signed ?? "doubao"} close={() => open('')} />}
       {r && id && rows.some((x) => x.qid === id) && <Diagnose qid={id} close={() => set('')} />}
     </>
   )

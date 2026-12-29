@@ -267,3 +267,16 @@
   overflow-wrap: anywhere;
   color: #51677d;
 }
+
+.quick-page footer.q-notice {
+  margin: 40px auto 0;
+  max-width: 760px;
+  padding: 18px 0;
+  border-top: 1px solid #dce6ec;
+  font-size: 13px;
+  color: #475c70;
+  overflow-wrap: anywhere;
+}
+.quick-page footer.q-notice p {
+  margin: 0 0 6px;
+}
