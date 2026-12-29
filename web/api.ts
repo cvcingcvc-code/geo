@@ -33,7 +33,7 @@ export function downloadLink(event: MouseEvent<HTMLAnchorElement>, handle: (erro
 
 export async function request<T>(path: string, data?: unknown): Promise<T> {
   const controller = new AbortController()
-  const limit = data === undefined ? 30000 : 120000
+  const limit = path === '/sales/access' ? 8000 : data === undefined ? 30000 : 120000
   const timer =
     import.meta.env.MODE === 'netlify' ? undefined : window.setTimeout(() => controller.abort(), limit)
   try {

@@ -17,3 +17,4 @@ export const providerSettings = () => ({ enabled: false, timeoutMs: 60000, concu
 export const seal = disabled
 export const open = disabled
 export const safeModel = () => ''
+export const captureReceipt = disabled

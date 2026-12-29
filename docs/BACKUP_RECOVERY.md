@@ -29,7 +29,7 @@ node --import tsx scripts/secure-backup.ts daily /srv/geo-data/live.sqlite /srv/
 
 也可用 `backup` 替代 `daily`，最后一项须是未使用的 `.geoenc` 新文件名。命令不做历史清理。退出码 0 代表完成，1 表示失败，2 表示参数或环境缺失。
 
-[服务样例](../deploy/geo-backup.service)和[定时器样例](../deploy/geo-backup.timer)适用于可访问真实挂载路径的 Linux 主机。需替换源卷、代码、凭据及 Node 路径。Docker 命名卷不自动等同于 `/srv/geo-data`，应由运维核对实际挂载。不要给备份账号 Docker 控制权或更改正在使用的数据卷。若使用隔离备份容器，仅挂载源卷只读、专用临时与归档卷可写、凭据文件只读，关闭网络，禁止复用业务容器的环境变量。
+[服务样例](../deploy/geo-backup.service)和[定时器样例](../deploy/geo-backup.timer)适用于可访问真实挂载路径的 Linux 主机。需替换源卷、代码、凭据及 Node 路径。服务通过 `/usr/bin/env` 在 `/usr/local/bin:/usr/bin:/bin` 查找 Node，启动前检查为 24.15 以上的 24.x。仅用管理员所有且备份账号不可写的目录，若采用其他受控安装位置须修改模板中的 PATH。Docker 命名卷不自动等同于 `/srv/geo-data`，应由运维核对实际挂载。不要给备份账号 Docker 控制权或更改正在使用的数据卷。若使用隔离备份容器，仅挂载源卷只读、专用临时与归档卷可写、凭据文件只读，关闭网络，禁止复用业务容器的环境变量。
 
 - 服务模板使用独立的 `geo-backup` 账号。确认专用单元名称、运行目录和备份路径未与其他实例共用。主机的 systemd 须支持 `LoadCredential`、`%d` 和 `RuntimeDirectory`，安装 GNU coreutils 的 `/usr/bin/install`。先在预发布中执行 `systemd-analyze verify deploy/geo-backup.service deploy/geo-backup.timer`，检查受控主机的服务账号权限、实际 Node 路径及工作目录。
 - systemd 对非特权账号授权时可能借助 ACL，交付的凭据在文件状态中可能呈现组读位。脚本仍然拒绝权限过宽的文件。服务启动前通过 `install -m 0400` 将该凭据复制到本单元的 0700 运行目录。服务停止时由 systemd 清理该目录。确认 `/run` 受保护、排除备份、无明文交换，凭据不得由其他服务共享。检查执行成功、目录清理和实际加密恢复，不能只核对时钟。手动运行的凭据目录与此临时目录分开。

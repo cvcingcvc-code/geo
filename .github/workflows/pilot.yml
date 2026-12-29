@@ -172,3 +172,19 @@ jobs:
       - run: npm ci
       - name: Isolated workload without external credentials
         run: node --expose-gc --import tsx scripts/rc-stability.ts
+  handoff:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium --with-deps
+      - name: Repeat visitor and sales handoff on both viewports
+        run: npm run test:e2e -- tests/rc-handoff.spec.ts --repeat-each=2

@@ -19,7 +19,7 @@ Environment=GEO_BACKUP_SCRATCH=/srv/geo-private/scratch
 Environment=TMPDIR=/srv/geo-private/scratch
 Environment=SQLITE_TMPDIR=/srv/geo-private/scratch
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
-ExecStartPre=/usr/bin/env node -e 'if (Number(process.versions.node.split(".")[0]) !== 24) process.exit(1)'
+ExecStartPre=/usr/bin/env node -e 'const [major,minor]=process.versions.node.split(".").map(Number); if (major!==24 || minor<15) process.exit(1)'
 ExecStart=/usr/bin/env node --import tsx scripts/secure-backup.ts daily /srv/geo-data/live.sqlite /srv/geo-vault
 NoNewPrivileges=yes
 PrivateNetwork=yes

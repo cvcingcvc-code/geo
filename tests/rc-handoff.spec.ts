@@ -49,6 +49,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
       })
       expect(result.status()).toBe(200)
     }
+    console.log('交接核对 · 进入合成初查')
     await page.goto(origin + '/quick')
     await page.getByLabel('企业或品牌名称').fill(company)
     await btn(page, '免费检测').click()
@@ -56,6 +57,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
     await page.getByRole('checkbox').check()
     await btn(page, '确认并开始检测').click()
     await expect(page.getByRole('progressbar')).toBeVisible()
+    console.log('交接核对 · 检查三个独立请求')
     const sent = new Set<string>()
     const fake = async (_url: string, init: RequestInit) => {
       const raw = String(init.body)
@@ -70,6 +72,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
     expect(await runQuick(db, fake)).toBe(false)
     expect(sent.size).toBe(3)
     await expect(page.getByRole('status')).toHaveText('检测完成', { timeout: 12000 })
+    console.log('交接核对 · 刷新并核对证据')
     await page.reload()
     await expect(page.getByText(/3 个有效回答中，1 个提及/)).toBeVisible()
     const evidence = page.locator('.q-sheet details')
@@ -81,6 +84,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
       await expect(row.locator('a[href="' + url + '"]')).toHaveCount(i ? 1 : 2)
     }
     await fits(page)
+    console.log('交接核对 · 提交咨询')
     await page.getByLabel('联系电话').fill('13900000006')
     await page.getByRole('checkbox').check()
     await btn(page, '提交复核申请').click()
@@ -88,6 +92,7 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
     await expect(receipt).toBeVisible()
     const id = (await receipt.innerText()).match(/L[a-f0-9]{24}/)?.[0]
     expect(id).toBeTruthy()
+    console.log('交接核对 · 管理员读取')
     await signIn(desk, 'rc.admin', root)
     const pass = randomUUID()
     const sales = origin + '/api/sales'
@@ -99,12 +104,14 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
     const owner = (await added.json()).id
     await signIn(seller, 'rc.seller', pass)
     expect((await (await seller.request.get(sales)).json()).total).toBe(0)
+    console.log('交接核对 · 分配负责人')
     await desk.goto(origin + '/sales')
     const row = desk.locator('.sales-row').filter({ hasText: id })
     await row.click()
     await desk.getByLabel('销售负责人').selectOption(owner)
     await btn(desk, '保存分配').click()
     await expect(row).toContainText('负责人 · 合成销售')
+    console.log('交接核对 · 记录跟进')
     await seller.goto(origin + '/sales')
     const item = seller.locator('.sales-row').filter({ hasText: id })
     await expect(item).toContainText('139****0006')
@@ -119,18 +126,37 @@ test('三题合成响应在客户页可逐条核对，咨询由管理员分配�
     await expect(item).toContainText('下次联系')
     await desk.reload()
     await expect(row).toContainText('有意向')
+    console.log('交接核对 · 复验会话')
+    await fits(seller)
+    await seller.bringToFront()
+    await seller.clock.install()
+    await seller.reload()
+    await item.click()
+    await seller.getByLabel('跟进内容').fill('待核验的合成草稿')
+    const pulse = seller.waitForResponse(sales + '/access')
+    await seller.clock.fastForward(16000)
+    const verified = await pulse
+    expect(verified.status()).toBe(200)
+    expect((await verified.json()).allowed).toBe(true)
+    await seller.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())))
+    await expect(seller.getByLabel('跟进内容')).toHaveValue('待核验的合成草稿')
+    console.log('交接核对 · 停用销售')
     const stop = await desk.request.post(sales, {
       headers,
       data: { op: 'disable', owner, confirmed: true },
     })
     expect(stop.status()).toBe(200)
+    await seller.clock.fastForward(16000)
+    await expect(btn(seller, '登录')).toBeVisible()
+    await expect(seller.locator('body')).not.toContainText(company)
     expect((await seller.request.get(sales)).status()).toBe(401)
     expect(db.count('SELECT count(*) n FROM sales_leads WHERE owner IS NULL')).toBe(1)
     expect(db.count('SELECT count(*) n FROM public_costs')).toBe(3)
     expect(db.count('SELECT count(*) n FROM supplier_receipts WHERE simulated=1')).toBe(3)
   } finally {
-    await seller.close()
-    await desk.close()
+    console.log('交接核对 · 释放隔离服务')
+    await Promise.all([seller.close(), desk.close()])
+    api.server.closeAllConnections()
     await api.close()
     db.close()
     process.env = env

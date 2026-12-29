@@ -512,6 +512,44 @@ export default function Sales() {
       document.removeEventListener('visibilitychange', conceal)
     }
   }, [])
+  useEffect(() => {
+    if (!board || busy) return
+    const seq = sequence.current
+    let current = true
+    let pending = false
+    const valid = () => current && seq === sequence.current && !writing.current && !document.hidden
+    function clearView(message: string) {
+      if (!valid()) return
+      ++sequence.current
+      setCurrent('')
+      setBoard(undefined)
+      setFilter(initial)
+      setError(message)
+    }
+    // 只核对当前会话与可见范围。权限没变时保留未提交的跟进草稿。
+    const timer = window.setInterval(async () => {
+      if (!valid() || pending) return
+      pending = true
+      try {
+        const next = await request<{ allowed: boolean; admin: boolean }>('/sales/access', {
+          actor: board.actor,
+          ids: board.leads.map((row) => row.id),
+        })
+        if (!valid()) return
+        if (!next.allowed || next.admin !== board.admin) {
+          clearView('账号或可查看的咨询列表已变化，请刷新后核对。')
+        }
+      } catch {
+        clearView('无法确认当前查看权限，已隐藏咨询信息。请重新连接并刷新。')
+      } finally {
+        pending = false
+      }
+    }, 15000)
+    return () => {
+      current = false
+      window.clearInterval(timer)
+    }
+  }, [board, busy])
   const save: Command = async (post, question) => {
     if (writing.current || (question && !window.confirm(question))) return false
     writing.current = true

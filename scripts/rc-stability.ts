@@ -27,7 +27,7 @@ const observer = new Store('live', path)
 const app = await buildApp(db)
 const width = 8
 const history = 1500
-const cycles = 120
+const cycles = 300
 try {
   const admin = insertUser(db, 'synthetic', '合成管理员', null, true)
   const users = db.transaction(() =>

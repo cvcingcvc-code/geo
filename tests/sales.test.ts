@@ -109,6 +109,22 @@ test('销售只能看本人线索，管理权限、并发更新、核销、轮�
   assert.equal(result.json().leads.length, 1)
   assert.equal(result.json().overview, null)
   assert(!result.body.includes(receipt.contact))
+  const verify = async (session: string, actor: string, ids: string[]) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/sales/access',
+      cookies: { geo_session: session },
+      headers: { 'x-geo-request': '1', 'content-type': 'application/json' },
+      payload: { actor, ids },
+    })
+  assert.deepEqual((await verify(a.session, a.id, [id])).json(), { allowed: true, admin: false })
+  assert.deepEqual((await verify(b.session, b.id, [id])).json(), { allowed: false, admin: false })
+  assert.equal((await verify(a.session, b.id, [id])).json().allowed, false)
+  assert.equal((await verify(a.session, a.id, [id, duplicate.id])).json().allowed, false)
+  assert.equal((await verify(a.session, a.id, Array(26).fill(id))).statusCode, 400)
+  assert.equal((await verify(token, admin.id, [id, duplicate.id])).json().allowed, true)
+  assert.equal((await verify(login(customer.id), customer.id, [id])).statusCode, 403)
+  assert.equal((await verify('live.expired', admin.id, [id])).statusCode, 401)
   const reveal = { op: 'reveal', id, revision: 2, confirmed: true }
   assert.equal((await call(b.session, reveal)).statusCode, 404)
   assert.equal((await call(a.session, reveal)).json().phone, receipt.contact)

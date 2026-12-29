@@ -401,6 +401,7 @@ function board(db: Store, user: User, query: unknown) {
   return {
     admin,
     user: user.displayName,
+    actor: user.id,
     stages,
     now,
     leads,
@@ -630,6 +631,28 @@ function post(db: Store, user: User, body: unknown) {
 }
 
 export function registerSales(app: FastifyInstance, live: Store) {
+  // 只核验当前屏幕已显示的编号，不回传线索，也不依赖翻页位置。
+  app.post('/api/sales/access', { bodyLimit: 4096 }, async (req) =>
+    live.transaction(() => {
+      const user = staff(live, req)
+      const { actor, ids } = z
+        .object({ actor: reference, ids: z.array(reference).max(25) })
+        .parse(req.body)
+      const now = Date.now()
+      const allowed =
+        actor === user.id &&
+        ids.every((id) =>
+          live.get(
+            'SELECT 1 FROM sales_leads WHERE id=? AND expires>? AND (?=1 OR owner=?)',
+            id,
+            now,
+            user.admin,
+            user.id,
+          ),
+        )
+      return { allowed, admin: !!user.admin }
+    }, true),
+  )
   app.get('/api/sales', async (req) =>
     live.transaction(() => board(live, staff(live, req), req.query), true),
   )
