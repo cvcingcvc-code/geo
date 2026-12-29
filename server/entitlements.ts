@@ -20,7 +20,7 @@ function summary(ctx:Ctx){
   const {startedAt,expiresAt}=membership
   const policy=grantOf(ctx)
   const current=!!policy && policy.tier===membership.tier && policy.starts===startedAt &&
-    policy.ends===expiresAt && membership.status==='active'
+    policy.ends===expiresAt && membership.status==='active' && policy.created >= (membership.updatedAt ?? 0)
   const used=startedAt && expiresAt ? measuredUsage(ctx,startedAt,expiresAt) : null
   return {
     ...membership,
@@ -98,7 +98,7 @@ function grant(ctx:Ctx,body:unknown){
     `INSERT INTO service_grants(pid,revision,tier,starts,ends,detections,generations,models,
       downloads,approved_by,created) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     pid,revision,m.tier,m.startedAt,m.expiresAt,x.detections,x.generations,json(models),
-    Number(x.downloads),user.id,Date.now())
+    Number(x.downloads),user.id,Math.max(Date.now(), m.updatedAt ?? 0))
   audit(db,pid,user.id,'核准合同权益版本',String(revision))
   return {pid,revision}
 }

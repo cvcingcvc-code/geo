@@ -142,6 +142,14 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   } finally {
     restored.close()
   }
+  const renewal = createBillingOrder(ctx, { tier: 'standard', months: 1, amountFen: 50000 })
+  confirmBillingOrder(ctx, { id: renewal, contractRef: 'TEST-ROLLBACK' })
+  cancelBillingOrder(ctx, { id: renewal, reason: '恢复原服务周期' })
+  assert.equal((await call(clientToken, pid)).json().selected.current, false)
+  assert.throws(() => assertEntitlement(ctx, 'questions', 1), /重新核准/)
+  assert.equal((await call(adminToken, pid, { ...grant, revision: 1 })).statusCode, 200)
+  assert.equal((await call(clientToken, pid)).json().selected.current, true)
+  assertEntitlement(ctx, 'questions', 1)
   db.run("UPDATE project_memberships SET expires_at=? WHERE pid=?",now-1,pid)
   assert.throws(()=>assertEntitlement(ctx,'questions',1),/到期/)
 })
