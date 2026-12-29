@@ -9,8 +9,10 @@ import {
   type MembershipStatus,
   type MembershipTier,
   type OrderStatus,
+  type ServiceGrant,
   type PaymentChannel,
 } from '../../shared/membership'
+import { platforms } from '../../shared/coverage'
 import { list } from '../../shared/project'
 import { containsSecretPattern } from '../../shared/sampling-assist'
 import { project } from './enterprise'
@@ -106,13 +108,14 @@ export function getMembershipState(ctx: Ctx) {
   return {
     membership,
     quota,
-    orders,
+    orders: ctx.role === 'reviewer' ? [] : ctx.role === 'customer' ? orders.map(o=>({...o,contractRef:'',note:''})) : orders,
   }
 }
 
 export type MembershipState = ReturnType<typeof getMembershipState>
 
 export function createBillingOrder(ctx: Ctx, body: unknown): string {
+  ensure(ctx.role !== 'reviewer','审核人员不能下单',403)
   const parsed = z
     .object({
       tier: z.enum(['trial', 'standard', 'flagship']),
@@ -180,6 +183,14 @@ export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
 
   const now = Date.now()
   const finalAmount = parsed.amountFen ?? order.amount_fen
+  if(ctx.db.realm==='live'){
+    ensure(order.tier==='trial' || finalAmount>0, '付费服务需核实实际收款金额')
+    ensure(!order.amount_fen || order.amount_fen===finalAmount, '核销金额与订单不符，请核实后重新开单')
+    ensure(!ctx.db.get(
+      "SELECT 1 FROM billing_orders WHERE pid=? AND contract_ref=? COLLATE NOCASE AND status IN ('paid','refunded')",
+      ctx.pid,cleanRef,
+    ), '该项目已使用此核销凭证，请提供唯一的本期流水号',409)
+  }
   ctx.db.run(
     "UPDATE billing_orders SET status='paid', contract_ref=?, amount_fen=?, paid_by=?, paid_at=? WHERE pid=? AND id=?",
     cleanRef,
@@ -264,18 +275,100 @@ export function cancelBillingOrder(ctx: Ctx, body: unknown): string {
   )
 
   if (nextStatus === 'refunded') {
-    const otherPaid = ctx.db.count(
-      "SELECT count(*) n FROM billing_orders WHERE pid=? AND status='paid'",
+    // 将剩余已核销订单按原始收款顺序重新计算。只剩部分订单也不能继续享有退款期。
+    const rows = ctx.db.all<{tier:MembershipTier;months:BillingMonths;paidTime:number}>(
+      "SELECT tier,months,paid_at AS paidTime FROM billing_orders WHERE pid=? AND status='paid' AND paid_at IS NOT NULL ORDER BY paid_at,rowid",
       ctx.pid,
     )
-    if (otherPaid === 0) {
+    const now = Date.now()
+    if (!rows.length) {
       ctx.db.run(
         "UPDATE project_memberships SET status='suspended', updated_by=?, updated_at=? WHERE pid=?",
         ctx.user.id,
-        Date.now(),
+        now,
         ctx.pid,
+      )
+    } else {
+      let started = 0
+      let ends = 0
+      let tier:MembershipTier | null = null
+      for (const item of rows) {
+        if (item.tier!==tier || item.paidTime>=ends) {
+          started = item.paidTime
+          ends = item.paidTime
+        }
+        ends = computeExpiry(ends,item.months)
+        tier = item.tier
+      }
+      const restored = planByTier(rows[rows.length-1].tier)
+      ctx.db.run(
+        `UPDATE project_memberships SET tier=?,status=?,question_limit=?,competitor_limit=?,brand_limit=?,
+         started_at=?,expires_at=?,updated_by=?,updated_at=? WHERE pid=?`,
+        restored.id,ends<=now?'expired':'active',restored.questionLimit,restored.competitorLimit,
+        restored.brandLimit,started,ends,ctx.user.id,now,ctx.pid,
       )
     }
   }
   return order.id
+}
+
+export function grantOf({db,pid}:Ctx):ServiceGrant|null {
+  const saved = db.get<Omit<ServiceGrant,'models'|'downloads'> & {models:string;downloads:number}>(
+    `SELECT revision,tier,starts,ends,detections,generations,models,downloads,created
+      FROM service_grants WHERE pid=? ORDER BY revision DESC LIMIT 1`,
+    pid,
+  )
+  if (!saved) return null
+  return {...saved, models:z.array(z.enum(platforms)).parse(JSON.parse(saved.models)), downloads: !!saved.downloads}
+}
+
+export function measuredUsage({db,pid}:Ctx, starts:number,ends:number){
+  return db.one<{generation:number;detection:number}>(
+    `SELECT count(CASE WHEN j.kind='generation' THEN 1 END) generation,
+     count(CASE WHEN j.kind='detection' THEN 1 END) detection
+     FROM costs c JOIN jobs j ON j.pid=c.pid AND c.job=j.id
+     WHERE c.pid=? AND c.created>=? AND c.created<?`,
+    pid,starts,ends,
+  )
+}
+
+// 在实际预占的同一写事务内检查，含扣费未知与重试，避免仅按已成功的回答计数。
+export function assertEntitlement(
+  ctx:Ctx,
+  action:'generation'|'detection'|'questions'|'download',
+  value?:string|number,
+){
+  if(ctx.db.realm!=='live') return
+  const grant=grantOf(ctx)
+  if(!grant) {
+    ensure(process.env.GEO_REQUIRE_ENTITLEMENTS!=='true','项目未核准合同权益，请管理员确认',403)
+    return
+  }
+  const m=ctx.db.one<{tier:string;status:string;started_at:number;expires_at:number;question_limit:number}>(
+    'SELECT tier,status,started_at,expires_at,question_limit FROM project_memberships WHERE pid=?',ctx.pid)
+  const now=Date.now()
+  ensure(m.status==='active' && m.started_at<=now && now<m.expires_at && now<grant.ends,
+    '服务已暂停或到期，请核对续费与权益',403)
+  ensure(grant.tier===m.tier && grant.starts===m.started_at && grant.ends===m.expires_at,
+    '套餐或服务期变化，请重新核准合同权益',403)
+  if(action==='questions'){
+    ensure(typeof value==='number' && value>0 && value<=m.question_limit, '本轮题数超过合同套餐限额',403)
+    return
+  }
+  if(action==='download'){
+    ensure(grant.downloads, '合同未授权报告下载',403)
+    return
+  }
+  const used=measuredUsage(ctx,grant.starts,grant.ends)
+  if(action==='generation'){
+    ensure(used.generation<grant.generations,'模型生成额度已用完',403)
+    return
+  }
+  ensure(typeof value==='string','缺少检测计划格')
+  const cell=ctx.db.one<{platform:ServiceGrant['models'][number];questions:number}>(
+    `SELECT c.platform,(SELECT count(*) FROM items WHERE pid=c.pid AND bank=c.bank) questions
+      FROM cells c WHERE c.pid=? AND c.id=?`,ctx.pid,value)
+  ensure(cell.questions<=m.question_limit,'检测轮次超出当前合同题数',403)
+  ensure(grant.models.includes(cell.platform),'合同未授权该检测平台',403)
+  ensure(used.detection<grant.detections,'检测额度已用完',403)
 }

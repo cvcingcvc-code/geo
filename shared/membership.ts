@@ -134,3 +134,23 @@ export function evaluateQuotaUsage(input: {
     remainingDays,
   }
 }
+
+/** 只有服务端确认后的合同版本才代表权益，界面不预填或推定付费次数。 */
+export type ServiceGrant = {
+  revision: number
+  tier: MembershipTier
+  starts: number
+  ends: number
+  detections: number
+  generations: number
+  models: import('./coverage').Platform[]
+  downloads: boolean
+  created: number
+}
+export const expiryNotice = (status: MembershipStatus, expires: number | null, now = Date.now()) => {
+  if (status === 'suspended') return '服务已暂停，请核对退款和在途任务。'
+  if (!expires) return '尚无已核准服务期。'
+  if (expires <= now || status === 'expired') return '服务已到期，请复核续约及交付范围。'
+  const remaining = Math.ceil((expires - now) / 86_400_000)
+  return remaining <= 30 ? '还有 ' + remaining + ' 天到期，请核对续约意向。' : '服务周期内'
+}
