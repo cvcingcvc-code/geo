@@ -100,3 +100,7 @@ bash deploy/check-release.sh staging ready "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"
 上述表格由测试同事回填结果，不应预先标为通过。额外记录镜像 ID、配置版本、日期、负责人、证据链接和失败时的处理。缺 Key 时使用合成响应与离线测试。真实接口另在批准后按 [接口接入](API_INTEGRATION.md) 和 [费用控制](COST_CONTROL.md) 单平台小额联调。不得用开启外发的配置去通过本手册的零外发检查。
 
 参考 [Compose 文件合并](https://docs.docker.com/reference/compose-file/merge/)、[Compose 配置检查](https://docs.docker.com/reference/cli/docker/compose/config/) 及 [启动参数](https://docs.docker.com/reference/cli/docker/compose/up/)。
+
+## 云端合成演练的边界
+
+`scripts/ci-staging-smoke.sh` 仅由本分支 GitHub 托管临时执行器调用，拒绝已有同名卷或实例。使用隔离镜像、临时自签证书、回环地址、Nginx 样例和无外发配置，检查容器就绪、HTTPS 信任、Cookie 属性、三题保存、服务容器重建及同会话读取。该测试不连接公司域名或真实主机，不能替代公司证书链、真实来源 IP、可用性和异地恢复验收。切勿在公司主机上运行本脚本。

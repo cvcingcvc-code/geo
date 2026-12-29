@@ -26,6 +26,7 @@
 | 初始预算与历史证据 | `9bff89f` 阶段 165 项测试，桌面与手机各 24 项 |
 | 全链路演练 | `b04f16c` [分项运行](https://github.com/cvcingcvc-code/geo/actions/runs/52495222550) 204 项隔离回归，桌面和手机各 27 项，容器通过。该次格式任务有差异 |
 | 供应商回执、分享授权 | `62ba9ac` [分项运行](https://github.com/cvcingcvc-code/geo/actions/runs/52495877808) 205 项隔离测试、桌面和手机各 27 项及容器检查通过。中间提交不作为放行版本 |
+| 已核对的业务代码 | [1eae535](https://github.com/cvcingcvc-code/geo/commit/1eae535d8b6ee42de185350d3f2019d33cecd337) [仓库 CI](https://github.com/cvcingcvc-code/geo/actions/runs/52496640262) 与 [分项验收](https://github.com/cvcingcvc-code/geo/actions/runs/52496640230)。格式、类型、构建、205 项单元及集成测试、桌面 27 项、360px 手机 27 项、Netlify 独立包及隔离容器通过。两条工作流重复的回归只计一次 |
 | 真实验证 | 真实供应商响应、账单和授权、国内网络、公司域名及证书、生产卷、网关、真实用户、真实业务转化与到期复测均待验 |
 
 ## 同事接手顺序
