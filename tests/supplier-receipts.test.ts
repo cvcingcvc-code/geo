@@ -48,3 +48,17 @@ test('脱敏核账保留请求编号和用量，不能记录密钥、正文、�
     db.close()
   }
 })
+
+test('回执头意外携带另一通道凭据时不写入数据库', () => {
+  const db = new Store('live', ':memory:')
+  const env = { ...process.env }
+  try {
+    process.env.GENERATION_API_KEY = 'synthetic-internal-generation'
+    const record = captureReceipt(db, 'hidden', '检测', 'qwen', true)
+    record(new Response('', { headers: { 'x-request-id': process.env.GENERATION_API_KEY } }), 'other')
+    assert.equal(receiptList(db, 'hidden')[0].reference, null)
+  } finally {
+    process.env = env
+    db.close()
+  }
+})

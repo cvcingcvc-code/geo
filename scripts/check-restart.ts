@@ -224,6 +224,8 @@ async function run(db: Store) {
   assert(await probe('health'))
   assert(!(await probe('ready')))
   await stop(api)
+  // 模拟异常退出前刚刚写过心跳，不能让它替代新进程的首次维护。
+  db.run("UPDATE worker_health SET heartbeat=? WHERE name='worker'", Date.now() - 500)
   api = await http()
   assert(!(await probe('ready')))
   background = await worker()

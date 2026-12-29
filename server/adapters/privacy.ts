@@ -1,4 +1,30 @@
+import { containsSecretPattern } from '../../shared/sampling-assist'
 import { ensure } from '../db'
+import type { Settings } from './common'
+
+// 复核已解码数据，避免 JSON 转义使凭据检查失效。不得将涉密内容写入报错。
+export function carriesKey(value: string, key = '', env: Settings = process.env) {
+  const ids = [
+    key,
+    env.ARK_API_KEY,
+    env.DASHSCOPE_API_KEY,
+    env.DEEPSEEK_API_KEY,
+    env.YUANBAO_API_KEY,
+    env.GENERATION_API_KEY,
+    env.GEO_LEAD_KEY,
+    env.GEO_LEAD_PREVIOUS_KEY,
+  ]
+  return ids.some((raw) => {
+    const credential = raw?.trim()
+    return !!credential && credential.length >= 8 && value.includes(credential)
+  })
+}
+
+export function safeModel(model: string | undefined, env: Settings = process.env) {
+  const value = model?.trim() || ''
+  if (!value || value.length > 256 || /\s/u.test(value) || containsSecretPattern(value)) return ''
+  return carriesKey(value, '', env) ? '' : value
+}
 
 // 出站第二层保护。输入字段仍须由调用者严格限定并按用途逐项取得授权。
 const restricted = [

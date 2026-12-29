@@ -1,3 +1,4 @@
+import { safeModel } from '../adapters/privacy'
 import { captureReceipt } from '../supplier-receipts'
 import { assertEntitlement } from '../services/membership'
 import { assistantSlot, checkCeiling, paidOpen } from '../spending'
@@ -215,13 +216,25 @@ export function queueState(ctx: Ctx) {
         '$.provider.' + p,
         providerFingerprint(p),
       )
-    const latest = jobs.find((x) => x.platform === p && ['done', 'failed', 'uncertain'].includes(x.status))
-    const failed = jobs.some((x) => x.platform === p && ['failed', 'uncertain'].includes(x.status))
+    const latest = bound
+      ? db.get<{ status: JobStatus; updated: number }>(
+          `SELECT j.status,j.updated FROM jobs j JOIN cells c ON c.id=j.cell AND c.pid=j.pid
+           JOIN rounds r ON r.id=c.rid AND r.pid=j.pid
+           WHERE j.pid=? AND c.platform=? AND j.kind='detection'
+           AND j.status IN ('done','failed','uncertain','reconciled') AND json_extract(r.config,?)=?
+           ORDER BY j.updated DESC,j.rowid DESC LIMIT 1`,
+          pid,
+          p,
+          '$.provider.' + p,
+          providerFingerprint(p),
+        )
+      : undefined
+    const failed = latest && latest.status !== 'done'
     return {
       bound: staff && bound,
       lastChecked: staff && latest ? latest.updated : null,
       lastOutcome: staff && latest ? latest.status : null,
-      status: !bound ? '未配置' : verified ? '真实单题联调已通过' : failed ? '受限或失败' : '已有解析测试',
+      status: !bound ? '未配置' : failed ? '受限或失败' : verified ? '真实单题联调已通过' : '已有解析测试',
       enabled:
         staff && bound && paidOpen(db) && approvedProvider(p) && process.env.ALLOW_DETECTION === 'true',
     }
@@ -252,7 +265,7 @@ export function queueState(ctx: Ctx) {
     generation,
     generationProvider: generation ? (process.env.GENERATION_PROVIDER === 'ark' ? '火山方舟' : '百炼') : '',
     web,
-    model: generation ? process.env.GENERATION_MODEL || '' : '',
+    model: generation ? safeModel(process.env.GENERATION_MODEL) : '',
     price: generation ? Number(process.env.GENERATION_MAX_CENTS) : null,
     limits: staff ? limits(ctx) : defaults,
     spent: staff ? usage(ctx) : { calls: 0, cents: 0 },
@@ -272,8 +285,9 @@ function budget(ctx: Ctx, calls: number, cents: number, at = Date.now()) {
 }
 function reserve(ctx: Ctx, job: Job, cents: number) {
   assertEntitlement(ctx, job.kind === 'generation' ? 'generation' : 'detection', job.cell || undefined)
-  budget(ctx, 1, cents)
-  checkCeiling(ctx.db, job.kind === 'generation' ? 'generation' : 'detection', cents)
+  const at = Date.now()
+  budget(ctx, 1, cents, at)
+  checkCeiling(ctx.db, job.kind === 'generation' ? 'generation' : 'detection', cents, at)
   ctx.db.run(
     "INSERT INTO costs VALUES(?,?,?,?,?,?,'reserved')",
     uid('cost'),
@@ -281,7 +295,7 @@ function reserve(ctx: Ctx, job: Job, cents: number) {
     ctx.user.id,
     job.id,
     cents,
-    Date.now(),
+    at,
   )
 }
 type ExistingJob = Pick<Job, 'id' | 'status' | 'uid' | 'payload' | 'due'> & { spent: number }
@@ -358,7 +372,7 @@ function generationOn() {
     process.env.ALLOW_GENERATION === 'true' &&
     ['ark', 'bailian'].includes(process.env.GENERATION_PROVIDER || 'bailian') &&
     !!process.env.GENERATION_API_KEY?.trim() &&
-    !!process.env.GENERATION_MODEL?.trim() &&
+    !!safeModel(process.env.GENERATION_MODEL) &&
     !!val &&
     Number.isSafeInteger(Number(val)) &&
     process.env.GENERATION_MODEL?.trim() !== process.env.GENERATION_API_KEY?.trim() &&
@@ -413,7 +427,14 @@ function detection(ctx: Ctx, id: string) {
   ensure(r.config.provider?.[p] === providerFingerprint(p), '平台配置已变化，请新建轮次')
   ensure(Date.now() < r.ends, '采样窗口已经结束')
   ensure(
-    !ctx.db.get("SELECT 1 FROM jobs WHERE pid=? AND cell=? AND status='uncertain'", ctx.pid, id),
+    !ctx.db.get(
+      `SELECT 1 FROM jobs j LEFT JOIN supplier_receipts r ON r.call=j.id
+       LEFT JOIN settlements s ON s.job=j.id AND s.pid=j.pid
+       WHERE j.pid=? AND j.cell=? AND
+         (j.status='uncertain' OR (j.status='failed' AND r.http>=500 AND s.job IS NULL))`,
+      ctx.pid,
+      id,
+    ),
     '上一笔调用待核账，禁止重发',
   )
   const seq = ctx.db.count('SELECT count(*) n FROM attempts WHERE cell=?', id) + 1
@@ -663,6 +684,8 @@ export async function runNext(db: Store, transport?: Dispatch) {
   const j = claim(db)
   if (!j) return false
   try {
+    if (db.path === ':memory:' && (j.kind === 'generation' || j.kind === 'detection'))
+      ensure(transport && transport !== fetch, '内存测试库只允许注入隔离传输，禁止外发', 403)
     const ctx = executor(db, j),
       data = JSON.parse(j.payload)
     if (j.kind === 'local') {

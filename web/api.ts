@@ -32,16 +32,31 @@ export function downloadLink(event: MouseEvent<HTMLAnchorElement>, handle: (erro
 }
 
 export async function request<T>(path: string, data?: unknown): Promise<T> {
-  const res = await apiFetch('/api' + path, {
-    method: data === undefined ? 'GET' : 'POST',
-    body: data === undefined ? undefined : JSON.stringify(data),
-    headers: data === undefined ? {} : { 'Content-Type': 'application/json', 'X-Geo-Request': '1' },
-    cache: 'no-store',
-  })
-  if (res.status === 401 && path !== '/login') window.location.replace('/login')
-  const result = await res.json().catch(() => null)
-  if (!res.ok || !result) throw new Error(result?.message || '服务暂不可用，请稍后再试')
-  return result
+  const controller = new AbortController()
+  const limit = data === undefined ? 30000 : 120000
+  const timer =
+    import.meta.env.MODE === 'netlify' ? undefined : window.setTimeout(() => controller.abort(), limit)
+  try {
+    const res = await apiFetch('/api' + path, {
+      method: data === undefined ? 'GET' : 'POST',
+      body: data === undefined ? undefined : JSON.stringify(data),
+      headers: data === undefined ? {} : { 'Content-Type': 'application/json', 'X-Geo-Request': '1' },
+      cache: 'no-store',
+      ...(timer === undefined ? {} : { signal: controller.signal }),
+    })
+    if (res.status === 401 && path !== '/login') window.location.replace('/login')
+    const result = await res.json().catch(() => null)
+    if (!res.ok || !result) throw new Error(result?.message || '服务暂不可用，请稍后再试')
+    return result
+  } catch (e) {
+    if (controller.signal.aborted || e instanceof TypeError) {
+      const reason = controller.signal.aborted ? '连接超时' : '网络连接中断'
+      throw new Error(reason + (data === undefined ? '，请重新连接。' : '，请先核对操作结果，避免重复提交。'))
+    }
+    throw e
+  } finally {
+    window.clearTimeout(timer)
+  }
 }
 export type Route = { pid: string; page: string; entry: Entry; round: string; focus: string }
 export type AppData = {

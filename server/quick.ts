@@ -6,7 +6,7 @@ import { containsSecretPattern, isPrivateOrLocalUrl } from '../shared/sampling-a
 import { captureReceipt } from './supplier-receipts'
 import { outboundAllowed } from './adapters/privacy'
 import { leading, normalized } from '../shared/questions'
-import { day, ensure, json, Problem, secureCookie, sha, uid, type Store } from './db'
+import { commercialMode, day, ensure, json, Problem, secureCookie, sha, uid, type Store } from './db'
 import { configured, providerFingerprint, providers, providerSettings, send } from './adapters'
 import { assistantSlot, paidOpen, reservePublic, spendingSummary } from './spending'
 import { revokeLead, submitLead } from './sales'
@@ -230,6 +230,15 @@ function publicView(t: Task) {
   }
   return view(t)
 }
+function taskWithReceipt(live: Store, t: Task) {
+  const lead = live.get<{ id: string }>(
+    'SELECT id FROM sales_leads WHERE task=? AND visitor=? AND expires>?',
+    t.id,
+    t.visitorHash,
+    Date.now(),
+  )
+  return { ...publicView(t), receipt: lead?.id || '' }
+}
 export type QuickResult = ReturnType<typeof view>
 export type QuickPreview = ReturnType<typeof plan>
 
@@ -252,7 +261,7 @@ function publicNotice() {
 }
 function consultationReady() {
   const info = publicNotice()
-  return process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true' || !!(info.privacy && info.entity)
+  return !commercialMode() || !!(info.privacy && info.entity)
 }
 function options(db: Store) {
   const env = process.env
@@ -332,7 +341,7 @@ function startTask(db: Store, visitor: string, ip: string, raw: unknown) {
   const profile = json({ company, industry: p.industry, domain, city, legal, specialty })
   if (existing) {
     ensure(existing.profile === profile, '今日已检测同名主体，请核对首次提交资料或申请人工复核', 409)
-    return publicView(existing)
+    return taskWithReceipt(db, existing)
   }
   const cfg = options(db)
   const authorized = canStart(db, cfg)
@@ -411,13 +420,7 @@ export function registerQuick(app: FastifyInstance, live: Store) {
   })
   app.get('/api/quick/:id', async (req) => {
     const t = owned(req)
-    const lead = live.get<{ id: string }>(
-      'SELECT id FROM sales_leads WHERE task=? AND visitor=? AND expires>?',
-      t.id,
-      t.visitorHash,
-      Date.now(),
-    )
-    return { ...publicView(t), receipt: lead?.id || '' }
+    return taskWithReceipt(live, t)
   })
   app.post('/api/quick/:id/lead', limited, async (req) => {
     ensure(consultationReady(), '尚未公布受理单位和隐私联络方式，暂不接收咨询', 503)
@@ -502,7 +505,7 @@ function claim(db: Store) {
     return
   }
   const id = uid('quick.')
-  reservePublic(db, id, cfg.unit)
+  reservePublic(db, id, cfg.unit, now)
   db.run("INSERT INTO quick_attempts VALUES(?,?,?,?,'reserved')", id, task.id, now, cfg.unit)
   db.run("UPDATE quick_tasks SET state='running',claim=?,started=? WHERE id=?", id, now, task.id)
   return { task, id, wire }

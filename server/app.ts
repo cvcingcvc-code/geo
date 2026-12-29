@@ -37,7 +37,7 @@ import serveStatic from '@fastify/static'
 import { resolve } from 'node:path'
 import { existsSync } from 'node:fs'
 import { ZodError } from 'zod'
-import { Problem, Store, ensure, secureCookie } from './db'
+import { commercialMode, Problem, Store, ensure, secureCookie } from './db'
 import { access, sessionUser, projects, login, logout, enroll, changePassword, type User } from './auth'
 import { createWithPlan } from './intake-plan'
 import { dispatch, workspace } from './commands'
@@ -49,7 +49,7 @@ export type Identity = {
   protectedProfiles?: boolean
   projects: ReturnType<typeof projects>
 }
-export async function buildApp(live: Store, demo?: Store) {
+export async function buildApp(live: Store, demo?: Store, readyAfter = 0) {
   const proxies = (process.env.GEO_TRUST_PROXY || '')
     .split(',')
     .map((v) => v.trim())
@@ -104,6 +104,8 @@ export async function buildApp(live: Store, demo?: Store) {
             error.statusCode
           ] || '请求格式不正确',
       })
+    if (error.code === 'ERR_SQLITE_ERROR' && /database (?:table )?is (?:busy|locked)/i.test(error.message))
+      return reply.status(503).send({ message: '数据正在写入，请先刷新核对保存状态，再决定是否重试' })
     if (error.code === 'ERR_SQLITE_ERROR' && error.message.startsWith('UNIQUE constraint'))
       return reply.status(409).send({ message: '已存在相同记录，请刷新后查看' })
     console.error(
@@ -163,9 +165,11 @@ export async function buildApp(live: Store, demo?: Store) {
     globalAdmin(req)
     return {
       ...spendingSummary(live),
-      queue: queueHealth(live),
+      queue: queueHealth(live, readyAfter),
       pending: live.all(
-        'SELECT call,cents,created FROM public_costs WHERE settled IS NULL ORDER BY created LIMIT 100',
+        `SELECT call,cents,created FROM public_costs p WHERE settled IS NULL
+        AND NOT EXISTS (SELECT 1 FROM quick_attempts a WHERE a.id=p.call AND a.status='reserved')
+        ORDER BY created LIMIT 100`,
       ),
     }
   })
@@ -187,7 +191,7 @@ export async function buildApp(live: Store, demo?: Store) {
     return { ok: true }
   })
   app.get('/api/ready', async (_, res) => {
-    const ok = workerReady(live) && (!demo || workerReady(demo))
+    const ok = workerReady(live, undefined, readyAfter) && (!demo || workerReady(demo, undefined, readyAfter))
     return res.status(ok ? 200 : 503).send({ ok })
   })
   app.get('/api/health', async () => ({ ok: live.count('SELECT 1 n') === 1 }))
@@ -197,7 +201,7 @@ export async function buildApp(live: Store, demo?: Store) {
       user: user ?? null,
       demo: db.realm === 'demo',
       demoEnabled: !!demo,
-      protectedProfiles: db === live && process.env.GEO_REQUIRE_ENTITLEMENTS === 'true',
+      protectedProfiles: db === live && commercialMode(),
       projects: user ? projects(db, user) : [],
     }
   })

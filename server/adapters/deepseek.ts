@@ -18,27 +18,34 @@ export const deepseek: Provider = {
       },
     }
   },
-  parse(payload) {
+  parse(payload, official) {
     const root = obj(payload)
     const { body, complete, refusal, message } = choice(root)
     const modern = Object.hasOwn(message, 'server_tool_calls')
+    if (official && !modern) return parsed(body, false, refusal, [], [], '')
+    const steps = array(message.server_tool_calls)
+    const actions = steps.flatMap((step) => array(step.calls))
     // 旧离线样本仅支持明确的完成事件，不用旧字段填补新版失败、缺失的动作。
     const calls = modern
-      ? array(message.server_tool_calls)
-          .flatMap((step) => array(step.calls))
-          .filter((call) => call.type === 'deepseek_web_search' && obj(call.action).type === 'search')
+      ? actions.filter((call) => call.type === 'deepseek_web_search' && obj(call.action).type === 'search')
       : array(root.tool_calls).filter((call) => call.type === 'web_search')
     const results = calls
       .filter((call) => call.status === 'completed' && !call.error)
       .flatMap((call) =>
         modern ? array(call.sources).filter((x) => x.type === 'url') : array(call.results),
       )
+    const all = modern ? actions : calls
+    const sources = urlList(results.map((x) => x.url))
+    const citations = annotationUrls(body, array(message.annotations))
     return parsed(
       body,
-      complete && !root.error && calls.every((call) => call.status === 'completed' && !call.error),
+      complete &&
+        !root.error &&
+        steps.every((step) => !step.error && Array.isArray(step.calls)) &&
+        all.every((call) => call.status === 'completed' && !call.error),
       refusal,
-      urlList(results.map((x) => x.url)),
-      annotationUrls(body, array(message.annotations)),
+      sources,
+      citations.filter((url) => sources.includes(url)),
       modern ? 'server_tool_calls → search.completed → sources' : 'web_search.completed → results',
     )
   },

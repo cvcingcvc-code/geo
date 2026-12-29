@@ -6,7 +6,8 @@ type Lane = 'detection' | 'generation'
 export function paidOpen(db: Store) {
   return (
     db.realm === 'live' &&
-    process.env.PAUSE_PAID !== 'true' &&
+    (process.env.PAUSE_PAID === 'false' ||
+      (process.env.PAUSE_PAID === undefined && db.path === ':memory:')) &&
     db.storage().ok &&
     db.count('SELECT paused n FROM spending_guard WHERE singleton=1') === 0
   )
@@ -67,16 +68,21 @@ export function checkCeiling(db: Store, lane: Lane, cents: number, at = Date.now
   )
 }
 
-export function reservePublic(db: Store, id: string, cents: number) {
+export function reservePublic(db: Store, id: string, cents: number, at = Date.now()) {
   ensure(db.sql.isTransaction && id.length > 0, '请在领取任务的事务中预占费用')
-  checkCeiling(db, 'detection', cents)
-  db.run('INSERT INTO public_costs(call,cents,created) VALUES(?,?,?)', id, cents, Date.now())
+  checkCeiling(db, 'detection', cents, at)
+  db.run('INSERT INTO public_costs(call,cents,created) VALUES(?,?,?)', id, cents, at)
 }
 
 export function reconcilePublic(db: Store, user: User, id: string, cents: number) {
   ensure(db.realm === 'live' && user.admin === 1, '限平台管理员', 403)
   ensure(Number.isSafeInteger(cents) && cents >= 0 && cents <= 100000000, '请核对实际金额')
   db.transaction(() => {
+    ensure(
+      !db.get("SELECT 1 FROM quick_attempts WHERE id=? AND status='reserved'", id),
+      '本次访客调用仍在执行中，请等待响应或中断核查',
+      409,
+    )
     const row = db.one<{ cents: number }>(
       'SELECT cents FROM public_costs WHERE call=? AND settled IS NULL',
       id,

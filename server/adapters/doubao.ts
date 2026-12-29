@@ -61,7 +61,9 @@ export const doubao: Provider = {
       !root.error &&
       !root.incomplete_details &&
       calls.length > 0 &&
-      [...calls, ...blocks, ...final].every((x) => x.status === 'completed') &&
+      final.length <= 1 &&
+      !output.some((x) => x.type === 'message' && x.role !== 'assistant') &&
+      [...calls, ...blocks, ...final].every((x) => x.status === 'completed' && !x.error) &&
       parts.every((x) => x.status === undefined || x.status === 'completed')
     return parsed(
       body,

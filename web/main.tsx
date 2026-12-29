@@ -40,7 +40,7 @@ import { Brand, Alert, Button, Field, Form, Modal, Tag } from './components/UI'
 import { Company, Welcome, ProjectForm } from './pages/Company'
 const portable = import.meta.env.MODE === 'netlify'
 function PageUnavailable() {
-  const { go } = useApp()
+  const app = useApp()
   return (
     <section className="stack" role="alert">
       <h2>这个页面没有加载成功</h2>
@@ -49,7 +49,7 @@ function PageUnavailable() {
         <Button className="primary" onClick={() => location.reload()}>
           重新加载页面
         </Button>
-        <Button onClick={() => go('home')}>回到检索概览</Button>
+        {app && <Button onClick={() => app.go('home')}>回到检索概览</Button>}
       </div>
     </section>
   )
@@ -250,7 +250,12 @@ function App() {
       next.projects = []
     }
     const params = new URLSearchParams(location.hash.slice(1))
-    const pid = next.projects.find((x) => x.id === params.get('pid'))?.id || next.projects[0]?.id || ''
+    const requested = params.get('pid')
+    const matched = next.projects.find((x) => x.id === requested)
+    if (!portable && !next.demo && next.user && requested && !matched) {
+      throw new Error('该企业不可访问或权限已变更，请返回首页重新选择。')
+    }
+    const pid = matched?.id || next.projects[0]?.id || ''
     const entry: Entry = next.demo
       ? 'demo'
       : ['web', 'api'].includes(params.get('entry') || '')
@@ -569,8 +574,12 @@ function App() {
                   <button
                     disabled={Boolean(switchingRole)}
                     onClick={async () => {
-                      await request('/logout', {})
-                      location.assign('/login')
+                      try {
+                        await request('/logout', {})
+                        location.replace('/login')
+                      } catch {
+                        fail('未能确认退出登录。请检查网络，重新登录后再确认退出。')
+                      }
                     }}
                   >
                     <LogOut />
@@ -755,28 +764,28 @@ if (portable) {
 }
 const root = createRoot(document.getElementById('root')!)
 if (import.meta.env.MODE !== 'netlify' && location.pathname === '/quick') {
-  const Quick = lazy(() => import('./Quick'))
+  const Quick = deferred(() => import('./Quick').then((m) => m.default))
   root.render(
     <Suspense fallback={<main>正在加载免费诊断…</main>}>
       <Quick />
     </Suspense>,
   )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/sales') {
-  const Sales = lazy(() => import('./Sales'))
+  const Sales = deferred(() => import('./Sales').then((m) => m.default))
   root.render(
     <Suspense fallback={<main>正在加载销售工作台…</main>}>
       <Sales />
     </Suspense>,
   )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/entitlements') {
-  const Entitlements = lazy(() => import('./Entitlements'))
+  const Entitlements = deferred(() => import('./Entitlements').then((m) => m.default))
   root.render(
     <Suspense fallback={<main>正在加载合同权益…</main>}>
       <Entitlements />
     </Suspense>,
   )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/control') {
-  const Control = lazy(() => import('./Control'))
+  const Control = deferred(() => import('./Control').then((m) => m.default))
   root.render(
     <Suspense fallback={<main>正在核对预算…</main>}>
       <Control />

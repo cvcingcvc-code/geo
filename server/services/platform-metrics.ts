@@ -47,16 +47,47 @@ function observations(
   includeCompetition: boolean,
   mode: 'internal' | 'export' = 'internal',
 ) {
-  if (mode === 'export') {
+  const rows = readRows(ctx, r, mode).filter((row) => !leading(row.text, r.entity))
+  if (r.sealed) {
     const index = ctx.db.one<{ manifest: string; digest: string }>(
       'SELECT manifest,digest FROM reports WHERE pid=? AND rid=?',
       ctx.pid,
       r.id,
     )
     ensure(sha(index.manifest) === index.digest, '封存索引已变化，请重新复核', 409)
+    // 页面、补充报告以及复测使用同一份冻结索引。撤权和过期只缩小可读范围，
+    // 仍可读的样本不得悄然改用另一次尝试或另一项判定。
+    const frozen = JSON.parse(index.manifest) as {
+      rid: string
+      bank: string
+      signature: string
+      rows: {
+        qid: string
+        cells: Record<Platform, string>
+        attempts: Record<Platform, string | null>
+      }[]
+    }
+    ensure(
+      frozen.rid === r.id && frozen.bank === r.bank && frozen.signature === r.signature,
+      '封存索引与轮次不符，请重新复核',
+      409,
+    )
+    const locked = new Map(frozen.rows.map((item) => [item.qid, item]))
+    for (const row of rows) {
+      const item = locked.get(row.qid)
+      ensure(item, '封存索引缺少对应题目，请重新复核', 409)
+      for (const p of selected) {
+        const meta = row.meta[p]
+        if (meta.limited || meta.expired) continue
+        ensure(
+          item.attempts[p] === meta.selected && (!meta.available || item.cells[p] === row.cells[p]),
+          '封存索引与选中样本或判定不符，请重新复核',
+          409,
+        )
+      }
+    }
   }
   const site = host(r.entity.website)
-  const rows = readRows(ctx, r, mode).filter((row) => !leading(row.text, r.entity))
   const wanted = new Set(selected)
   const current = policies(ctx, r.entry)
   const channel = r.entry === 'demo' ? '模拟数据' : r.entry === 'api' ? '官方直连' : '人工提交'
@@ -66,11 +97,13 @@ function observations(
     `SELECT a.id,c.platform,a.policy FROM attempts a
      JOIN cells c ON c.pid=a.pid AND c.selected=a.id AND c.id=a.cell
      WHERE c.pid=? AND c.rid=? AND a.channel=? AND a.purged IS NULL AND a.expires>?
-     AND a.proof IS NOT NULL AND proof_ok(a.proof,a.digest)`,
+     AND a.observed BETWEEN ? AND ? AND a.proof IS NOT NULL AND proof_ok(a.proof,a.digest)`,
     ctx.pid,
     r.id,
     channel,
     Date.now(),
+    Math.max(r.created, r.starts),
+    Math.min(r.ends, r.sealed ?? Date.now()),
   )
   for (const item of records) {
     const p = item.platform
@@ -277,7 +310,9 @@ export function platformReport(ctx: Ctx, rid: string, requested: Platform[]) {
   const delta = change(ctx, r, selected, stats.questions, 'export')
   const rate = (name: string, v: typeof stats.rates.valid) => [
     name,
-    v.ratio === null ? null : (v.ratio * 100).toFixed(2) + '%',
+    v.numerator === null || !v.denominator
+      ? null
+      : (Math.round((v.numerator * 10000) / v.denominator) / 100).toFixed(2) + '%',
     v.numerator,
     v.denominator,
   ]

@@ -1,4 +1,4 @@
-import { evidenceSchema, type Proof } from '../../shared/monitor'
+import { cleanBody, evidenceSchema, type Proof } from '../../shared/monitor'
 import { ensure } from '../db'
 export type Settings = Record<string, string | undefined>
 export type Wire = { url: string; body: Record<string, unknown>; agentId?: string }
@@ -6,7 +6,7 @@ export interface Provider {
   key: string
   config: string[]
   request: (text: string, strategy: string, env: Settings) => Wire
-  parse: (payload: unknown) => Proof
+  parse: (payload: unknown, official?: boolean) => Proof
 }
 type Obj = Record<string, unknown>
 export const obj = (v: unknown): Obj =>
@@ -29,11 +29,12 @@ export const urlList = (values: unknown[]): string[] =>
     ),
   ].slice(0, 60)
 export const choice = (o: Obj) => {
-  const c = array(o.choices)[0] ?? {}
+  const choices = array(o.choices)
+  const c = choices.length === 1 ? choices[0] : {}
   const m = obj(c.message)
   return {
     body: text(m.content),
-    complete: c.finish_reason === 'stop',
+    complete: c.finish_reason === 'stop' && (m.role === undefined || m.role === 'assistant') && !c.error,
     refusal: !!m.refusal || c.finish_reason === 'content_filter',
     message: m,
   }
@@ -68,6 +69,7 @@ export function answerText(body: string) {
 }
 // A source card is only a candidate. Count a citation only with a corresponding marker or annotation.
 export function annotationUrls(body: string, annotations: Obj[]) {
+  if (/<\/?think>/i.test(body)) return []
   const length = [...body].length
   return urlList(
     annotations
@@ -88,10 +90,20 @@ export function annotationUrls(body: string, annotations: Obj[]) {
       .map((a) => a.url),
   )
 }
-export function markedReferences(body: string, rows: Obj[]) {
-  const markers = answerText(body).matchAll(/\[(?:ref_?|citation:?)?(\d+)\]|【(\d+)】/gi)
-  const marks = new Set([...markers].map((m) => Number(m[1] || m[2])))
-  return urlList(rows.filter((r) => r.index !== undefined && marks.has(Number(r.index))).map((r) => r.url))
+export function markedReferences(body: string, rows: Obj[], pattern = /\[(?:ref_?|citation:?)?(\d+)\]/gi) {
+  const markers = cleanBody(answerText(body)).matchAll(pattern)
+  const marks = new Set([...markers].map((m) => Number(m[1])))
+  const byIndex = new Map<number, Set<string>>()
+  for (const row of rows) {
+    const index = row.index
+    if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0) continue
+    if (!marks.has(index)) continue
+    const values = byIndex.get(index) ?? new Set<string>()
+    values.add(text(row.url))
+    byIndex.set(index, values)
+  }
+  // 不推断角标，没有一对一关系的来源编号也不得归因。
+  return urlList([...byIndex.values()].flatMap((urls) => (urls.size === 1 ? [...urls] : [])))
 }
 export async function readSmall(response: Response, max = 2_000_000) {
   ensure(response.body, '无响应体')

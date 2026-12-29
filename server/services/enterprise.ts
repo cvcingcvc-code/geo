@@ -1,9 +1,9 @@
 import { profileSchema, type Project } from '../../shared/project'
 import { operations, projects, audit, demoAccounts, type User, type Ctx } from '../auth'
-import { Store, ensure, uid, json } from '../db'
+import { commercialMode, Store, ensure, uid, json } from '../db'
 
 export function protectedProfiles(db: Store) {
-  return db.realm === 'live' && process.env.GEO_REQUIRE_ENTITLEMENTS === 'true'
+  return db.realm === 'live' && commercialMode()
 }
 
 function parseProfile(db: Store, body: unknown) {

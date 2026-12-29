@@ -71,6 +71,19 @@ function convert(db: Store, user: User, pid: string, body: unknown) {
   )
   if (saved) {
     ensure(!pid || saved.pid === pid, '该线索已转入其他企业，请人工核对', 409)
+    const prior = db.one<{ tier: string; months: number; amount: number; status: string }>(
+      'SELECT tier,months,amount_fen amount,status FROM billing_orders WHERE id=? AND pid=?',
+      saved.orderId,
+      saved.pid,
+    )
+    ensure(
+      prior.tier === x.tier &&
+        prior.months === x.months &&
+        prior.amount === x.amountFen &&
+        ['pending_payment', 'paid'].includes(prior.status),
+      '原转单已终止或订单条件不一致，请核对原订单，不能重复开单',
+      409,
+    )
     return { pid: saved.pid, order: saved.orderId }
   }
   ensure(!lead.order_id, '该申请已绑定订单，请勿重复开单', 409)

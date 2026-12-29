@@ -191,3 +191,70 @@ test('今日额度耗尽仍可预约次日，出队时再次核对当天预算',
   assert.equal(queueState(ctx).jobs.find((x) => x.id === id)?.status, 'failed')
   assert.equal(queueState(ctx).spent.calls, 0)
 })
+
+test('RC07 服务端异常无自动重放，核账前不能另行提交，切换型号后不沿用旧结果', async () => {
+  for (const status of [500, 502, 503, 504]) {
+    const { db, ctx, cells, input } = fixture()
+    try {
+      const request = { ...input, cells: [cells[0]] }
+      enqueue(ctx, request)
+      let calls = 0
+      await runNext(db, async () => {
+        calls++
+        return new Response('', { status })
+      })
+      assert.equal(calls, 1)
+      assert.equal(queueState(ctx).bill.unchecked, 1)
+      assert.equal(queueState(ctx).connections.qwen.status, '受限或失败')
+      assert.throws(() => enqueue(ctx, request), /核账/)
+      assert.equal(await runNext(db, fakeAnswer), false)
+      assert.equal(db.count('SELECT count(*) n FROM costs'), 1)
+      process.env.QWEN_MODEL = 'synthetic-switched'
+      assert.equal(queueState(ctx).connections.qwen.lastOutcome, null)
+      assert.equal(queueState(ctx).connections.qwen.lastChecked, null)
+    } finally {
+      db.close()
+    }
+  }
+})
+
+test('RC08 生成型号误填另一通道凭据时关闭生成、不回传凭据', () => {
+  const env = { ...process.env }
+  const { db, ctx } = fixture()
+  try {
+    Object.assign(process.env, {
+      ALLOW_GENERATION: 'true',
+      GENERATION_MODEL: process.env.DASHSCOPE_API_KEY,
+      GENERATION_API_KEY: 'synthetic-generation-only',
+      GENERATION_MAX_CENTS: '1',
+    })
+    assert.equal(queueState(ctx).generation, false)
+    assert.equal(queueState(ctx).model, '')
+  } finally {
+    process.env = env
+    db.close()
+  }
+})
+
+test('内存库付费检测无注入传输时在预占前停止', async () => {
+  const { db, ctx, cells, input } = fixture()
+  try {
+    enqueue(ctx, { ...input, cells: [cells[0]] })
+    const original = globalThis.fetch
+    let calls = 0
+    try {
+      globalThis.fetch = async () => {
+        calls++
+        throw new Error('禁止外部调用')
+      }
+      await runNext(db)
+    } finally {
+      globalThis.fetch = original
+    }
+    assert.equal(calls, 0)
+    assert.equal(queueState(ctx).spent.calls, 0)
+    assert.match(queueState(ctx).jobs[0].note, /内存测试库/)
+  } finally {
+    db.close()
+  }
+})

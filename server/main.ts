@@ -4,7 +4,7 @@ import { buildApp } from './app'
 const live = new Store('live')
 const demo = demoEnabled() ? new Store('demo') : undefined
 if (demo) seedDemo(demo)
-const app = await buildApp(live, demo)
+const app = await buildApp(live, demo, Date.now())
 const port = Number(process.env.PORT || 3000),
   host = process.env.HOST || '127.0.0.1'
 const address = await app.listen({ port, host })

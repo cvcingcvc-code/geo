@@ -4,6 +4,9 @@ import { join, resolve, dirname } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 
 if (existsSync('.env')) process.loadEnvFile()
+// 兼容未设置商业模式的旧库。显式配置只有精确的 false 才关闭保护。
+export const commercialMode = () =>
+  process.env.GEO_REQUIRE_ENTITLEMENTS !== undefined && process.env.GEO_REQUIRE_ENTITLEMENTS !== 'false'
 export const demoEnabled = () =>
   process.env.ENABLE_DEMO === undefined
     ? process.env.NODE_ENV !== 'production'
@@ -44,14 +47,19 @@ export class Store {
     this.sql.exec(
       'PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON; PRAGMA synchronous=NORMAL;',
     )
-    this.transaction(() => {
+    try {
+      this.transaction(() => {
       this.sql.exec(
         'CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied INTEGER NOT NULL) STRICT',
       )
       const dir = new URL('../db/migrations/', import.meta.url)
-      for (const file of readdirSync(dir)
-        .filter((x) => x.endsWith('.sql'))
-        .sort()) {
+      const files = readdirSync(dir).filter((x) => x.endsWith('.sql')).sort()
+      const applied = this.all<{ name: string }>('SELECT name FROM migrations ORDER BY name')
+      ensure(
+        applied.every((row, i) => files[i] === row.name),
+        '数据库含未知迁移或迁移历史不完整，请停止升级并核对原版本备份',
+      )
+      for (const file of files) {
         const script = readFileSync(new URL(file, dir), 'utf8')
         const saved = this.get<{ checksum: string }>('SELECT checksum FROM migrations WHERE name=?', file)
         if (saved) {
@@ -64,7 +72,11 @@ export class Store {
       const realmRow = this.get<{ name: string }>('SELECT name FROM realm')
       if (realmRow) ensure(realmRow.name === realm, '禁止混用演示库和正式库')
       else this.run('INSERT INTO realm VALUES (?)', realm)
-    })
+      })
+    } catch (err) {
+      this.sql.close()
+      throw err
+    }
   }
   storage() {
     const value = process.env.GEO_MIN_FREE_MB ?? '256'

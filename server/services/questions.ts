@@ -208,6 +208,17 @@ function approvalReason(body: unknown, qid: string, reason: string, group: reado
   const peers = group.filter((q) => q.qid !== qid)
   return '已对照近义问句 ' + peers.map((q) => q.qid).join('、') + ' · ' + reason
 }
+// 排版、全半角和句末问号变化不构成独立业务需求。保留地区、数量、操作符和英文词界。
+function questionText(text: string) {
+  return text
+    .normalize('NFKC')
+    .replace(/\p{Cf}/gu, '')
+    .replace(/\s+/g, ' ')
+    .replace(/(?<=\p{Script=Han}) | (?=\p{Script=Han})/gu, '')
+    .replace(/[?。!]+$/u, '')
+    .trim()
+}
+
 export function transition(ctx: Ctx, body: unknown, index?: ReadonlyMap<string, readonly ReviewItem[]>) {
   const { db, pid, user } = ctx
   const { qid, action, demand, parent, reason } = z
@@ -266,8 +277,14 @@ export function transition(ctx: Ctx, body: unknown, index?: ReadonlyMap<string, 
     )
   } else if (action === 'split') {
     ensure(q.status === 'variant' && reason.length >= 4, '必须注明独立业务差异')
-    const prev = db.one<{ text: string }>('SELECT text FROM questions WHERE pid=? AND qid=?', pid, q.parent)
-    ensure(prev.text !== q.text, '完全相同的问句不可拆分')
+    const active = db.all<{ text: string }>(
+      `SELECT text FROM questions WHERE pid=? AND (qid=? OR
+       (retiredAt IS NULL AND status NOT IN ('variant','excluded')))`,
+      pid,
+      q.parent,
+    )
+    const text = questionText(q.text)
+    ensure(!active.some((item) => questionText(item.text) === text), '完全相同的问句不可拆分')
     db.run(
       "UPDATE questions SET status='candidate',parent=NULL,reason=?,demand=NULL WHERE pid=? AND qid=?",
       reason,

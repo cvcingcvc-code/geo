@@ -1,3 +1,4 @@
+import { carriesKey } from './adapters/privacy'
 import type { Store } from './db'
 type Data = Record<string, unknown>
 const object = (value: unknown): Data =>
@@ -29,6 +30,7 @@ export function captureReceipt(
         typeof v === 'string' &&
         /^[A-Za-z0-9][A-Za-z0-9_.:-]{5,127}$/.test(v) &&
         !/^(?:sk[-_]|bearer|token|secret|password)/i.test(v) &&
+        !carriesKey(v, secret) &&
         (!secret || !v.includes(secret)) &&
         !/^1[3-9]\d{9}$/.test(v),
     )

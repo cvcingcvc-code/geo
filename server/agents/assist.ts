@@ -9,7 +9,7 @@ import { assertPublishable, diagnose, revise } from '../services/content'
 import { addQuestion } from '../services/questions'
 import type { Receipt } from '../supplier-receipts'
 import { readSmall, obj, choice } from '../adapters/common'
-import { assertOutbound, settingNumber } from '../adapters/privacy'
+import { assertOutbound, carriesKey, safeModel, settingNumber } from '../adapters/privacy'
 import { exportSummary } from './export-metrics'
 export { offlinePage } from '../services/offline-page'
 export const assistSchema = z.object({
@@ -134,6 +134,7 @@ export async function askModel(
       '生成未获授权',
     )
   }
+  ensure(safeModel(model) && !carriesKey(json([model, input]), key), '资料或型号中疑似含有凭据')
   const endpoint =
     provider === 'ark'
       ? 'https://ark.cn-beijing.volces.com/api/v3/chat/completions'
@@ -152,13 +153,15 @@ export async function askModel(
     ensure(false, res.status === 429 ? '生成服务限流' : '生成接口请求失败')
   }
   const raw = await readSmall(res)
-  ensure(key.length < 8 || !raw.includes(key), '生成结果包含敏感信息')
+  ensure(!carriesKey(raw, key), '生成结果包含敏感信息')
   const result = obj(JSON.parse(raw))
+  ensure(!carriesKey(json(result), key), '生成结果包含敏感信息')
   receipt?.(res, key, result)
-  ensure(!result.error, '生成未成功')
+  ensure(!result.error && !result.code, '生成未成功')
   const answer = choice(result)
   ensure(answer.complete && !answer.refusal, '响应未完成')
   const output = schemas[input.agent].parse(JSON.parse(answer.body))
+  ensure(!carriesKey(json(output), key), '生成结果包含敏感信息')
   ensure(output.ref === input.ref, '输入与输出引用不一致')
   assertOutbound(output)
   return output

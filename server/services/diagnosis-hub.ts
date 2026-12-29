@@ -1,7 +1,7 @@
 import { seal } from '../lead-crypto'
 import { z } from 'zod'
 import { type Ctx, allow, operations } from '../auth'
-import { ensure, json, uid } from '../db'
+import { commercialMode, ensure, json, uid } from '../db'
 import { recommendation } from '../../shared/cockpit'
 import { entries, platforms, validCount, type Entry, type Platform } from '../../shared/coverage'
 import {
@@ -86,7 +86,7 @@ function protect(ctx: Ctx, id: string, field: string, value: string) {
 
 export function submitLead(ctx: Ctx, body: unknown): string {
   ensure(
-    ctx.db.realm !== 'live' || process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true',
+    ctx.db.realm !== 'live' || !commercialMode(),
     '旧咨询入口已停用，请经免费初查单独授权，销售人员使用销售工作台',
     403,
   )
@@ -126,7 +126,7 @@ export function submitLead(ctx: Ctx, body: unknown): string {
 
 export function updateLeadStatus(ctx: Ctx, body: unknown): string {
   ensure(
-    ctx.db.realm !== 'live' || process.env.GEO_REQUIRE_ENTITLEMENTS !== 'true',
+    ctx.db.realm !== 'live' || !commercialMode(),
     '旧咨询入口已停用，请经免费初查单独授权，销售人员使用销售工作台',
     403,
   )

@@ -99,6 +99,9 @@ test('访客咨询转建档、开单去重、核销、合同权益与跨企业�
   assert.equal(response.statusCode, 200)
   const { pid, order } = response.json()
   assert.equal((await call(adminToken, '', data)).json().order, order)
+  for (const other of [{ tier: 'flagship' }, { months: 3 }, { amountFen: 50100 }]) {
+    assert.equal((await call(adminToken, '', { ...data, ...other })).statusCode, 409)
+  }
   assert.equal(db.count('SELECT count(*) n FROM billing_orders'), 1)
   assert.equal((await call(clientToken, pid)).statusCode, 404)
   db.run("INSERT INTO members VALUES(?,?,'customer')", pid, guest.id)

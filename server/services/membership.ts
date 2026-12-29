@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { type Ctx, operations } from '../auth'
-import { ensure, uid } from '../db'
+import { commercialMode, ensure, uid } from '../db'
 import {
   computeExpiry,
   evaluateQuotaUsage,
@@ -210,11 +210,12 @@ export function confirmBillingOrder(ctx: Ctx, body: unknown): string {
     ensure(!order.amount_fen || order.amount_fen === finalAmount, '核销金额与订单不符，请核实后重新开单')
     ensure(
       !ctx.db.get(
-        "SELECT 1 FROM billing_orders WHERE pid=? AND contract_ref=? COLLATE NOCASE AND status IN ('paid','refunded')",
+        "SELECT 1 FROM billing_orders WHERE (pid=? OR ?=1) AND contract_ref=? COLLATE NOCASE AND status IN ('paid','refunded')",
         ctx.pid,
+        Number(contractRequired(ctx)),
         cleanRef,
       ),
-      '该项目已使用此核销凭证，请提供唯一的本期流水号',
+      '此核销凭证已使用，请提供唯一的本期流水号',
       409,
     )
   }
@@ -376,7 +377,7 @@ export function measuredUsage({ db, pid }: Ctx, starts: number, ends: number) {
 // 老项目明确启用后才受限。由公开咨询转入的项目，即使对应联系方式已经过期也必须核准。
 export function contractRequired(ctx: Ctx) {
   return (
-    process.env.GEO_REQUIRE_ENTITLEMENTS === 'true' ||
+    commercialMode() ||
     !!ctx.db.get('SELECT 1 FROM sales_conversions WHERE pid=? LIMIT 1', ctx.pid)
   )
 }

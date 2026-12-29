@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store } from '../server/db'
-import { insertUser } from '../server/auth'
+import { createProject, project } from '../server/services/enterprise'
+import { confirmBillingOrder, createBillingOrder, cancelBillingOrder } from '../server/services/membership'
+import { access, insertUser } from '../server/auth'
 import { paidOpen, reconcilePublic, reservePublic } from '../server/spending'
 
 test('RC01 访客在途预占不能提前核账，恢复待核后只能结算一次', () => {
@@ -33,6 +35,43 @@ test('RC02 暂停开关配置错误时不得放开付费', () => {
     assert.equal(paidOpen(db), true)
   } finally {
     process.env = env
+    db.close()
+  }
+})
+
+test('RC03 异常商业配置仍隐藏旧资料，RC04 正式项目跨企业复用收款凭证被拒', () => {
+  const db = new Store('live', ':memory:')
+  const env = { ...process.env }
+  try {
+    const admin = insertUser(db, 'finance', '合成财务', null, true)
+    process.env.GEO_REQUIRE_ENTITLEMENTS = 'false'
+    const a = access(db, admin, createProject(db, admin, { name: '星河合成甲', contact: '历史联系人' }))
+    const b = access(db, admin, createProject(db, admin, { name: '星河合成乙' }))
+    process.env.GEO_REQUIRE_ENTITLEMENTS = 'TRUE'
+    assert.equal(project(a).contact, '')
+    process.env.GEO_REQUIRE_ENTITLEMENTS = 'true'
+    const terms = { tier: 'standard', amountFen: 5000 }
+    const id = createBillingOrder(a, terms)
+    const other = createBillingOrder(b, terms)
+    confirmBillingOrder(a, { id, contractRef: 'RC-SYNTH-01' })
+    const duplicate = () => confirmBillingOrder(b, { id: other, contractRef: 'rc-synth-01' })
+    assert.throws(duplicate, /凭证/)
+    cancelBillingOrder(a, { id })
+    assert.throws(duplicate, /凭证/)
+    confirmBillingOrder(b, { id: other, contractRef: 'RC-SYNTH-02' })
+  } finally {
+    process.env = env
+    db.close()
+  }
+})
+
+test('预占核算日与入账日按同一时刻，跨北京时间零点不挤占次日额度', () => {
+  const db = new Store('live', ':memory:')
+  try {
+    const before = Date.parse('2026-12-29T23:59:59.999+08:00')
+    db.transaction(() => reservePublic(db, 'midnight', 20, before))
+    assert.equal(db.count("SELECT created n FROM public_costs WHERE call='midnight'"), before)
+  } finally {
     db.close()
   }
 })

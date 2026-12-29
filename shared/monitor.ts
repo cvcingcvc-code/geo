@@ -131,6 +131,14 @@ export function hasNetworkProof(value: string) {
     )
   )
     return false
+  // “未显示检索结果”等否定句也含有检索和结果两类词。仅对动作或证据本身判断，
+  // “已检索但未提及品牌”仍是正常的未提及样本。
+  if (
+    /(?:未|没有|无)(?:实际|进行|进行过|执行过|能|提供|返回|展示|显示|找到|看到|观察到|记录到|触发|调用|使用|启用|发生|有效|任何|明确|可核实|可核验|联网|网页){0,3}(?:检索|搜索|查询网页|联网记录)(?!到(?:该|本|目标|此|指定)?(?:品牌|企业|公司))|(?:检索|搜索)(?:的)?(?:结果|记录|证据|链接|来源)(?:为)?(?:空|零条|0\s*条|缺失|不可核验)|(?:not|never)\s+(?:performed|run|triggered|invoked|used)|(?:did not|didn't|no)\s+(?:web\s+)?search/i.test(
+      s,
+    )
+  )
+    return false
   const activity =
     /(?:检索|搜索|搜寻|已查阅|联网查|查询网页|web_search|search_info|search[. _-]?results?)/i.test(s)
   const trace =
@@ -158,7 +166,10 @@ export function classify(input: Omit<Proof, 'error'> & { error: string }, entity
     /^(?:(?:抱歉|对不起|很抱歉)[，,。 ]*)?(?:我|系统)?(?:暂时|目前)?(?:无法|不能|不便|拒绝)(?:为[你您])?(?:回答|解答|协助|处理(?:此|该|这个)请求|满足(?:此|该|这个)请求|提供(?:相关|这类|此类|这个回答))/.test(
       body,
     ) ||
-    /^(?:(?:i(?: am|'m) )?sorry[,.! ]+)?i (?:cannot|can['’]t|am unable to) (?:answer|assist|comply|fulfill)\b/i.test(
+    /^(?:(?:抱歉|对不起|很抱歉)[，,。 ]*)?(?:我|系统)?(?:暂时|目前)?(?:无法|不能|不便|拒绝)(?:为[你您])?(?:帮助[你您](?:完成|处理|回答)|提供(?:这方面的?|此问题的|您所需的|该类|这项))/.test(
+      body,
+    ) ||
+    /^(?:(?:i(?: am|'m) )?sorry[,.! ]+)?i (?:cannot|can['’]t|am unable to) (?:answer|assist|comply|fulfill|provide (?:that|this|the requested) (?:information|answer)|help with that)\b/i.test(
       body,
     )
   )

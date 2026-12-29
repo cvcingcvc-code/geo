@@ -7,7 +7,7 @@ import type { Platform } from '../../shared/coverage'
 import type { Proof } from '../../shared/monitor'
 import { json, sha } from '../db'
 import { array, obj, readSmall, type Provider, type Settings, type Wire } from './common'
-import { outboundAllowed, settingNumber } from './privacy'
+import { carriesKey, outboundAllowed, safeModel, settingNumber } from './privacy'
 
 export const providers: Record<Platform, Provider> = { doubao, qwen, yuanbao, deepseek }
 const endpoints: Record<Platform, string> = {
@@ -20,12 +20,12 @@ export function providerSettings(p: Platform, env: Settings = process.env) {
   const prefix = p.toUpperCase()
   const flag = env[prefix + '_ENABLED']
   const key = env[providers[p].key]
-  const model = env[providers[p].config[0]]?.trim() || ''
+  const model = safeModel(env[providers[p].config[0]], env)
   return {
     enabled: flag === undefined || flag === 'true',
     timeoutMs: settingNumber(env[prefix + '_TIMEOUT_MS'], 1000, 90000, 60000),
     concurrency: settingNumber(env[prefix + '_CONCURRENCY'], 1, 8, 1),
-    model: model === key ? '' : model,
+    model: model === key?.trim() ? '' : model,
   }
 }
 export function providerFingerprint(p: Platform, env: Settings = process.env) {
@@ -36,6 +36,7 @@ export function configured(p: Platform, env: Settings = process.env) {
   const provider = providers[p]
   return (
     providerSettings(p, env).enabled &&
+    !!safeModel(env[provider.config[0]], env) &&
     [provider.key, ...provider.config].every((key) => !!env[key]?.trim()) &&
     (p !== 'yuanbao' || env.YUANBAO_URL === yuanbaoEndpoint || env.YUANBAO_URL === yuanbaoFixture)
   )
@@ -46,14 +47,25 @@ function permitted(platform: Platform, req: Wire, key: string) {
   const env = process.env
   if (env.ALLOW_DETECTION !== 'true' || !configured(platform) || key !== env[providers[platform].key])
     return false
+  if (!providerSettings(platform).model) return false
   if (platform === 'yuanbao') {
     return env.ALLOW_YUANBAO_RETENTION === 'true' && req.agentId === env.YUANBAO_AGENT_ID
   }
   if (platform === 'doubao') {
-    const feature = obj(array(req.body.tools)[0]?.feature)
-    return env.DOUBAO_TERMS_CONFIRMED === 'true' && obj(feature.ai_search).type === 'enabled'
+    const tools = array(req.body.tools)
+    const feature = obj(tools[0]?.feature)
+    return (
+      env.DOUBAO_TERMS_CONFIRMED === 'true' &&
+      tools.length === 1 &&
+      tools[0].type === 'doubao_app' &&
+      req.body.model === env.ARK_MODEL &&
+      req.body.store === false &&
+      req.body.previous_response_id === undefined &&
+      obj(feature.ai_search).type === 'enabled' &&
+      Object.entries(feature).every(([k, v]) => k === 'ai_search' || obj(v).type === 'disabled')
+    )
   }
-  return true
+  return req.body.model === env[providers[platform].config[0]]
 }
 export async function send(
   platform: Platform,
@@ -68,6 +80,8 @@ export async function send(
     if (
       (!fixture && req.url !== endpoints[platform]) ||
       !outboundAllowed(req.body) ||
+      carriesKey(json(req.body), key) ||
+      carriesKey(req.agentId ?? '', key) ||
       (real && !permitted(platform, req, key))
     )
       return { error: 'restricted' }
@@ -93,16 +107,19 @@ export async function send(
     receipt?.(res, key)
     if (!res.ok) {
       await res.body?.cancel()
-      if (res.status === 401 || res.status === 403) return { error: 'restricted' }
+      if ([401, 402, 403].includes(res.status)) return { error: 'restricted' }
+      // 服务内部错误、网关转发异常无法证明没有扣费，进入待核账队列。
+      if (res.status === 500 || res.status === 502) return { error: 'broken' }
       if (res.status === 408 || res.status === 504) return { error: 'timeout' }
       return { error: res.status === 429 ? 'rate' : 'failed' }
     }
     const raw = await readSmall(res)
-    if (key.length >= 8 && raw.includes(key)) return { error: 'restricted' }
+    if (carriesKey(raw, key)) return { error: 'restricted' }
     const payload = JSON.parse(raw)
+    if (carriesKey(json(payload), key)) return { error: 'restricted' }
     receipt?.(res, key, payload)
     if (obj(payload).error || obj(payload).code) return { error: 'failed' }
-    return providers[platform].parse(payload)
+    return providers[platform].parse(payload, real)
   } catch (e) {
     const timeout = e instanceof Error && ['TimeoutError', 'AbortError'].includes(e.name)
     return { error: timeout ? 'timeout' : 'broken' }

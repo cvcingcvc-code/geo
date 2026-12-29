@@ -31,7 +31,7 @@ export const qwen: Provider = {
       complete && !obj(payload).code && !obj(payload).error,
       refusal,
       urlList(results.map((r) => r.url)),
-      markedReferences(body, results),
+      markedReferences(body, results, /\[ref_(\d+)\]/g),
       'output.search_info.search_results',
     )
   },

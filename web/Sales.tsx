@@ -95,12 +95,12 @@ function Metrics({
       ))}
       <p>
         访客以访问凭据去重，仅统计近 24
-        小时新访客。完成诊断须三题均完成，有效报告至少有一道有效回答。成交口径以关联且已核销的订单为准。
+        小时新访客。按产出时统计，完成诊断须三题均完成，有效报告至少有一道有效回答。授权撤回或证据变化后以详情页可查状态为准。成交口径以关联且已核销的订单为准。
       </p>
       <p>渠道分布　{sources.map((s) => s.channel + ' ' + s.count).join('　') || '尚无记录'}</p>
       <p>
         待核对接口费用 {spending.pending} 笔，退款 {ledger.unresolved}{' '}
-        笔。缺少核对信息时显示「—」。交付毛利按累计收款扣减已确认退款、项目接口及服务成本估算，不含获客与税费。重复付费不等同于续费，服务到期不直接视作流失。
+        笔。缺少核对信息时显示「—」。交付毛利按累计收款扣减已确认退款、项目接口、访客检测及服务成本估算，不含其他获客支出与税费。重复付费不等同于续费，服务到期不直接视作流失。
       </p>
       <details>
         <summary>续费与到期跟进 · {outcomes.total} 项</summary>
@@ -292,8 +292,10 @@ function Follow({ lead, board, save }: { lead: Lead; board: SalesBoard; save: Co
   const [phone, setPhone] = useState('')
   const [error, setError] = useState('')
   const { id, revision } = lead
+  const intent = useRef(0)
   useEffect(() => {
     const hide = () => {
+      ++intent.current
       setPhone('')
       setNotes(undefined)
     }
@@ -306,6 +308,7 @@ function Follow({ lead, board, save }: { lead: Lead; board: SalesBoard; save: Co
   }, [phone, notes])
   async function read(op: 'reveal' | 'history') {
     if (op === 'reveal' && !window.confirm('仅用于本次授权咨询。查看会记录到审计日志，确认查看？')) return
+    const seq = ++intent.current
     setError('')
     setPhone('')
     setNotes(undefined)
@@ -316,11 +319,11 @@ function Follow({ lead, board, save }: { lead: Lead; board: SalesBoard; save: Co
         op,
         confirmed: true,
       })
-      if (document.hidden) return
+      if (document.hidden || seq !== intent.current) return
       setPhone(result.phone ?? '')
       setNotes(result.notes)
     } catch (e) {
-      setError(label(e))
+      if (seq === intent.current) setError(label(e))
     }
   }
   return (
@@ -523,6 +526,25 @@ export default function Sales() {
       writing.current = false
     }
   }
+  async function switchAccount() {
+    if (busy || writing.current) return
+    ++sequence.current
+    writing.current = true
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setCurrent('')
+    setBoard(undefined)
+    setFilter(initial)
+    try {
+      await request('/logout', {})
+      location.replace('/login')
+    } catch {
+      writing.current = false
+      setBusy(false)
+      setError('未能确认退出登录。请检查网络，重新切换账号后再离开。')
+    }
+  }
   const selected = board?.leads.find((l) => l.id === current)
   return (
     <main className="sales-home">
@@ -535,7 +557,9 @@ export default function Sales() {
           <button onClick={() => void load(filter)} disabled={busy}>
             刷新
           </button>
-          　<a href="/login">切换账号</a>
+          <button onClick={() => void switchAccount()} disabled={busy}>
+            切换账号
+          </button>
         </div>
       </header>
       <h1>{board?.admin ? '销售管理' : '我的客户咨询'}</h1>

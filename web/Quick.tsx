@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowRight, Building2, CircleHelp, FileSearch, Globe2, ShieldCheck } from 'lucide-react'
 import type { QuickPreview, QuickResult } from '../server/quick'
 import { errorText, fmt, request } from './api'
@@ -192,6 +192,18 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
 }
 
 export default function Quick() {
+  const [visit, setVisit] = useState(0)
+  useEffect(() => {
+    const change = () => setVisit((v) => v + 1)
+    window.addEventListener('hashchange', change)
+    return () => window.removeEventListener('hashchange', change)
+  }, [])
+  return <Visit key={visit} />
+}
+
+function Visit() {
+  const activeVisit = useRef(true)
+  const preview = useRef(0)
   const [opening, setOpening] = useState<Opening>()
   const [company, setCompany] = useState('')
   const [plan, setPlan] = useState<QuickPreview>()
@@ -202,6 +214,7 @@ export default function Quick() {
   const [retry, setRetry] = useState(false)
   useEffect(() => {
     let active = true
+    activeVisit.current = true
     document.title = '企业 AI 可见度初查 · 基连互动'
     void (async () => {
       try {
@@ -214,12 +227,16 @@ export default function Quick() {
           if (active) setTask(result)
         }
       } catch (e) {
-        if (active) setMessage(errorText(e))
+        if (active) {
+          setMessage(errorText(e))
+          setRetry(!!taskFromUrl())
+        }
       } finally {
         if (active) setBusy(false)
       }
     })()
     return () => {
+      activeVisit.current = false
       active = false
     }
   }, [])
@@ -256,17 +273,20 @@ export default function Quick() {
     e.preventDefault()
     if (busy || !opening) return
     const data = Object.fromEntries(new FormData(e.currentTarget))
+    const revision = ++preview.current
+    setRetry(false)
     setMessage('')
     setBusy(true)
     try {
       if (!plan || !confirmPlan) {
         const draft = await quick<QuickPreview>('/preview', { ...data, company })
+        if (revision !== preview.current) return
         setPlan(draft)
         setConfirmPlan(!draft.need)
       } else {
         const { industry, domain, city, legal, specialty } = plan
         const result = await quick<QuickResult>('', {
-          company,
+          company: plan.company,
           industry,
           legal,
           specialty,
@@ -276,12 +296,13 @@ export default function Quick() {
           notice: opening.notice,
           external: opening.enabled,
         })
+        if (!activeVisit.current) return
         history.replaceState(null, '', '#' + result.id)
         setTask(result)
         setPlan(undefined)
       }
     } catch (err) {
-      setMessage(errorText(err))
+      if (revision === preview.current) setMessage(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -291,6 +312,7 @@ export default function Quick() {
     setBusy(true)
     try {
       await quick('/' + task.id + '/delete', {})
+      if (!activeVisit.current) return
       reset()
       setCompany('')
     } catch (e) {
@@ -362,7 +384,10 @@ export default function Quick() {
                     minLength={2}
                     maxLength={80}
                     required
-                    onChange={(e) => setCompany(e.target.value)}
+                    onChange={(e) => {
+                      ++preview.current
+                      setCompany(e.target.value)
+                    }}
                     placeholder="输入企业全称或品牌名称"
                     autoComplete="off"
                   />
@@ -448,7 +473,12 @@ export default function Quick() {
                     <p>{plan.need || '请核对主体资料'}</p>
                     <label>
                       所属行业
-                      <select aria-label="所属行业" name="industry" defaultValue={plan.industry}>
+                      <select
+                        disabled={busy}
+                        aria-label="所属行业"
+                        name="industry"
+                        defaultValue={plan.industry}
+                      >
                         <option value="">按名称或业务描述匹配</option>
                         {opening?.industries.map((i) => (
                           <option key={i}>{i}</option>
@@ -458,6 +488,7 @@ export default function Quick() {
                     <label>
                       主营细分（可选）
                       <input
+                        disabled={busy}
                         name="specialty"
                         defaultValue={plan.specialty}
                         placeholder="例如工业自动化"
@@ -467,6 +498,7 @@ export default function Quick() {
                     <label>
                       同名企业全称（可选）
                       <input
+                        disabled={busy}
                         name="legal"
                         defaultValue={plan.legal}
                         placeholder="填写品牌对应的企业全称"
@@ -475,11 +507,16 @@ export default function Quick() {
                     </label>
                     <label>
                       所在城市
-                      <input name="city" defaultValue={plan.city} placeholder="例如上海" />
+                      <input disabled={busy} name="city" defaultValue={plan.city} placeholder="例如上海" />
                     </label>
                     <label>
                       企业官网域名
-                      <input name="domain" defaultValue={plan.domain} placeholder="example.com" />
+                      <input
+                        disabled={busy}
+                        name="domain"
+                        defaultValue={plan.domain}
+                        placeholder="example.com"
+                      />
                     </label>
                     <button className="q-primary" disabled={busy}>
                       预览检测问题
