@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Store, day } from '../server/db'
-import { paidOpen, reservePublic, checkCeiling, pauseSpending } from '../server/spending'
+import { assistantSlot, paidOpen, reservePublic, checkCeiling, pauseSpending } from '../server/spending'
 import { prune } from '../server/services/evidence'
 import { insertUser } from '../server/auth'
 
@@ -29,6 +29,10 @@ test('全站上限、生成分账、重复预占、跨日重置、紧急暂停�
     assert.throws(() => db.transaction(() => reservePublic(db, 'test-c', 1)))
     pauseSpending(db, root, false)
     assert.equal(paidOpen(db), true)
+    const now = Date.now()
+    db.run('INSERT INTO public_costs(call,cents,created) VALUES(?,?,?),(?,?,?)', 'one',1,now,'two',1,now)
+    assert.equal(assistantSlot(db,now),false)
+    assert.equal(assistantSlot(db,now+1001),true)
     process.env.SITE_DAILY_CENTS = 'invalid'
     assert.throws(() => checkCeiling(db, 'detection', 1))
     assert.throws(() => reservePublic(db, 'outside-tx', 1))

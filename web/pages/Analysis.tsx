@@ -1,3 +1,4 @@
+import PlatformMetrics from '../components/PlatformMetrics'
 import { useEffect, useState } from 'react'
 import { ArrowRight, Lightbulb, Search } from 'lucide-react'
 import { actions, canWrite, defaultChannels, guidance } from '../../shared/content'
@@ -247,6 +248,7 @@ export function Analysis() {
       <Alert kind="info">
         先核实需求和有效样本，再检查可访问性、实际引用与企业事实。规则建议会分别列出观察、推测和未知，不能据此断言平台偏好。
       </Alert>
+      <PlatformMetrics />
       {corrections.length > 0 && (
         <Card title="纠错任务">
           {corrections.map((f) => (

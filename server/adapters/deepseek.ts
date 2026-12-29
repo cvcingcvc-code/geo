@@ -30,7 +30,9 @@ export const deepseek: Provider = {
       : array(root.tool_calls).filter((call) => call.type === 'web_search')
     const results = calls
       .filter((call) => call.status === 'completed' && !call.error)
-      .flatMap((call) => (modern ? array(call.sources).filter((x) => x.type === 'url') : array(call.results)))
+      .flatMap((call) =>
+        modern ? array(call.sources).filter((x) => x.type === 'url') : array(call.results),
+      )
     return parsed(
       body,
       complete && !root.error && calls.every((call) => call.status === 'completed' && !call.error),

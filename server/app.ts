@@ -1,3 +1,5 @@
+import { platformMetrics } from './services/platform-metrics'
+import { platforms } from '../shared/coverage'
 import { registerQuick } from './quick'
 import { registerSales } from './sales'
 import { spendingSummary, reconcilePublic, pauseSpending } from './spending'
@@ -24,7 +26,7 @@ import { readPackage } from './daily'
 import { checkUpload } from './services/upload'
 import { diagnose, assertPublishable } from './services/content'
 import { exportData, csvFor, archiveFor, pdfFor, readShare } from './services/reports'
-import { audit } from './auth'
+import { audit, delegate } from './auth'
 import { detail, downloadAttachment } from './services/evidence'
 import Fastify, { type FastifyRequest } from 'fastify'
 import cookie from '@fastify/cookie'
@@ -46,9 +48,17 @@ export type Identity = {
   projects: ReturnType<typeof projects>
 }
 export async function buildApp(live: Store, demo?: Store) {
-  const proxies = (process.env.GEO_TRUST_PROXY || '').split(',').map((v) => v.trim()).filter(Boolean)
+  const proxies = (process.env.GEO_TRUST_PROXY || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean)
   ensure(!proxies.some((v) => ['true', '*', '0.0.0.0/0', '::/0'].includes(v)), '请只配置可信代理地址')
-  const app = Fastify({ trustProxy: proxies.length ? proxies : false, bodyLimit: 4 * 1024 * 1024, logger: false, requestTimeout: 30000 })
+  const app = Fastify({
+    trustProxy: proxies.length ? proxies : false,
+    bodyLimit: 4 * 1024 * 1024,
+    logger: false,
+    requestTimeout: 30000,
+  })
   await app.register(cookie)
   await app.register(helmet, {
     contentSecurityPolicy: {
@@ -237,10 +247,18 @@ export async function buildApp(live: Store, demo?: Store) {
     const ctx = context(req)
     return ctx.db.transaction(() => workspace(ctx, req.query as Record<string, string>), true)
   })
+  app.post(base + '/delegate', async (req) => ({ id: delegate(context(req), req.body) }))
   app.post(base + '/members', async (req) => ({ id: await enroll(context(req), req.body) }))
   app.post(base + '/actions', async (req) => {
     await checkUpload(context(req), req.body)
     return dispatch(context(req), req.body)
+  })
+  app.get(base + '/metrics/:rid', async (req) => {
+    const ctx = context(req)
+    const { rid } = req.params as { rid: string }
+    const raw = z.object({ platforms: z.string().max(50) }).parse(req.query)
+    const selected = z.array(z.enum(platforms)).min(1).max(4).parse(raw.platforms.split(','))
+    return ctx.db.transaction(() => platformMetrics(ctx, rid, selected), true)
   })
   app.get(base + '/expenses/:window', async (req) => {
     const ctx = context(req)

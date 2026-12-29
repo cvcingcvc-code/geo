@@ -12,7 +12,9 @@ const restricted = [
   /(?:api[_ -]?key|authorization|access[_ -]?token|password|密钥|口令)\s*[:=]|\b(?:bearer |sk-)[\w.-]{8,}/i,
 ]
 export function outboundAllowed(value: unknown) {
-  const normalized = JSON.stringify(value).normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g, '')
+  const normalized = JSON.stringify(value)
+    .normalize('NFKC')
+    .replace(/[\u200b-\u200f\ufeff]/g, '')
   return !restricted.some((pattern) => pattern.test(normalized))
 }
 export function assertOutbound(value: unknown) {

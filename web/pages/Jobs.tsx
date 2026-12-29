@@ -169,7 +169,9 @@ function AgentForm({ close, model = false }: Close & { model?: boolean }) {
             name="ref"
             label="已审核的公开事实"
             required
-            options={Object.fromEntries(validFacts.map((f) => [f.id, f.label + ' · 第 ' + f.version + ' 版']))}
+            options={Object.fromEntries(
+              validFacts.map((f) => [f.id, f.label + ' · 第 ' + f.version + ' 版']),
+            )}
           />
         )}
         {agent === 'C' && !needs && (
@@ -283,7 +285,9 @@ function ApiQueue({ close }: Close) {
         <div className="grid2">
           {platforms.map((p) => {
             const modeOK =
-              p === 'doubao' ? r.config.strategy === '强制搜索' : p === 'qwen' || r.config.strategy === '自然触发'
+              p === 'doubao'
+                ? r.config.strategy === '强制搜索'
+                : p === 'qwen' || r.config.strategy === '自然触发'
             const rule = r.config.rules[p],
               ok =
                 modeOK &&
@@ -560,6 +564,7 @@ export function Jobs() {
               <PlatformName p={p} />
               <Tag tone={q.connections[p].enabled ? 'good' : ''}>{q.connections[p].status}</Tag>
               <small>{q.connections[p].enabled ? '服务端已启用' : '未开放调用'} · 本地解析用例已提供</small>
+              {q.connections[p].lastChecked && <small>最近任务 {new Date(q.connections[p].lastChecked!).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} · {statuses[q.connections[p].lastOutcome!]}</small>}
             </div>
           ))}
         </div>

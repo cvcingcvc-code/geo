@@ -39,7 +39,9 @@ test('咨询入库后另一设备可核对编号、查看脱敏记录和跟进�
     await item.click()
     await page.getByRole('button', { name: '查看跟进记录' }).click()
     await expect(page.getByText('合成演练，已预约查看样例')).toBeVisible()
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(
+      true,
+    )
   } finally {
     await api.close()
     db.close()

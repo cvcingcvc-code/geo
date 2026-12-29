@@ -36,6 +36,10 @@ test('豆包助手使用单一功能、全新会话、关闭上下文存储并�
 
 test('完成的检索与正文引用分开，截断和拒答不能回退到其他片段', () => {
   const { doubao } = providerFixture('正文')
+  const mixed = { ...doubao, output: [...doubao.output, ...doubao.output] }
+  assert.equal(providers.doubao.parse(mixed).complete, false)
+  const chat = { ...doubao, output: doubao.output.map((x) => ({ ...x, feature: 'chat' })) }
+  assert.equal(providers.doubao.parse(chat).network, '')
   const message = {
     type: 'message',
     role: 'assistant',
@@ -57,7 +61,9 @@ test('元宝使用指定端点和智能体请求头。来源没有正文角标�
   const cfg = { YUANBAO_AGENT_ID: 'test-agent', YUANBAO_URL: agentUrl }
   const req = providers.yuanbao.request(question, '自然触发', cfg)
   assert.equal(req.body.agent_id, undefined)
-  assert.throws(() => providers.yuanbao.request(question, '自然触发', { ...cfg, YUANBAO_URL: agentUrl + '/' }))
+  assert.throws(() =>
+    providers.yuanbao.request(question, '自然触发', { ...cfg, YUANBAO_URL: agentUrl + '/' }),
+  )
   const message = {
     content: '正文[citation:3]，另有[1]人',
     references: [

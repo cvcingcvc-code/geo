@@ -332,6 +332,12 @@ export function measuredUsage({db,pid}:Ctx, starts:number,ends:number){
   )
 }
 
+// 老项目明确启用后才受限。由公开咨询转入的项目，即使对应联系方式已经过期也必须核准。
+export function contractRequired(ctx:Ctx){
+  return process.env.GEO_REQUIRE_ENTITLEMENTS==='true' ||
+    !!ctx.db.get('SELECT 1 FROM sales_conversions WHERE pid=? LIMIT 1',ctx.pid)
+}
+
 // 在实际预占的同一写事务内检查，含扣费未知与重试，避免仅按已成功的回答计数。
 export function assertEntitlement(
   ctx:Ctx,
@@ -341,7 +347,7 @@ export function assertEntitlement(
   if(ctx.db.realm!=='live') return
   const grant=grantOf(ctx)
   if(!grant) {
-    ensure(process.env.GEO_REQUIRE_ENTITLEMENTS!=='true','项目未核准合同权益，请管理员确认',403)
+    ensure(!contractRequired(ctx),'项目未核准合同权益，请管理员确认',403)
     return
   }
   const m=ctx.db.one<{tier:string;status:string;started_at:number;expires_at:number;question_limit:number}>(

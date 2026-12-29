@@ -25,7 +25,7 @@ function Sources({ label, urls }: { label: string; urls: string[] }) {
       <strong>{label}</strong>
       {urls.map((url) => (
         <a key={url} href={url} target="_blank" rel="noopener noreferrer nofollow">
-          {new URL(url).hostname}
+          {new URL(url).hostname + new URL(url).pathname}
         </a>
       ))}
     </div>
@@ -41,10 +41,13 @@ function Report({ task }: { task: QuickResult }) {
         <h2>{task.company}</h2>
         <strong role="status">{phases[task.state]}</strong>
       </div>
-      <p>{[task.industry, task.city, task.domain, fmt(task.created, true)].filter(Boolean).join(' · ')}</p>
+      <p>{[task.legal, task.industry, task.specialty, task.city, task.domain, fmt(task.created, true)].filter(Boolean).join(' · ')}</p>
       {pending && <progress value={task.answers.length} max={3} aria-label="已处理问题数" />}
       {task.note && <p className="q-alert">{task.note}</p>}
       {task.model && <p>本次模型 {task.model} · 独立新会话 · 强制联网</p>}
+      {task.answers.length > 0 && (
+        <p>计划 3 题 · 已返回 {task.answers.length} 题 · 有效 {task.valid} 题 · 待核实 {task.answers.length - task.valid} 题。回答由 AI 生成，请核实原始来源。</p>
+      )}
       {task.valid ? (
         <>
           <h3>
@@ -70,8 +73,16 @@ function Report({ task }: { task: QuickResult }) {
               <>
                 <p>{[a.source, fmt(a.at, true), a.reason].join(' · ')}</p>
                 {a.body && <p className="q-answer">{a.body}</p>}
+                {a.candidates.length > 0 && <p>正文出现的其他企业（待核对）　{a.candidates.join('、')}</p>}
+                {a.proof && <p>{a.proof}</p>}
                 <Sources label="正文引用" urls={a.citations} />
                 <Sources label="检索来源" urls={a.search} />
+                {a.official !== null && (
+                  <p>{a.official ? '已引用所填官网域名。' : '本题已识别的引用中未见所填官网域名。'}</p>
+                )}
+                <p className="q-advice">{a.advice}</p>
+                <small>第 {a.position} 题 · 脱敏证据摘要（SHA-256）</small>
+                <code className="q-digest">{a.digest}</code>
               </>
             ) : (
               <p>这是待核查的问题，未收到回答。</p>
@@ -84,9 +95,9 @@ function Report({ task }: { task: QuickResult }) {
   )
 }
 
-function Consultation({ id }: { id: string }) {
+function Consultation({ id, saved }: { id: string; saved?: string }) {
   const [phone, setPhone] = useState('')
-  const [receipt, setReceipt] = useState('')
+  const [receipt, setReceipt] = useState(saved || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [withdraw, setWithdraw] = useState(false)
@@ -234,10 +245,12 @@ export default function Quick() {
         setPlan(draft)
         setConfirmPlan(!draft.need)
       } else {
-        const { industry, domain, city } = plan
+        const { industry, domain, city, legal, specialty } = plan
         const result = await quick<QuickResult>('', {
           company,
           industry,
+          legal,
+          specialty,
           domain,
           city,
           consent: true,
@@ -289,7 +302,7 @@ export default function Quick() {
         {task ? (
           <>
             <Report task={task} />
-            {opening?.leadReady && <Consultation key={task.id} id={task.id} />}
+            {opening?.leadReady && <Consultation key={task.id} id={task.id} saved={(task as {receipt?:string}).receipt} />}
             <div className="q-row">
               <button className="q-link" onClick={() => { reset(); setCompany('') }} disabled={busy}>
                 查询其他企业
@@ -334,7 +347,7 @@ export default function Quick() {
                 {confirmPlan ? (
                   <>
                     <div className="q-row">
-                      <p>{[plan.industry, plan.city, plan.domain].filter(Boolean).join(' · ')}</p>
+                      <p>{[plan.legal, plan.industry, plan.specialty, plan.city, plan.domain].filter(Boolean).join(' · ')}</p>
                       <button type="button" className="q-link" disabled={busy} onClick={() => setConfirmPlan(false)}>
                         修正行业或地区
                       </button>
@@ -342,7 +355,7 @@ export default function Quick() {
                     <h3>将分别核对以下三个问题</h3>
                     <ol>{plan.questions.map((q) => <li key={q}>{q}</li>)}</ol>
                     <p>
-                      初查仅匹配填写的名称，行业按名称关键词初选，地区和官网仅辅助辨认主体。
+                      初查仅匹配您填写的名称或全称。行业按关键词初选，地区、官网和主营细分只在本站辅助判断。
                       基连互动在本浏览器会话对应的服务端保存企业资料及初查记录 24 小时，可主动删除。
                     </p>
                     {opening?.enabled ? (
@@ -365,10 +378,16 @@ export default function Quick() {
                   <>
                     <p>{plan.need || '请核对主体资料'}</p>
                     <label>所属行业
-                      <select name="industry" defaultValue={plan.industry} required>
-                        <option value="">请选择</option>
+                      <select name="industry" defaultValue={plan.industry}>
+                        <option value="">按名称或主营细分匹配</option>
                         {opening?.industries.map((i) => <option key={i}>{i}</option>)}
                       </select>
+                    </label>
+                    <label>主营细分（可选）
+                      <input name="specialty" defaultValue={plan.specialty} placeholder="例如工业自动化" maxLength={24} />
+                    </label>
+                    <label>同名企业全称（可选）
+                      <input name="legal" defaultValue={plan.legal} placeholder="填写品牌对应的企业全称" maxLength={80} />
                     </label>
                     <label>所在城市<input name="city" defaultValue={plan.city} placeholder="例如上海" /></label>
                     <label>企业官网域名<input name="domain" defaultValue={plan.domain} placeholder="example.com" /></label>

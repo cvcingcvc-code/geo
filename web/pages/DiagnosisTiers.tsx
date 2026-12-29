@@ -475,91 +475,91 @@ export function DiagnosisTiersView() {
           <a href="/quick">开始企业初查</a>
         </div>
       ) : (
-      <div className="diag-lead-box">
-        <div className="diag-q-group-head">
-          <h3>
-            <ClipboardList size={16} style={{ color: '#2563eb' }} />
-            方案咨询与试点登记（仅存本地数据库）
-          </h3>
-          <Tag tone="ok">
-            <Lock size={12} style={{ marginRight: 4 }} />
-            不外发 · 不触发短信/邮件
-          </Tag>
-        </div>
-        <p className="diag-lead-note">
-          演示表单仅用于练习，销售人员收不到记录。请勿填写任何真实联系方式。
-        </p>
+        <div className="diag-lead-box">
+          <div className="diag-q-group-head">
+            <h3>
+              <ClipboardList size={16} style={{ color: '#2563eb' }} />
+              方案咨询与试点登记（仅存本地数据库）
+            </h3>
+            <Tag tone="ok">
+              <Lock size={12} style={{ marginRight: 4 }} />
+              不外发 · 不触发短信/邮件
+            </Tag>
+          </div>
+          <p className="diag-lead-note">
+            演示表单仅用于练习，销售人员收不到记录。请勿填写任何真实联系方式。
+          </p>
 
-        <form className="diag-lead-form" onSubmit={handleSubmit}>
-          <div className="grid2">
+          <form className="diag-lead-form" onSubmit={handleSubmit}>
+            <div className="grid2">
+              <label className="field">
+                <span>联系人姓名</span>
+                <input
+                  name="lead-contact"
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  placeholder="例如：林经理（演示请填虚构姓名）"
+                  maxLength={40}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>企业或品牌名称</span>
+                <input
+                  name="lead-company"
+                  value={company}
+                  onChange={(e) => setCompany(e.target.value)}
+                  placeholder="例如：青岚智造"
+                  maxLength={100}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>联系方式（电话 / 微信 / 邮箱）</span>
+                <input
+                  name="lead-phone"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="演示空间请填示例联系方式"
+                  maxLength={60}
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>关注版本</span>
+                <select
+                  name="lead-tier"
+                  value={tier}
+                  onChange={(e) => setTier(e.target.value as 'standard' | 'flagship' | 'custom')}
+                >
+                  <option value="standard">标准版（价格待定）</option>
+                  <option value="flagship">旗舰版（价格待定）</option>
+                  <option value="custom">定制评估（价格待定）</option>
+                </select>
+              </label>
+            </div>
             <label className="field">
-              <span>联系人姓名</span>
-              <input
-                name="lead-contact"
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="例如：林经理（演示请填虚构姓名）"
-                maxLength={40}
-                required
+              <span>需求备注（可选，最多 500 字）</span>
+              <textarea
+                name="lead-note"
+                rows={3}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="例如：希望优先诊断华东区核心选型词，并评估 3 家同行竞品"
+                maxLength={500}
               />
             </label>
-            <label className="field">
-              <span>企业或品牌名称</span>
-              <input
-                name="lead-company"
-                value={company}
-                onChange={(e) => setCompany(e.target.value)}
-                placeholder="例如：青岚智造"
-                maxLength={100}
-                required
-              />
-            </label>
-            <label className="field">
-              <span>联系方式（电话 / 微信 / 邮箱）</span>
-              <input
-                name="lead-phone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="演示空间请填示例联系方式"
-                maxLength={60}
-                required
-              />
-            </label>
-            <label className="field">
-              <span>关注版本</span>
-              <select
-                name="lead-tier"
-                value={tier}
-                onChange={(e) => setTier(e.target.value as 'standard' | 'flagship' | 'custom')}
-              >
-                <option value="standard">标准版（价格待定）</option>
-                <option value="flagship">旗舰版（价格待定）</option>
-                <option value="custom">定制评估（价格待定）</option>
-              </select>
-            </label>
-          </div>
-          <label className="field">
-            <span>需求备注（可选，最多 500 字）</span>
-            <textarea
-              name="lead-note"
-              rows={3}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="例如：希望优先诊断华东区核心选型词，并评估 3 家同行竞品"
-              maxLength={500}
-            />
-          </label>
-          {formError && <Alert kind="bad">{formError}</Alert>}
-          {submitted && <Alert kind="ok">已保存到本地咨询记录，运营人员可在下方列表查看。</Alert>}
-          <div className="diag-wizard-footer">
-            <small>提交前自动清洗控制字符与长度校验，防注入与越界输入。</small>
-            <Button type="submit" className="primary" disabled={submitting}>
-              <Send size={14} />
-              {submitting ? '正在保存…' : '保存本地咨询记录'}
-            </Button>
-          </div>
-        </form>
-      </div>
+            {formError && <Alert kind="bad">{formError}</Alert>}
+            {submitted && <Alert kind="ok">已保存到本地咨询记录，运营人员可在下方列表查看。</Alert>}
+            <div className="diag-wizard-footer">
+              <small>提交前自动清洗控制字符与长度校验，防注入与越界输入。</small>
+              <Button type="submit" className="primary" disabled={submitting}>
+                <Send size={14} />
+                {submitting ? '正在保存…' : '保存本地咨询记录'}
+              </Button>
+            </div>
+          </form>
+        </div>
       )}
 
       {ops && session.demo && (

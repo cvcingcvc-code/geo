@@ -29,7 +29,7 @@
 }
 body {
   background: #f5f5f7;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
 }
 /* 隐藏 Netlify PR 预览自动注入并被 CSP 拦截的底部外部工具栏 */
 iframe[src*='netlify.com'],
@@ -940,6 +940,7 @@ dialog > header {
   overflow-wrap: anywhere;
 }
 .toast {
+  pointer-events: none;
   position: fixed;
   z-index: 100;
   bottom: 30px;

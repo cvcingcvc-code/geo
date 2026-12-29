@@ -31,8 +31,18 @@ const instructions = {
 }
 const schemas = {
   A: z.object({ ref: required(), business: required(800), industry: required(), unknown: required(800) }),
-  B: z.object({ ref: required(), demand: required(800), differences: required(800), unknown: required(800) }),
-  H: z.object({ ref: required(), summary: required(1200), comparison: required(800), unknown: required(800) }),
+  B: z.object({
+    ref: required(),
+    demand: required(800),
+    differences: required(800),
+    unknown: required(800),
+  }),
+  H: z.object({
+    ref: required(),
+    summary: required(1200),
+    comparison: required(800),
+    unknown: required(800),
+  }),
   C: z.object({
     ref: required(),
     question: required(400),

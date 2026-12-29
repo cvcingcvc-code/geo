@@ -246,3 +246,22 @@
     white-space: normal;
   }
 }
+
+.q-sources a {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.q-sheet .q-advice {
+  border-left: 3px solid #057e75;
+  padding: 10px 14px;
+  background: #f1faf9;
+  color: #144f50;
+}
+.q-digest {
+  display: block;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #51677d;
+}

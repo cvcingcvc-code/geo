@@ -24,11 +24,29 @@ test('匿名品牌初查展示本次问题，刷新恢复，换访客和换企�
   } finally {
     await other.close()
   }
+  const original = page.url()
   await btn(page, '查询其他企业').click()
   await page.getByLabel('企业或品牌名称').fill('晴桥')
   await btn(page, '免费检测').click()
   await expect(page.getByLabel('所属行业')).toBeVisible()
   await expect(page.getByText(company)).toHaveCount(0)
   await expect(page.getByText('青岚数字科技')).toHaveCount(0)
+  await page.getByLabel('同名企业全称').fill('合成晴桥餐饮有限公司')
+  await page.getByLabel('主营细分').fill('餐饮服务')
+  await btn(page, '预览检测问题').click()
+  await expect(page.locator('.q-sheet li').first()).toContainText('餐饮服务')
+  await page.getByRole('checkbox').check()
+  await btn(page, '确认并保存问题清单').click()
+  await expect(page.getByRole('status')).toHaveText('待人工复核')
+  await expect(page.getByRole('heading', { name: '晴桥', exact: true })).toBeVisible()
+  await expect(page.getByText(company)).toHaveCount(0)
+  const previous = await page.context().newPage()
+  try {
+    await previous.goto(original)
+    await expect(previous.getByRole('heading', { name: company, exact: true })).toBeVisible()
+    await expect(previous.getByText('合成晴桥餐饮有限公司')).toHaveCount(0)
+  } finally {
+    await previous.close()
+  }
   await fits(page)
 })

@@ -23,8 +23,18 @@ function cleanup() {
     const issues: string[] = []
     for (const [name, task] of [
       ['任务恢复', recover],
-      ['临时访客记录', (store: Store) => { if (store.realm === 'live') cleanQuick(store) }],
-      ['咨询保留期', (store: Store) => { if (store.realm === 'live') pruneSales(store) }],
+      [
+        '临时访客记录',
+        (store: Store) => {
+          if (store.realm === 'live') cleanQuick(store)
+        },
+      ],
+      [
+        '咨询保留期',
+        (store: Store) => {
+          if (store.realm === 'live') pruneSales(store)
+        },
+      ],
       ['证据留存', prune],
       ['到期复测', runDueRetests],
     ] as const) {

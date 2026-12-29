@@ -28,7 +28,10 @@ const inputSchema = z.object({
   taskId: reference,
   visitorHash: reference,
   company: reference,
-  contact: z.string().trim().regex(/^1[3-9]\d{9}$/, '请填写内地手机号'),
+  contact: z
+    .string()
+    .trim()
+    .regex(/^1[3-9]\d{9}$/, '请填写内地手机号'),
   consent: z.boolean(),
   channel: z.string().max(32).optional(),
 })
@@ -46,7 +49,9 @@ export function submitLead(db: Store, input: z.input<typeof inputSchema>): { id:
     )
     if (old) {
       ensure(
-        old.expires > Date.now() && old.company === company && open(old.contact, 'phone/' + old.id) === contact,
+        old.expires > Date.now() &&
+          old.company === company &&
+          open(old.contact, 'phone/' + old.id) === contact,
         '该任务已提交复核申请，请先撤回原申请',
         409,
       )
@@ -321,7 +326,18 @@ function staff(live: Store, req: FastifyRequest) {
 const confirmation = z.object({ confirmed: z.literal(true) })
 const action = z.object({ id: reference, revision: z.number().int().positive() })
 const opSchema = z.object({
-  op: z.enum(['create', 'disable', 'assign', 'follow', 'history', 'reveal', 'erase', 'rotate', 'link', 'ledger']),
+  op: z.enum([
+    'create',
+    'disable',
+    'assign',
+    'follow',
+    'history',
+    'reveal',
+    'erase',
+    'rotate',
+    'link',
+    'ledger',
+  ]),
 })
 const adminOnly = (user: User) => ensure(user.admin, '仅平台管理员可操作', 403)
 function seller(live: Store, body: unknown) {
@@ -468,9 +484,12 @@ function post(db: Store, user: User, body: unknown) {
   ensure(!reminder || (reminder > Date.now() && reminder < lead.expires), '提醒需在当前时间和授权到期之间')
   if (['已签约', '已成交', '待续费'].includes(stage)) {
     const order =
-      lead.order_id && db.get<{ status: string }>('SELECT status FROM billing_orders WHERE id=?', lead.order_id)
-    ensure(order && (order.status === 'paid' || (stage === '已签约' && order.status === 'pending_payment')),
-      '请管理员确认合同并关联相应订单，成交或待续费需完成收款核销')
+      lead.order_id &&
+      db.get<{ status: string }>('SELECT status FROM billing_orders WHERE id=?', lead.order_id)
+    ensure(
+      order && (order.status === 'paid' || (stage === '已签约' && order.status === 'pending_payment')),
+      '请管理员确认合同并关联相应订单，成交或待续费需完成收款核销',
+    )
   }
   db.run(
     'INSERT INTO sales_notes(lead,author,stage,body,created) VALUES(?,?,?,?,?)',
@@ -498,7 +517,9 @@ export function registerSales(app: FastifyInstance, live: Store) {
     const user = staff(live, req)
     if (opSchema.parse(req.body).op === 'create') {
       adminOnly(user)
-      const data = z.object({ username: reference, displayName: reference, password: z.string() }).parse(req.body)
+      const data = z
+        .object({ username: reference, displayName: reference, password: z.string() })
+        .parse(req.body)
       const password = await encoded(data.password)
       return write(live, () => {
         const verified = staff(live, req)

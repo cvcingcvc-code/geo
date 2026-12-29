@@ -5,7 +5,7 @@ import { expiryNotice, planByTier } from '../shared/membership'
 import { access, audit, projects, sessionUser, type Ctx, type User } from './auth'
 import { ensure, json, type Store } from './db'
 import { createProject } from './services/enterprise'
-import { createBillingOrder, getMembershipState, grantOf, measuredUsage } from './services/membership'
+import { contractRequired, createBillingOrder, getMembershipState, grantOf, measuredUsage } from './services/membership'
 
 function identify(db:Store,req:FastifyRequest){
   const token=req.cookies.geo_session || ''
@@ -28,7 +28,7 @@ function summary(ctx:Ctx){
     quota,
     policy,
     current,
-    required:!!policy || process.env.GEO_REQUIRE_ENTITLEMENTS==='true',
+    required:!!policy || contractRequired(ctx),
     notice:expiryNotice(membership.status,expiresAt),
   }
 }

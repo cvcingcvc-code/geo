@@ -8,7 +8,10 @@ export function leadKey(value = process.env.GEO_LEAD_KEY) {
 }
 const previousKey = () =>
   process.env.GEO_LEAD_PREVIOUS_KEY ? leadKey(process.env.GEO_LEAD_PREVIOUS_KEY) : null
-const derive = (raw: Buffer, label: string) => createHmac('sha256', raw).update('geo.sales.v1/' + label).digest()
+const derive = (raw: Buffer, label: string) =>
+  createHmac('sha256', raw)
+    .update('geo.sales.v1/' + label)
+    .digest()
 export const keyTag = (raw: Buffer) => derive(raw, 'version').subarray(0, 12).toString('hex')
 export function seal(value: string, scope: string) {
   const raw = leadKey()

@@ -477,15 +477,14 @@ export function Diagnosis() {
                     </span>
                     <div className="diag-platform-meta">
                       <strong>{platform.name}</strong>
-                      <span className="diag-status-badge">{platform.statusLabel}</span>
+                      <span className="diag-status-badge">{session.demo ? platform.statusLabel : state.queue.connections[platform.id].status}</span>
                     </div>
                   </div>
                 )
               })}
             </div>
             <p className="diag-hub-note">
-              四个核心验收平台均已完成请求构造与离线解析测试，正式 API
-              联调需客户授权、条款核对与预算确认。当前可零费用下载人工采样模板体验完整闭环。
+              平台状态以当前企业权限和服务端配置为准。正式联调需核实授权、证据与费用。下载采样计划不会调用模型。
             </p>
             <div className="diag-ext-hub" aria-label="国内主流 AI 扩展观测生态">
               <div className="diag-ext-head">
@@ -863,7 +862,8 @@ export function Diagnosis() {
                   </div>
                   <p>
                     下载包含已选 <b>{selectedQuestions.length}</b> 题（自然发现 {selectedNaturalCount}{' '}
-                    题、品牌自查 {selectedBrandCount} 题）的采样计划。此表不能直接导入。请在建档并冻结轮次后，从检测中心下载证据导入模板。
+                    题、品牌自查 {selectedBrandCount}{' '}
+                    题）的采样计划。此表不能直接导入。请在建档并冻结轮次后，从检测中心下载证据导入模板。
                   </p>
                   <div className="actions">
                     <Button className="primary" onClick={handleDownloadTemplate}>
@@ -938,7 +938,11 @@ export function Diagnosis() {
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <div>
               <h2>诊断记录</h2>
-              <small>{draftOnly ? '当前输入仍是采样草稿，尚未关联检测轮次。' : '仅显示当前企业已授权的历史轮次。'}</small>
+              <small>
+                {draftOnly
+                  ? '当前输入仍是采样草稿，尚未关联检测轮次。'
+                  : '仅显示当前企业已授权的历史轮次。'}
+              </small>
             </div>
             <div className="actions">
               <Button className="small" onClick={() => setView('landing')}>
@@ -960,7 +964,9 @@ export function Diagnosis() {
             </h3>
             {rounds.length === 0 ? (
               <Alert kind="info">
-                {draftOnly ? '还没有这份草稿的检测结果，请先建档。清空名称后可查看当前项目历史。' : '当前企业暂无冻结检测轮次。'}
+                {draftOnly
+                  ? '还没有这份草稿的检测结果，请先建档。清空名称后可查看当前项目历史。'
+                  : '当前企业暂无冻结检测轮次。'}
               </Alert>
             ) : (
               rounds.map((round) => (

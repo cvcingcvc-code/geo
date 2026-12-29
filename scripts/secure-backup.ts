@@ -83,11 +83,15 @@ function dropTemporaryAccess(path: string) {
   const copy = new DatabaseSync(path)
   try {
     copy.exec('PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON')
-    if (!copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='quick_visits'").get()) return
+    if (!copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='quick_visits'").get())
+      return
     copy.exec(
       "BEGIN IMMEDIATE; DELETE FROM quick_tasks; DELETE FROM quick_visits; DELETE FROM quick_quota; DELETE FROM quick_salt; UPDATE quick_attempts SET status='uncertain' WHERE status='reserved'; COMMIT; VACUUM;",
     )
-    check(copy.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok', '隔离快照完整性校验失败')
+    check(
+      copy.prepare('PRAGMA integrity_check(1)').get()?.integrity_check === 'ok',
+      '隔离快照完整性校验失败',
+    )
     check(!copy.prepare('PRAGMA foreign_key_check').get(), '隔离快照外键校验失败')
   } finally {
     copy.close()
@@ -133,7 +137,10 @@ export async function encryptedBackup(source: string, target: string, keyFile: s
 
 export async function isolatedRestore(source: string, target: string, keyFile: string, scratch: string) {
   check(source.endsWith('.geoenc'), '请选择加密归档')
-  check(['live.sqlite', 'demo.sqlite'].includes(basename(target)), '恢复目标须明确指定 live.sqlite 或 demo.sqlite')
+  check(
+    ['live.sqlite', 'demo.sqlite'].includes(basename(target)),
+    '恢复目标须明确指定 live.sqlite 或 demo.sqlite',
+  )
   preflight(source, target, scratch, true)
   const size = ordinary(source).size
   check(size > prefixBytes + tagBytes, '归档不完整')
@@ -173,9 +180,12 @@ export async function isolatedRestore(source: string, target: string, keyFile: s
 if (import.meta.main) {
   const [action, source, destination, ...extra] = process.argv.slice(2)
   const { GEO_BACKUP_KEY_FILE, CREDENTIALS_DIRECTORY, GEO_BACKUP_SCRATCH } = process.env
-  const key = GEO_BACKUP_KEY_FILE || (CREDENTIALS_DIRECTORY && join(CREDENTIALS_DIRECTORY, 'geo-backup-key'))
+  const key =
+    GEO_BACKUP_KEY_FILE || (CREDENTIALS_DIRECTORY && join(CREDENTIALS_DIRECTORY, 'geo-backup-key'))
   if (!['backup', 'daily', 'restore'].includes(action) || !source || !destination || extra.length) {
-    console.error('用法  node --import tsx scripts/secure-backup.ts <backup|daily|restore> <源> <新文件或每日目录>')
+    console.error(
+      '用法  node --import tsx scripts/secure-backup.ts <backup|daily|restore> <源> <新文件或每日目录>',
+    )
     process.exitCode = 2
   } else if (!key || !GEO_BACKUP_SCRATCH) {
     console.error('请设置备份凭据文件和受限临时目录')
@@ -183,14 +193,19 @@ if (import.meta.main) {
   } else {
     try {
       const time = new Date().toISOString().replace(/[-:.]/g, '')
-      const target = action === 'daily'
-        ? join(resolve(destination), 'geo-' + time + '-' + randomBytes(6).toString('hex') + '.geoenc')
-        : resolve(destination)
+      const target =
+        action === 'daily'
+          ? join(resolve(destination), 'geo-' + time + '-' + randomBytes(6).toString('hex') + '.geoenc')
+          : resolve(destination)
       const transfer = action === 'restore' ? isolatedRestore : encryptedBackup
       const result = await transfer(resolve(source), target, resolve(key), resolve(GEO_BACKUP_SCRATCH))
       console.log(JSON.stringify({ action, ...result }))
     } catch (error) {
-      console.error(error instanceof VaultError ? error.message : '备份或恢复失败，请检查密钥版本、归档、权限、空间和数据库版本')
+      console.error(
+        error instanceof VaultError
+          ? error.message
+          : '备份或恢复失败，请检查密钥版本、归档、权限、空间和数据库版本',
+      )
       process.exitCode = 1
     }
   }

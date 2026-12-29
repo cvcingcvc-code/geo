@@ -86,3 +86,16 @@ export function reconcilePublic(db: Store, user: User, id: string, cents: number
     audit(db, null, user.id, cents > row.cents ? '实付超额，已全站暂停' : '访客检测核账', id)
   })
 }
+
+// 同一账号的后台任务与访客初查共享滑动一秒窗口，必须在同一领取事务中检查。
+// 平台上限有变时先向下收紧。高于默认值需另行确认供应商配额。
+export function assistantSlot(db: Store, now: number) {
+  if (db.realm !== 'live') return false
+  const since = now - 1000
+  const internal = db.count(
+    `SELECT count(*) n FROM costs v JOIN jobs j ON v.job=j.id AND v.pid=j.pid
+     JOIN cells c ON c.id=j.cell AND c.pid=j.pid WHERE c.platform='doubao' AND v.created>?`,
+    since,
+  )
+  return internal + db.count('SELECT count(*) n FROM public_costs WHERE created>?', since) < 2
+}

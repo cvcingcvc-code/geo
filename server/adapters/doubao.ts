@@ -1,4 +1,13 @@
-import { obj, array, text, urlList, parsed, markedReferences, annotationUrls, type Provider } from './common'
+import {
+  obj,
+  array,
+  text,
+  urlList,
+  parsed,
+  markedReferences,
+  annotationUrls,
+  type Provider,
+} from './common'
 import { ensure } from '../db'
 
 export const arkEndpoint = 'https://ark.cn-beijing.volces.com/api/v3/responses'
@@ -35,6 +44,8 @@ export const doubao: Provider = {
     const root = obj(payload)
     const output = array(root.output)
     const calls = output.filter((x) => x.type === 'doubao_app_call')
+    if (calls.length > 1 || calls.some((x) => x.feature !== undefined && x.feature !== 'ai_search'))
+      return parsed('', false, false, [], [], '')
     const blocks = calls.flatMap((c) => array(c.blocks))
     const results = blocks
       .filter((b) => b.type === 'search' && b.status === 'completed')

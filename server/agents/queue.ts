@@ -1,5 +1,5 @@
 import { assertEntitlement } from '../services/membership'
-import { checkCeiling, paidOpen } from '../spending'
+import { assistantSlot, checkCeiling, paidOpen } from '../spending'
 import { modelInput, assistSchema, askModel } from './assist'
 import { material } from '../services/research'
 import { inspectWeb } from '../adapters/web'
@@ -211,11 +211,15 @@ export function queueState(ctx: Ctx) {
         '$.provider.' + p,
         providerFingerprint(p),
       )
+    const latest = jobs.find((x) => x.platform === p && ['done','failed','uncertain'].includes(x.status))
     const failed = jobs.some((x) => x.platform === p && ['failed', 'uncertain'].includes(x.status))
     return {
       bound: staff && bound,
+      lastChecked: staff && latest ? latest.updated : null,
+      lastOutcome: staff && latest ? latest.status : null,
       status: !bound ? '未配置' : verified ? '真实单题联调已通过' : failed ? '受限或失败' : '已有解析测试',
-      enabled: staff && bound && paidOpen(db) && approvedProvider(p) && process.env.ALLOW_DETECTION === 'true',
+      enabled:
+        staff && bound && paidOpen(db) && approvedProvider(p) && process.env.ALLOW_DETECTION === 'true',
     }
   })
   const generation = staff && db.realm === 'live' && paidOpen(db) && generationOn()
@@ -599,7 +603,7 @@ function claim(db: Store) {
    AND (j.kind NOT IN ('generation','detection') OR ?=1)
    AND (j.kind<>'generation' OR (SELECT count(*) FROM jobs z WHERE z.status='running' AND z.kind='generation')<?)
    AND (j.kind<>'detection' OR EXISTS (
-     SELECT 1 FROM cells c WHERE c.id=j.cell AND c.pid=j.pid AND
+     SELECT 1 FROM cells c WHERE c.id=j.cell AND c.pid=j.pid AND (c.platform<>'doubao' OR ?=1) AND
       (SELECT count(*) FROM jobs z JOIN cells other ON other.id=z.cell AND other.pid=z.pid
        WHERE z.status='running' AND other.platform=c.platform)
       + CASE WHEN c.platform='doubao' THEN (SELECT count(*) FROM quick_tasks WHERE state='running') ELSE 0 END
@@ -609,6 +613,7 @@ function claim(db: Store) {
       now - 60000,
       Number(paidOpen(db)),
       Math.min(8, Math.max(1, Number(process.env.GENERATION_CONCURRENCY) || 1)),
+      Number(db.path === ':memory:' || assistantSlot(db, now)),
       providerSettings('doubao').concurrency,
       providerSettings('qwen').concurrency,
       providerSettings('yuanbao').concurrency,
@@ -699,7 +704,11 @@ export async function runNext(db: Store, transport?: Dispatch) {
       db.transaction(() => {
         if (!currentClaim(db, j)) return
         const active = executor(db, j)
-        ensure(sha(json([modelInput(active, data), model, process.env.GENERATION_PROVIDER || 'bailian'])) === data.digest, '授权内容改变')
+        ensure(
+          sha(json([modelInput(active, data), model, process.env.GENERATION_PROVIDER || 'bailian'])) ===
+            data.digest,
+          '授权内容改变',
+        )
         db.run(
           'INSERT INTO suggestions VALUES(?,?,?,?,?,?,?,?,NULL)',
           uid('ai'),

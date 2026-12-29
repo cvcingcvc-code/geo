@@ -140,8 +140,11 @@ test('品牌诊断入口、口径实验室、问句体检器、三步向导与�
   expect(download.suggestedFilename()).toContain('GEO-diagnosis-')
   await fits(page)
 
-  // 切换到诊断记录视图
-  await page.getByRole('button', { name: '查看诊断记录' }).click()
+  // 等待文件实际写入，确认移动端滚动完成后可切换记录。
+  expect(await download.failure()).toBeNull()
+  const records = page.getByRole('button', { name: '查看诊断记录' })
+  await records.scrollIntoViewIfNeeded()
+  await records.click()
   await expect(page.getByRole('heading', { name: '诊断记录' })).toBeVisible()
   await fits(page)
 

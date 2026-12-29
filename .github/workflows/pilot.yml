@@ -84,3 +84,12 @@ jobs:
           GEO_PUBLIC_ORIGIN=https://stage.example.invalid docker compose -p geo-staging -f compose.production.yaml -f compose.staging.yaml config -q
           docker build -t jilian-geo:pilot .
           sh scripts/check-container.sh jilian-geo:pilot
+      - name: Verify release preflight without deployment
+        run: |
+          bash -n deploy/upgrade.sh
+          bash -n deploy/check-release.sh
+          d=$(mktemp -d)
+          umask 077
+          printf '%s\n' GEO_PUBLIC_ORIGIN=https://geo-staging.example.com GEO_HTTP_PORT=3031 PAUSE_PAID=true > "$d/staging.env"
+          printf 'services:\n  geo:\n    image: jilian-geo:pilot\n' > "$d/staging.image.yaml"
+          bash deploy/check-release.sh staging config "$d/staging.env" https://geo-staging.example.com "$(docker image inspect --format '{{.Id}}' jilian-geo:pilot)"

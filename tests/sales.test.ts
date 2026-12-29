@@ -34,7 +34,10 @@ test('公开咨询仅凭同意写入正式库，重复有回执，撤回、过�
   assert.throws(() => submitLead(db, { ...data, consent: false }), /同意/)
   assert.throws(() => submitLead(demo, data))
   const a = submitLead(db, data)
-  assert.deepEqual(db.transaction(() => submitLead(db, data)), a)
+  assert.deepEqual(
+    db.transaction(() => submitLead(db, data)),
+    a,
+  )
   const b = submitLead(db, sample())
   assert.notEqual(a.id, b.id)
   assert(!JSON.stringify(db.all('SELECT * FROM sales_leads')).includes(data.contact))

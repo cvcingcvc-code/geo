@@ -541,8 +541,16 @@ function App() {
                     <>
                       <button onClick={() => location.assign('/quick')}>免费诊断</button>
                       <button onClick={() => location.assign('/sales')}>销售工作台</button>
-                      <button onClick={() => location.assign('/entitlements?pid=' + encodeURIComponent(route.pid))}>套餐与合同权益</button>
-                      {!!session.user.admin && <button onClick={() => location.assign('/control')}>费用控制台</button>}
+                      <button
+                        onClick={() =>
+                          location.assign('/entitlements?pid=' + encodeURIComponent(route.pid))
+                        }
+                      >
+                        套餐与合同权益
+                      </button>
+                      {!!session.user.admin && (
+                        <button onClick={() => location.assign('/control')}>费用控制台</button>
+                      )}
                     </>
                   )}
                   {!session.demo && (
@@ -742,14 +750,30 @@ if (portable) {
 const root = createRoot(document.getElementById('root')!)
 if (import.meta.env.MODE !== 'netlify' && location.pathname === '/quick') {
   const Quick = lazy(() => import('./Quick'))
-  root.render(<Suspense fallback={<main>正在加载免费诊断…</main>}><Quick /></Suspense>)
+  root.render(
+    <Suspense fallback={<main>正在加载免费诊断…</main>}>
+      <Quick />
+    </Suspense>,
+  )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/sales') {
   const Sales = lazy(() => import('./Sales'))
-  root.render(<Suspense fallback={<main>正在加载销售工作台…</main>}><Sales /></Suspense>)
+  root.render(
+    <Suspense fallback={<main>正在加载销售工作台…</main>}>
+      <Sales />
+    </Suspense>,
+  )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/entitlements') {
   const Entitlements = lazy(() => import('./Entitlements'))
-  root.render(<Suspense fallback={<main>正在加载合同权益…</main>}><Entitlements /></Suspense>)
+  root.render(
+    <Suspense fallback={<main>正在加载合同权益…</main>}>
+      <Entitlements />
+    </Suspense>,
+  )
 } else if (import.meta.env.MODE !== 'netlify' && location.pathname === '/control') {
   const Control = lazy(() => import('./Control'))
-  root.render(<Suspense fallback={<main>正在核对预算…</main>}><Control /></Suspense>)
+  root.render(
+    <Suspense fallback={<main>正在核对预算…</main>}>
+      <Control />
+    </Suspense>,
+  )
 } else root.render(<App />)

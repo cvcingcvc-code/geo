@@ -123,7 +123,9 @@ export function logout(db: Store, token: string) {
 }
 export function projects(db: Store, user: User) {
   return db.all<{ id: string; name: string; target: number; role: Role }>(
-    `SELECT p.id,p.name,p.target,CASE WHEN ?=1 THEN 'admin' ELSE m.role END AS role FROM projects p
+    `SELECT p.id,p.name,p.target,CASE WHEN ?=1 OR EXISTS(
+    SELECT 1 FROM project_admins a WHERE a.pid=p.id AND a.uid=m.uid AND m.role='operator'
+  ) THEN 'admin' ELSE m.role END AS role FROM projects p
  LEFT JOIN members m ON p.id=m.pid AND m.uid=? WHERE ?=1 OR m.uid IS NOT NULL ORDER BY p.created,p.rowid`,
     user.admin,
     user.id,
@@ -145,7 +147,9 @@ export function memberList(ctx: Ctx) {
   const { db, pid } = ctx
   return ctx.role === 'admin'
     ? db.all<{ id: string; username: string; displayName: string; role: Role }>(
-        'SELECT id,username,displayName,role FROM users JOIN members ON uid=id WHERE pid=?',
+        `SELECT id,username,displayName,CASE WHEN EXISTS(
+          SELECT 1 FROM project_admins a WHERE a.pid=m.pid AND a.uid=m.uid AND m.role='operator'
+        ) THEN 'admin' ELSE role END role FROM users JOIN members m ON uid=id WHERE pid=?`,
         pid,
       )
     : []
@@ -180,6 +184,7 @@ export async function enroll(ctx: Ctx, body: unknown) {
   const base = z.object({ username: usernameSchema, role: z.enum(['customer', 'operator', 'reviewer']) })
   const existing =
     z.object({ mode: z.enum(['new', 'existing']).default('new') }).parse(body).mode === 'existing'
+  ensure(!existing || ctx.user.admin, '跨项目绑定已有账号须由平台管理员核实', 403)
   const data = base.parse(body)
   const newAccount = existing
     ? null
@@ -187,6 +192,7 @@ export async function enroll(ctx: Ctx, body: unknown) {
   const password = newAccount ? await encoded(newAccount.password) : null
   const { db, pid } = ctx
   return db.transaction(() => {
+    allow(access(db, ctx.user, pid), 'admin')
     const member = newAccount
       ? insertUser(db, data.username, newAccount.displayName, password)
       : db.one<User>(
@@ -210,11 +216,26 @@ export async function enroll(ctx: Ctx, body: unknown) {
     return member.id
   })
 }
+export function delegate(ctx: Ctx, body: unknown) {
+  const { db, pid, user } = ctx
+  ensure(db.realm === 'live' && user.admin === 1, '仅平台管理员可授权企业管理员', 403)
+  const { id, enabled } = z.object({ id: required(), enabled: z.boolean() }).strict().parse(body)
+  db.transaction(() => {
+    ensure(db.get("SELECT 1 FROM members WHERE pid=? AND uid=? AND role='operator'", pid, id), '请选择本企业运营')
+    if (enabled) db.run('INSERT OR IGNORE INTO project_admins VALUES(?,?,?,?)', pid, id, user.id, Date.now())
+    else db.run('DELETE FROM project_admins WHERE pid=? AND uid=?', pid, id)
+    db.run('DELETE FROM sessions WHERE uid=?', id)
+    audit(db, pid, user.id, enabled ? '设为企业管理员' : '解除企业管理员', id)
+  })
+  return id
+}
 export function revoke(ctx: Ctx, body: unknown) {
   allow(ctx, 'admin')
   const { db, pid } = ctx
   ensure(db.realm === 'live', '演示库使用内置角色')
   const { id } = z.object({ id: required() }).parse(body)
+  ensure(ctx.user.admin || !db.get('SELECT 1 FROM project_admins WHERE pid=? AND uid=?', pid, id),
+    '请由平台管理员解除该授权', 403)
   ensure(db.run('DELETE FROM members WHERE pid=? AND uid=?', pid, id).changes, '成员不存在', 404)
   db.run('DELETE FROM sessions WHERE uid=?', id)
   return id
