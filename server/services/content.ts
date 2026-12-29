@@ -1,11 +1,12 @@
 import { briefFor, composeSection, factGap } from '../../shared/editorial'
 import { z } from 'zod'
 import { actions, formats, canWrite, defaultChannels } from '../../shared/content'
-import { platformNames, platforms, results, entries } from '../../shared/coverage'
+import { platformNames, entries } from '../../shared/coverage'
 import { required, field } from '../../shared/project'
 import { type Ctx, operations, review, customer } from '../auth'
 import { uid, ensure, json } from '../db'
-import { round, roundList, readRows } from './rounds'
+import { round, roundList } from './rounds'
+import { contentRows, contentScope } from './content-scope'
 import { detail } from './evidence'
 import { validFacts, type Fact, type Material } from './research'
 import { project } from './enterprise'
@@ -82,16 +83,15 @@ export function diagnose(ctx: Ctx, body: unknown) {
   const { rid, qid } = refSchema.parse(body)
   const { db, pid } = ctx,
     r = round(ctx, rid)
-  const row = readRows(ctx, r, 'internal', qid)[0]
+  const row = contentRows(ctx, r, qid)[0]
   ensure(row, '本轮没有此词条', 404)
   const demand =
     row.demand &&
     db.get<Material>("SELECT * FROM materials WHERE id=? AND pid=? AND kind='demand'", row.demand, pid)
-  const missing = platforms
-    .filter((p) => row.cells[p] === 'UNKNOWN')
-    .map((p) => platformNames[p] + ' · ' + row.meta[p].reason)
-  const refs = platforms.flatMap((platform) => {
-    if (row.cells[platform] === 'UNKNOWN' || !row.meta[platform].available) return []
+  const missing = row.chosen
+    .filter((p) => !row.eligible.includes(p))
+    .map((p) => platformNames[p] + ' · ' + (row.cells[p] === 'UNKNOWN' ? row.meta[p].reason : '证据过期或缺少分析许可'))
+  const refs = row.eligible.flatMap((platform) => {
     const d = detail(ctx, row.meta[platform].id),
       a = d.attempts.find((item) => item.id === d.cell.selected)
     return a?.analyzable && a.proof
@@ -134,7 +134,8 @@ export function diagnose(ctx: Ctx, body: unknown) {
         sampled.created < published
       )
         continue
-      const item = readRows(ctx, sampled, 'internal', qid)[0]
+      if ((contentScope(ctx, sampled)?.platform ?? null) !== row.platform) continue
+      const item = contentRows(ctx, sampled, qid)[0]
       if (item?.text === row.text && item.result === 'NOT_FOUND' && ++misses >= 2) break
     }
   }
@@ -167,7 +168,7 @@ export function diagnose(ctx: Ctx, body: unknown) {
               : old.length || releases.length
                 ? '更新旧稿'
                 : '撰写新稿'
-  const observation = `第 ${r.no} 轮 · ${entries[r.entry]} · ${results[row.result]}，${4 - row.missing} 个有效回答。${row.risk ? '存在负面或事实风险。' : ''}${blocked ? '已登记页面访问问题。' : ''}${repeat ? '核验发布后至少两轮仍未搜到。' : ''}`
+  const observation = `第 ${r.no} 轮 · ${entries[r.entry]} · ${row.description}，${row.eligible.length} 个有效回答。${row.risk ? '存在负面或事实风险。' : ''}${blocked ? '已登记页面访问问题。' : ''}${repeat ? '核验发布后至少两轮仍未搜到。' : ''}`
   const assumption = !demand
     ? '尚无可核的独立需求，先找经授权的脱敏咨询或真实追问。'
     : table
@@ -211,11 +212,13 @@ export function diagnose(ctx: Ctx, body: unknown) {
     peerIds: peers.map((x) => x.id),
     pages: old.map((x) => x.id),
     releases: releases.map((x) => x.id),
-    attempts: platforms.map((p) => row.meta[p].selected).filter(Boolean),
+    attempts: row.eligible.map((p) => row.meta[p].selected).filter(Boolean),
+    contentPlatform: row.platform,
     ready:
       !!demand &&
       !!r.sealed &&
       r.scope === 'formal' &&
+      row.missing === 0 &&
       row.result !== 'PENDING' &&
       !blocked &&
       !repeat &&
@@ -524,6 +527,7 @@ export function generate(ctx: Ctx, body: unknown) {
     ensure(
       latest.ready &&
         latest.text === d.plan.evidence.text &&
+        latest.contentPlatform === (d.plan.evidence.contentPlatform ?? null) &&
         canWrite(latest.action) &&
         (latest.action === '纠正信息') === (d.plan.action === '纠正信息'),
       '原检测依据、权限或处置建议已变化，请重新核实。',
@@ -612,6 +616,7 @@ export function revise(ctx: Ctx, body: unknown, fromModel = false) {
   } = z.object({ id: required(), title: required(600), body: required(50000) }).parse(body)
   const v = current(ctx, id)
   ensure(v.body !== text || v.title !== title, '内容没有变化')
+  assertContentBasis(ctx, id)
   writeVersion(
     ctx,
     v.article,
@@ -624,9 +629,37 @@ export function revise(ctx: Ctx, body: unknown, fromModel = false) {
   )
   return v.article
 }
+export function assertContentBasis(ctx: Ctx, id: string) {
+  const links = targets(ctx, id)
+  ensure(links.length, '缺少关联问题，无法复核采样依据')
+  for (const link of links) {
+    const r = round(ctx, link.rid)
+    const row = contentRows(ctx, r, link.qid)[0]
+    const data = ctx.db.one<{ plan: string }>(
+      'SELECT plan FROM decisions WHERE pid=? AND id=? AND rid=? AND qid=?',
+      ctx.pid,
+      link.decision,
+      link.rid,
+      link.qid,
+    )
+    const plan = JSON.parse(data.plan) as Plan
+    ensure(
+      r.sealed &&
+        r.scope === 'formal' &&
+        row &&
+        row.missing === 0 &&
+        row.text === plan.evidence.text &&
+        row.platform === (plan.evidence.contentPlatform ?? null) &&
+        row.eligible.every((p) => plan.evidence.attempts.includes(row.meta[p].selected)) &&
+        ctx.db.get('SELECT 1 FROM active_consents WHERE pid=? AND entry=? AND qid=?', ctx.pid, r.entry, link.qid),
+      '关联问题的原始证据、签认或分析授权已失效，请重新核实',
+    )
+  }
+}
 export function assertPublishable(ctx: Ctx, id: string) {
   const v = current(ctx, id)
   validateArticle(ctx, v.title, v.body, getFacts(ctx, v.facts), targets(ctx, id))
+  assertContentBasis(ctx, id)
   return v
 }
 export function confirmArticle(ctx: Ctx, body: unknown) {

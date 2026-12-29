@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { required } from '../../shared/project'
-import { platforms } from '../../shared/coverage'
+import type { Platform } from '../../shared/coverage'
 import { readable } from '../../shared/monitor'
 import type { ScheduleState } from '../../shared/production'
 import { type Ctx, type User, operations, allow, access, audit } from '../auth'
@@ -10,7 +10,8 @@ import { startRound, round } from './rounds'
 import { linkRetest } from './publication'
 import { project } from './enterprise'
 import { intersect, policies } from './rules'
-import type { Reminder } from './content'
+import { assertContentBasis, type Reminder } from './content'
+import { contentPlatforms, contentScope } from './content-scope'
 
 type Dispatch = {
   reminder: string
@@ -34,13 +35,14 @@ const setting = z.object({
 })
 function checkRelease(ctx: Ctx, id: string) {
   const { db, pid } = ctx
-  const check = db.get<{ result: string }>(
-    `SELECT c.result FROM release_checks c JOIN releases l ON l.id=c.release AND c.pid=l.pid
+  const check = db.get<{ result: string; versionId: string }>(
+    `SELECT c.result,l.versionId FROM release_checks c JOIN releases l ON l.id=c.release AND c.pid=l.pid
     WHERE c.pid=? AND c.release=? AND l.verified IS NOT NULL ORDER BY c.rowid DESC LIMIT 1`,
     pid,
     id,
   )
   ensure(check?.result === '通过', '最新核验未通过，先确认发布页面与版本')
+  assertContentBasis(ctx, check.versionId)
 }
 export function configureRetest(ctx: Ctx, body: unknown) {
   operations(ctx)
@@ -134,7 +136,7 @@ function execute(ctx: Ctx, row: Dispatch) {
       rid: row.rid,
       note: '按原轮同问、同入口与同配置关联。同期其他影响尚未排除。',
     })
-    return mark(ctx, m, 'completed', '关联题目的四平台采样已齐全', row.rid)
+    return mark(ctx, m, 'completed', '已按原签认范围补齐关联题目', row.rid)
   }
   ensure(row.state === 'scheduled', '计划未启用')
   const before = round(ctx, m.rid)
@@ -145,9 +147,10 @@ function execute(ctx: Ctx, row: Dispatch) {
     '不在服务期内，请核对项目起止日期',
   )
   const current = policies(ctx, before.entry)
-  const prices = platforms.map((platform) => intersect(before.config.rules[platform], current[platform]))
+  const chosen = contentPlatforms(ctx, before)
+  const prices = chosen.map((platform) => intersect(before.config.rules[platform], current[platform]))
   ensure(
-    prices.every((rule) => rule.capture && readable(rule)),
+    prices.every((rule) => rule.analyze && readable(rule)), 
     '原轮或当前采样权限不足，请核对授权',
   )
   if (row.api) {
@@ -187,7 +190,12 @@ function execute(ctx: Ctx, row: Dispatch) {
     m.release,
     before.id,
   )
-  if (shared) return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
+  if (shared) {
+    const candidate = round(ctx, shared.id)
+    if (contentScope(ctx, before)?.platform === contentScope(ctx, candidate)?.platform &&
+        (chosen.length !== 1 || candidate.bank === before.bank))
+      return mark(ctx, m, 'started', '已并入同配置复测轮，未重复提交采样', shared.id)
+  }
   if (
     db.get(
       "SELECT 1 FROM rounds WHERE pid=? AND entry=? AND scope='formal' AND sealed IS NULL",
@@ -206,10 +214,13 @@ function execute(ctx: Ctx, row: Dispatch) {
     reminder: m.id,
     label: '发布后第 ' + m.days + ' 天复测',
   })
+  if (chosen.length === 1)
+    ensure(round(ctx, rid).bank === before.bank, '独立内容复测题库已变化，请重新签认并建立基线')
   if (!row.api) return mark(ctx, m, 'started', '已建轮，需按原入口补齐采样和审核封存', rid)
-  const cells = db.all<{ id: string }>('SELECT id FROM cells WHERE pid=? AND rid=?', pid, rid)
+  const cells = db.all<{ id: string; platform: Platform }>('SELECT id,platform FROM cells WHERE pid=? AND rid=?', pid, rid)
+    .filter((c) => chosen.includes(c.platform))
   const maxPrice =
-    (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / platforms.length
+    (prices.reduce((sum, x) => sum + (x.unitCents ?? 0), 0) * cells.length) / chosen.length
   ensure(cells.length <= row.maxCalls && maxPrice <= row.maxCents, '超出本轮授权次数或费用上限')
   enqueue(ctx, { rid, cells: cells.map((c) => c.id), approved: true, autoRetry: false })
   return mark(ctx, m, 'started', '已按核准上限排入官方 API 队列，待采样与审核封存', rid)

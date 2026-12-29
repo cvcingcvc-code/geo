@@ -3,7 +3,8 @@ import { factGap } from '../../shared/editorial'
 import { ArrowRight, Download, FilePenLine, History, PenLine, Plus } from 'lucide-react'
 import { canWrite, formats } from '../../shared/content'
 import type { Workspace } from '../../server/commands'
-import { entries } from '../../shared/coverage'
+import { entries, platformNames } from '../../shared/coverage'
+import { RoundChooser } from '../components/Measurement'
 import { useApp, fmt, downloadLink, localInput, timeOf } from '../api'
 import {
   Alert,
@@ -21,6 +22,65 @@ import {
 } from '../components/UI'
 type Article = Workspace['articles'][number]
 type Version = Article['versions'][number]
+function ScopeCard() {
+  const { state: { round, contentScope }, client, ops, act, go } = useApp()
+  if (!round || !contentScope) return null
+  const { scope, blocked, options } = contentScope
+  return (
+    <Card title="选题与复测范围">
+      <RoundChooser />
+      {scope ? (
+        <>
+          <p>
+            <Tag tone="info">{platformNames[scope.platform]}独立内容口径</Tag>{' '}
+            {scope.source === round.id ? '客户签认于' : '沿用原轮签认'} {fmt(scope.signed, true)}
+          </p>
+          <p className="muted">仅用于本轮选题及关联发布的复测。检测中心和合同验收仍按四平台展示。</p>
+          {ops && round.sealed && <Button onClick={() => go('analysis')}>按原问查看建议</Button>}
+        </>
+      ) : (
+        <>
+          <p>默认按四平台分析。需以单平台结果指导内容时，客户可在检测任务提交前单独签认。</p>
+          {blocked ? (
+            <small>{blocked}。</small>
+          ) : !options.length ? (
+            <small>暂无具备分析权限并符合搜索策略的平台，请先核准授权再建轮。</small>
+          ) : client ? (
+            <Form
+              key={round.id}
+              label="签认独立内容平台"
+              submit={async (values) => {
+                await act('签认内容平台', {
+                  rid: round.id,
+                  platform: values.platform,
+                  accepted: !!values.accepted,
+                  version: 'content-v1',
+                })
+              }}
+            >
+              <p className="muted">
+                第 {round.no} 轮 · {entries[round.entry]} · {round.config.models} · {round.config.region} · {round.config.strategy}
+              </p>
+              <Field
+                name="platform"
+                label="选择已约定的平台"
+                required
+                options={{ '': '请选择', ...Object.fromEntries(options.map((p) => [p, platformNames[p]])) }}
+              />
+              <CheckBox
+                name="accepted"
+                required
+                label="同意本轮全部选题和关联发布复测仅依据所选平台。签认后本轮锁定，不改变四平台验收，也不授权付费调用。"
+              />
+            </Form>
+          ) : (
+            <small>如需独立口径，请客户登录后在此签认，再启动采样。</small>
+          )}
+        </>
+      )}
+    </Card>
+  )
+}
 function VersionTag({ v }: { v: Version }) {
   return (
     <Tag tone={!v.valid ? 'bad' : v.approved ? 'good' : 'warn'}>
@@ -77,7 +137,7 @@ function Generate({
                   <span>
                     {d.qid} · {d.plan.evidence.text}
                     <small>
-                      {fmt(d.created, true)} · {d.plan.channel} · {d.plan.outline}
+                      {d.plan.evidence.contentPlatform ? platformNames[d.plan.evidence.contentPlatform] + '独立口径' : '四平台'} · {fmt(d.created, true)} · {d.plan.channel} · {d.plan.outline}
                     </small>
                   </span>
                 }
@@ -344,6 +404,7 @@ export function Content() {
           </Button>
         )}
       </Title>
+      <ScopeCard />
       <Card
         title="文稿与审核"
         extra={
@@ -402,7 +463,7 @@ export function Content() {
                 </div>
                 <p>{p.outline || p.gap || p.evidence.observation}</p>
                 <small>
-                  第 {r.no} 轮 · {entries[r.entry]} · {p.channel || '尚未选择渠道'} · {p.facts.length}{' '}
+                  第 {r.no} 轮 · {entries[r.entry]} · {p.evidence.contentPlatform ? platformNames[p.evidence.contentPlatform] + '独立口径' : '四平台'} · {p.channel || '尚未选择渠道'} · {p.facts.length}{' '}
                   条已关联事实
                 </small>
                 <details>

@@ -45,6 +45,9 @@ function RetestSettings({ record: l }: { record: Release }) {
     <div className="box stack">
       <h3>复测调度</h3>
       <small>
+        采样范围 · {l.contentPlatforms.map((p) => p ? platformNames[p] + '独立内容口径' : '四平台').join('、')}
+      </small>
+      <small>
         待复测 {remaining.length} 项 · 已排队 {active.length} 项 · 已建轮{' '}
         {jobs.filter((d) => !!d.rid).length} 项
       </small>
@@ -160,6 +163,7 @@ function Inspect({ record: l, close }: { record: Release; close: () => void }) {
       </a>
       <KV
         data={{
+          选题依据: l.contentPlatforms.map((p) => p ? platformNames[p] + '独立内容口径' : '四平台').join('、'),
           发布时间: fmt(l.published, true),
           记录时间: fmt(l.created, true),
           审批时间: fmt(v.approved, true),
@@ -313,7 +317,7 @@ const effects = [
 export function Publication() {
   const {
     route,
-    state: { releases, reminders, rounds, channels, articles, production },
+    state: { releases, reminders, rounds, channels, articles, production, contentPlatformByRound },
     act,
     ops,
     select,
@@ -406,7 +410,7 @@ export function Publication() {
               ))}
             </div>
             <small>
-              页面通过指最近一次人工核验通过。搜索和引用按复测结果中的网址统计，品牌提及和推荐按关联原问统计，均不证明发布带来了变化。
+              仅展示最近核验通过且原轮及相应复测证据仍可分析的效果。搜索和引用按复测结果中的网址统计，品牌提及和推荐按关联原问统计，均不证明发布带来了变化。
             </small>
           </div>
         )}
@@ -465,11 +469,14 @@ export function Publication() {
             const l = releases.find((x) => x.id === m.release)!
             const r = rounds.find((x) => x.id === m.rid)!
             const task = production.retests.find((d) => d.reminder === m.id)
+            const platform = contentPlatformByRound[m.rid]
             const after = rounds.filter(
               (x) =>
                 x.sealed &&
                 x.starts >= m.due &&
                 x.signature === r.signature &&
+                contentPlatformByRound[x.id] === platform &&
+                (!platform || x.bank === r.bank) &&
                 x.no > r.no &&
                 x.entry === r.entry &&
                 x.scope === 'formal' &&
@@ -490,7 +497,7 @@ export function Publication() {
                 </div>
                 <p>{l.url}</p>
                 <small>
-                  {entries[r.entry]} · {r.config.region} · {r.config.strategy} · {r.config.params} · 题库 V
+                  {platform ? platformNames[platform] + '独立内容口径' : '四平台'} · {entries[r.entry]} · {r.config.region} · {r.config.strategy} · {r.config.params} · 题库 V
                   {r.version}
                 </small>
                 {l.sections
