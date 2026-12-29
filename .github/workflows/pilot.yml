@@ -51,6 +51,25 @@ jobs:
       - name: Verify package
         if: "!cancelled() && steps.build.outcome == 'success'"
         run: npm run build:netlify
+      - name: Rehearse offline CSV, ZIP, PDF and loopback runtime checks
+        if: "!cancelled() && steps.build.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          export DATA_DIR="$(mktemp -d)" HOST=127.0.0.1 PORT=39936
+          export ALLOW_DETECTION=false ALLOW_GENERATION=false ALLOW_QUICK_DETECTION=false
+          export ALLOW_RESEARCH=false ENABLE_DEMO=true PAUSE_PAID=true SECURE_COOKIE=false
+          npm run csv:check
+          out=$(mktemp -d)
+          npm run demo:export -- "$out"
+          test -s "$out"/GEO-*/GEO-demo.pdf
+          npm run delivery:check -- "$out"/GEO-*/GEO-demo.zip
+          node scripts/run.mjs &
+          api=$!
+          trap 'kill -TERM "$api" 2>/dev/null || true' EXIT
+          npm run smoke
+          kill -TERM "$api"
+          wait "$api"
+          trap - EXIT
   browser:
     strategy:
       fail-fast: false

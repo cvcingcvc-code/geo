@@ -635,9 +635,7 @@ export function registerSales(app: FastifyInstance, live: Store) {
   app.post('/api/sales/access', { bodyLimit: 4096 }, async (req) =>
     live.transaction(() => {
       const user = staff(live, req)
-      const { actor, ids } = z
-        .object({ actor: reference, ids: z.array(reference).max(25) })
-        .parse(req.body)
+      const { actor, ids } = z.object({ actor: reference, ids: z.array(reference).max(25) }).parse(req.body)
       const now = Date.now()
       const allowed =
         actor === user.id &&

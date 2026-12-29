@@ -16,7 +16,7 @@
 | 产品 | 服务端凭据及协议 | 策略及检索证据 |
 | --- | --- | --- |
 | [豆包助手](https://docs.volcengine.com/docs/ark/doubao-assistant?lang=zh) | `ARK_API_KEY`、`ARK_MODEL`，在 Managed Agents 开通助手及对应底层模型。北京区 `/api/v3/responses`，HTTP 头 `ark-beta-doubao-app: true` | 仅开放强制搜索。助手工具仅启用 ai_search，关闭 chat、deep_chat、reasoning_search。自然对话请求构造仅保留协议兼容，真实检测拒绝外发。完成的 doubao_app_call 下取 search 块的 results[].text_card.url 作为来源。只读完成的 output_text，正文角标必须有明确编号或 URL 注释，不按卡片顺序猜引用 |
-| [千问](https://help.aliyun.com/zh/model-studio/web-search/) | `DASHSCOPE_API_KEY`、`QWEN_MODEL`，北京区原生 Generation | 自然与强制分别采样，来源取 output.search_info.search_results，正文编号和来源索引匹配才列为引用 |
+| [千问](https://help.aliyun.com/zh/model-studio/web-search) | `DASHSCOPE_API_KEY`、`QWEN_MODEL`，北京区原生 Generation | 自然与强制分别采样，来源取 output.search_info.search_results，正文编号和来源索引匹配才列为引用 |
 | [DeepSeek](https://api-docs.deepseek.com/zh-cn/guides/web_tools/) | `DEEPSEEK_API_KEY`、`DEEPSEEK_MODEL`，Chat Completions 声明 deepseek_web_search，关闭思考，无 tool_choice | 仅自然触发，使用 message.server_tool_calls[].calls[] 里完成的 search 动作与 sources，正文 URL 注释单列。阅读链接、推理片段、未执行搜索均不作检索证据 |
 | [元宝联网问答 Agent](https://cloud.tencent.com/document/product/1849/142342) | `YUANBAO_API_KEY`、`YUANBAO_AGENT_ID`、`YUANBAO_URL=https://agentapi.tybas.cloud.tencentcs.com/openapi/v1/chat/completions`，设置 X-Agent-Id | 仅自然触发。message.references 是搜索返回清单，只有正文明确的 citation 编号匹配时列入引用。按[条款](https://cloud.tencent.com/document/product/301/141973)第 2.9、2.10 条确认未经许可不得留存、不得销售或转售返回内容。留存授权和销售权必须区分。未获许可保持 `ALLOW_YUANBAO_RETENTION=false`。此接口[暂不检索公众号](https://cloud.tencent.com/document/product/1849/142338) |
 
