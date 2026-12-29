@@ -82,7 +82,10 @@ try {
         }
         if (tick % 10 === 0) {
           const other = users[(n + 1) % width].pid
-          assert.equal((await app.inject({ url: '/api/projects/' + other + '/membership', cookies })).statusCode, 404)
+          assert.equal(
+            (await app.inject({ url: '/api/projects/' + other + '/membership', cookies })).statusCode,
+            404,
+          )
           calls++
         }
       }),
@@ -99,11 +102,19 @@ try {
   assert.equal(observer.all('PRAGMA foreign_key_check').length, 0)
   assert.equal(observer.one<{ integrity_check: string }>('PRAGMA integrity_check').integrity_check, 'ok')
   latencies.sort((a, b) => a - b)
-  console.log('合成稳定性', JSON.stringify({
-    width, history, calls, orders, elapsedMs: Math.round(performance.now() - start), heapMiB,
-    peakRssKiB: process.resourceUsage().maxRSS,
-    readP95Ms: Number(latencies[Math.ceil(latencies.length * 0.95) - 1].toFixed(2)),
-  }))
+  console.log(
+    '合成稳定性',
+    JSON.stringify({
+      width,
+      history,
+      calls,
+      orders,
+      elapsedMs: Math.round(performance.now() - start),
+      heapMiB,
+      peakRssKiB: process.resourceUsage().maxRSS,
+      readP95Ms: Number(latencies[Math.ceil(latencies.length * 0.95) - 1].toFixed(2)),
+    }),
+  )
 } finally {
   await app.close()
   observer.close()

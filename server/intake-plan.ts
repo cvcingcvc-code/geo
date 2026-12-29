@@ -24,7 +24,11 @@ export function createWithPlan(db: Store, user: User, body: unknown) {
         requestId,
       )
       if (prior) {
-        ensure(JSON.parse(prior.result).fingerprint === fingerprint, '企业创建资料已变化，请先核对原档案', 409)
+        ensure(
+          JSON.parse(prior.result).fingerprint === fingerprint,
+          '企业创建资料已变化，请先核对原档案',
+          409,
+        )
         return access(db, user, prior.pid).pid
       }
     }

@@ -401,7 +401,7 @@ function Visit() {
               <div hidden={checking}>
                 <Consultation key={task.id + (receipt || '')} id={task.id} saved={receipt} />
               </div>
-            )
+            )}
             <div className="q-row">
               <button
                 className="q-link"

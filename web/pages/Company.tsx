@@ -37,9 +37,7 @@ export function ProjectForm({
         label={initial ? '保存档案' : '创建企业'}
         submit={async (v) => {
           const data = { ...v, target: Number(v.target) }
-          const id = initial
-            ? await act('更新档案', data)
-            : (await create(data)).id
+          const id = initial ? await act('更新档案', data) : (await create(data)).id
           await done(id)
           close()
         }}
