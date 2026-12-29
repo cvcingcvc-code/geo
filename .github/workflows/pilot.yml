@@ -1,7 +1,7 @@
 name: Pilot verification
 on:
   push:
-    branches: ['feat/geo-commercial-pilot']
+    branches: ['feat/geo-commercial-pilot', 'feat/geo-release-qa']
     paths-ignore: ['docs/**', '*.md']
 permissions:
   contents: read
@@ -99,3 +99,52 @@ jobs:
           bash deploy/check-release.sh staging config "$d/staging.env" https://geo-staging.example.com "$(docker image inspect --format '{{.Id}}' jilian-geo:pilot)"
       - name: Rehearse isolated HTTPS and volume recovery on the ephemeral runner
         run: bash scripts/ci-staging-smoke.sh
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk
+      - run: npm ci
+      - run: npm run build
+      - name: Offline 150-question four-platform delivery and independent file verification
+        run: /usr/bin/time -f 'Offline export elapsed %es maxRSS %M KiB' npm run test:delivery-peak -- 3 150
+      - name: Install synthetic browser
+        if: '!cancelled()'
+        run: npx playwright install chromium --with-deps
+      - name: Worker exit and restart with independent customer sessions
+        if: '!cancelled()'
+        run: node --import tsx scripts/check-restart.ts
+  offline-demo:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [desktop, mobile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk
+      - run: npm ci
+      - run: npm run build
+      - run: npm run build:netlify
+      - name: Verify standalone Chinese demo
+        run: |
+          npx playwright install chromium --with-deps
+          npm run test:netlify -- --project=${{ matrix.target }}
