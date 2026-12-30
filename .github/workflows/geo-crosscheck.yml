@@ -1,0 +1,88 @@
+name: Isolated GEO crosscheck
+on:
+  push:
+    branches: ['qa/geo-crosscheck-20261230', 'fix/geo-crosscheck-20261230']
+    paths-ignore: ['docs/**', '*.md']
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [verify, demo, recovery, qa01, workload, stage]
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Verify immutable checkout and isolated host
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" = github-hosted ]]
+          if [[ "$GITHUB_REF_NAME" = 'qa/geo-crosscheck-20261230' ]]; then
+            git clone --branch feat/geo-release-qa --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+            rev=44e8cdf83f2567b0e944d08783e9cd67e850572d
+          else
+            git clone --branch 'fix/geo-crosscheck-20261230' --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+            rev="$GITHUB_SHA"
+          fi
+          cd geo-rc
+          git merge-base --is-ancestor "$rev" HEAD
+          git switch --detach "$rev"
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$rev"
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+          test ! -e .env
+          node -p 'process.versions.node'
+          node -e 'let [a,b]=process.versions.node.split(".").map(Number);if(a!==24||b<15)process.exit(1)'
+          cat /etc/os-release | head -n 3
+          git --version
+          python3 --version
+          bash --version | head -n 1
+          df -h .
+          echo "REV=$rev" >> "$GITHUB_ENV"
+      - name: Archive, build, verify and rehearse loopback HTTPS
+        if: matrix.task == 'stage'
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          docker version --format '{{.Server.Version}}'
+          docker compose version
+          docker buildx version
+          bash deploy/upgrade.sh "$REV" | tee "$RUNNER_TEMP/build.log"
+          id=$(awk '/^本机镜像 ID / {print $3}' "$RUNNER_TEMP/build.log")
+          [[ "$id" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "$REV"
+          docker tag "$id" jilian-geo:pilot
+          systemd-analyze verify deploy/geo-backup.service deploy/geo-backup.timer
+          bash scripts/ci-staging-smoke.sh
+      - name: Install locked dependencies and Chinese fonts
+        if: matrix.task != 'stage'
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          npm ci
+      - name: Install Chromium
+        if: matrix.task != 'stage' && matrix.task != 'workload'
+        working-directory: geo-rc
+        run: npx playwright install chromium --with-deps
+      - name: Run independent gates
+        if: matrix.task != 'stage'
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          case '${{ matrix.task }}' in
+            verify) npm run verify ;;
+            demo) npm run build && npm run build:netlify && npm run test:netlify ;;
+            recovery) npm run build && npm run test:delivery-peak -- 3 150 && node --import tsx scripts/check-restart.ts ;;
+            qa01) npm run build && npm run test:e2e -- tests/rc-handoff.spec.ts tests/rc-ui.spec.ts --repeat-each=3 ;;
+            workload) node --expose-gc --import tsx scripts/rc-stability.ts ;;
+            *) exit 2 ;;
+          esac
+          git diff --exit-code --stat
