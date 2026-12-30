@@ -1,88 +1,18 @@
 # 基连互动 GEO · 落地部署、服务商 Key 接入、体验核查与文案分工手册
 
-> 适用于 `main`。当前首月验收流程见[客户复盘指南](CLIENT_GUIDE.md#30-天后如何决定是否继续投入)。下方 PDF 为此前版本，不含经营数据填报与跨日复测更新。
-> 配套预案与可打印版：[全周期风险与应对预案](RISK_AND_CONTINGENCY_PLAYBOOK.md) · [基连互动GEO_落地部署与实战运营手册.pdf](基连互动GEO_落地部署与实战运营手册.pdf)（8 页 A4 中文排版，汇总部署命令、服务商 Key 清单、三端体验走查、文案分工 SOP、2026 竞品优势、30 天冷启动、6 大棘手问题第一方案、4 条 Plan B 退路、地推心态心法与五大类 12 项核心风险防控矩阵）。
-> 安全红线：所有密钥与 Webhook 地址**只放在受控服务端 `.env` 或密钥管理系统**，严禁写入前端 `VITE_` 变量、Git 仓库、聊天截图或日志；未获正式授权前保持全部 `ALLOW_*` 开关为 `false`。
+> **业务参考资料**　[当前主线版本](MAIN_RELEASE.md)和[预发布手册](STAGING_DEPLOYMENT.md)是部署依据。旧版可打印材料只用于了解分工，其启动指令已过期。
+> 配套业务预案见[全周期风险与应对预案](RISK_AND_CONTINGENCY_PLAYBOOK.md)。
+> 所有密钥和通知凭据都要保存在受控服务端，严禁写入前端、Git、截图或日志。各项外发保持关闭。
 
 ---
 
-## 一、按使用场景选择部署方式
+## 一、公司预发布
 
-### 方式 A：正式商用 / 局域网推荐 —— Docker 单机持久卷（最稳、自带中文字体）
+使用 [main 交接清单](MAIN_RELEASE.md)中核准的完整提交和单实例 Compose 配置。部署、备份、回退分别按[预发布手册](STAGING_DEPLOYMENT.md)、[加密恢复手册](BACKUP_RECOVERY.md)及[回退手册](PRODUCTION_DEPLOYMENT.md)执行。静态演示仅使用合成资料，不能代替登录、销售和费用服务。
 
-前提：Linux 服务器已安装 Docker + Docker Compose，并准备好一个指向本机的 **HTTPS 反向代理域名**（Nginx / Caddy 均可，代理至 `127.0.0.1:3030`）。
+## 二、历史服务商调研
 
-```bash
-# 1. 拉取仓库并切到目标版本
-git clone https://github.com/cvcingcvc-code/geo.git
-cd geo
-git checkout feat/brand-diagnosis-entry   # 合并主干后改为 git checkout main
-
-# 2. 准备受控服务端 .env（不要提交到 Git）
-cp .env.example .env
-chmod 600 .env
-# 编辑 .env：确保 ENABLE_DEMO=false、SECURE_COOKIE=true、PUBLIC_ORIGIN=https://你的域名
-
-# 3. 启动生产容器（正式库保存在命名卷 geo-live）
-export GEO_PUBLIC_ORIGIN=https://geo.your-domain.com
-export GEO_HTTP_PORT=3030
-docker compose -p geo-production -f compose.production.yaml config -q
-docker compose -p geo-production -f compose.production.yaml up -d --build
-
-# 4. 校验服务与后台工作进程心跳（返回退出码 0 即健康）
-docker compose -p geo-production -f compose.production.yaml exec geo node scripts/check-health.mjs
-
-# 5. 创建首位正式管理员账号（密码 12–200 位，输入时不回显）
-read -rsp "请输入管理员密码: " GEO_ADMIN_PASSWORD
-printf '\n'
-docker compose -p geo-production -f compose.production.yaml exec \
-  -e GEO_ADMIN_PASSWORD="$GEO_ADMIN_PASSWORD" geo npm run admin -- geo-admin
-unset GEO_ADMIN_PASSWORD
-```
-
-> **反代关键要求**：将外部 HTTPS 域名反向代理至 `127.0.0.1:3030`，保留 `Host` 头；关闭 `/api/`、`/login`、报告与附件缓存；禁止在访问日志打印 Cookie 或请求体。详见 [独立部署手册](DEPLOYMENT.md) 与 [备份与恢复](BACKUP.md)。
-
----
-
-### 方式 B：无 Docker 裸机部署（Linux / macOS，需 Node.js 24.15+）
-
-```bash
-# 1. 确认 Node 24 与中文字体（Linux 需安装 fonts-noto-cjk 以便导出中文 PDF）
-node scripts/check-node.mjs
-
-# 2. 安装锁定依赖、执行追加式数据库迁移并构建
-npm ci --no-audit --no-fund
-npm run db:migrate
-npm run build
-
-# 3. 创建正式管理员账号（正式库默认存于 .data/live.sqlite）
-read -rsp "请输入管理员密码: " GEO_ADMIN_PASSWORD
-printf '\n'
-export GEO_ADMIN_PASSWORD
-npm run admin -- geo-admin
-unset GEO_ADMIN_PASSWORD
-
-# 4. 启动 HTTP 服务 + 后台调度进程（生产建议用 systemd / pm2 托管）
-npm start
-
-# 5. 另开终端核验健康探针与冒烟
-PORT=3000 node scripts/check-health.mjs
-```
-
-- **局域网临时试跑注意事项**：若内网仅走 HTTP（无 HTTPS 证书），需在 `.env` 临时设 `HOST=0.0.0.0`、`SECURE_COOKIE=false`、`PUBLIC_ORIGIN=http://<内网IP>:3000`；正式公网必须切回 HTTPS 与 `SECURE_COOKIE=true`。
-- **每日定时备份**：在宿主机 crontab 加入 `npm run backup`，并将加密备份同步至异地存储。
-
----
-
-### 方式 C：对外纯前端演示站（Netlify，零服务端成本）
-
-- 仅用于展示公开合成样本（不含正式账号、密钥和真实客户数据）。
-- 本地构建与纯净巡检：`npm run build:netlify`（自动校验 50 项资源与 6 张新表零残留）。
-- 线上 PR 预览由 GitHub PR 自动触发；正式主站合入 `main` 后由 Netlify 自动发布 `netlify-site/`。详见 [Netlify 发布说明](NETLIFY.md)。
-
----
-
-## 二、要接入哪些服务商的 Key？（完整清单与启用顺序）
+下列资料保留用于业务评估。实际可用能力和变量请核对[模型接入](API_INTEGRATION.md)及[费用控制](COST_CONTROL.md)，本轮不接入模型、收款或通知。
 
 **重要前提**：首月跑 15–20 题冷启动试点**可以 0 密钥开工**（直接用系统内「人工采样半自动解析器」）。当准备开启全自动检测、定时飞书晨报或在线收款时，按下面优先级分批向服务商申请并在服务端 `.env` 配置：
 

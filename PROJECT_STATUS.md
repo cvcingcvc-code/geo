@@ -1,5 +1,9 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-30 · 主线统一交接
+
+[当前版本与检查结果](docs/MAIN_RELEASE.md)对应 [bfceecf9e76787e1b93c4f151e5aaadc77a4bf67](https://github.com/cvcingcvc-code/geo/commit/bfceecf9e76787e1b93c4f151e5aaadc77a4bf67)。从 `main` 获取[版本清单](docs/DEPLOY_COMMIT)，按清单固定代码。新管理员空库可见 15 项企业菜单和 4 个服务入口。预发布按提交号、镜像 ID 和 HTTPS 内容逐层查验。仅限合成演练，尚未在公司实例切换。以下内容记录历史版本。
+
 ## 2026-12-30 · 独立受限预发布复核
 
 [本次报告](docs/RELEASE_CROSSCHECK_20261230.md)与[41 项台账](docs/RC41_RECHECK.md)取代下方历史放行结论。以 `feat/geo-release-qa` 的 44e8cdf 和 3e6a4ab 为核对起点，在 `fix/geo-crosscheck-20261230` 产生候选 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。原分支未变。修复咨询撤回顺序、强制暂停解除保护、按平台未提及及失败统计、初查文案、回执刷新和依赖告警。重新运行独立构建、全量回归、QA01、交付峰值、重启、双企业隔离、HTTPS 和断网恢复。

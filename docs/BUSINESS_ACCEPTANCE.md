@@ -1,5 +1,7 @@
 # 商业业务验收清单
 
+> **版本提示**　[主线交接与现行限制](MAIN_RELEASE.md)已更新。下文中的旧分支、提交和镜像仅用于追溯。
+
 **12 月 30 日复验**　见[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)第 7 至 10 节。追加[双企业权限](../tests/rc-tenants.test.ts)、[平台指标和控制台](../tests/rc-crosscheck.spec.ts)和[撤回后删除](../tests/visitor-sales.spec.ts)。下方公司复验勾选栏只用于公司环境，临时执行器的通过记录不代签。
 
 ## 本次云端操作记录

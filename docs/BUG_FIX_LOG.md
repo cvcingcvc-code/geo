@@ -1,5 +1,10 @@
 # 修复与复验证据
 
+## 主线候选 [bfceecf9e76787e1b93c4f151e5aaadc77a4bf67](https://github.com/cvcingcvc-code/geo/commit/bfceecf9e76787e1b93c4f151e5aaadc77a4bf67)
+
+- 管理员首次登录与撤权后客户识别分别覆盖桌面和移动视口。改动见[页面](../web/pages/Company.tsx)、[导航](../web/main.tsx)与[回归](../tests/members.spec.ts)。
+- [镜像检查](../deploy/check-release.sh)核对批准提交与镜像标签。[入口检查](../deploy/check-entrypoints.sh)比较回环与受控 HTTPS 版本。公司环境的配置原因仍待现场确认。见[本轮验证](MAIN_RELEASE.md)。
+
 ## 2026-12-30 本次修复
 
 完整代码 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。本次回归均重新运行，见[部署验收报告](RELEASE_CROSSCHECK_20261230.md)与[浏览器记录](RC_BROWSER_MATRIX.md)。

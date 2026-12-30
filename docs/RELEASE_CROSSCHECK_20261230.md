@@ -1,5 +1,7 @@
 # 基连互动 GEO 系统 · 受限预发布部署验收报告
 
+> **版本提示**　[主线交接与现行限制](MAIN_RELEASE.md)已更新。下文中的旧分支、提交和镜像仅用于追溯。
+
 2026 年 12 月 30 日（北京时间）　｜　[代码快照](https://github.com/cvcingcvc-code/geo/tree/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd) · [41 项复核表](RC41_RECHECK.md) · [本次全量回归](https://github.com/cvcingcvc-code/geo/actions/runs/52674033126) · [公司操作手册](STAGING_DEPLOYMENT.md)
 
 **结论为允许内部合成演示，暂不接入真实客户和付费能力。** 在 GitHub 托管的全新 Linux 执行器完成受限部署、回环 HTTPS 和销毁前复核。本轮未创建公司常驻实例、对外网址或可拉取的已发布镜像。本报告不代替公司的上线审批。

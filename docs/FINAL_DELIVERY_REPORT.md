@@ -1,5 +1,7 @@
 # 基连互动 GEO 商业化整改交接
 
+> **版本提示**　[主线交接与现行限制](MAIN_RELEASE.md)已更新。下文中的旧分支、提交和镜像仅用于追溯。
+
 2026-12-29 · `feat/geo-commercial-pilot` · [代码分支](https://github.com/cvcingcvc-code/geo/tree/feat/geo-commercial-pilot)
 
 **发布建议为仅允许公司准备受限预发布。** 先验证无外发版本的跨设备转单、客户签认、报告、账务和恢复。公司未授权真实调用、直接上线或客户营销，现有 Netlify 演示站不能作为本分支的生产服务。

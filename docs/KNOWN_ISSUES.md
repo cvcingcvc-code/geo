@@ -1,5 +1,7 @@
 # 已知问题与待验收事项
 
+> **版本提示**　[主线交接与现行限制](MAIN_RELEASE.md)已更新。下文中的旧分支、提交和镜像仅用于追溯。
+
 **12 月 30 日状态**　见[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)。修复候选 [467486e](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd) 的 [QA01 专项](https://github.com/cvcingcvc-code/geo/actions/runs/52674033126/job/163011895346)在桌面与手机视口共运行 30 次，未复现。保留 P2 观察。完整限制见[历史问题台账](RC41_RECHECK.md)。咨询授权、强停保护、指标、文案、回执与锁文件告警的修复记录在报告第 4、5 节。
 
 ## QA01　P2　浏览器自动化偶发超时，保留观察
