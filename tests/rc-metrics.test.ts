@@ -79,6 +79,8 @@ test('独立复算 150 题，固定每平台 36 提及、84 未提及和 30 超�
     assert.deepEqual([v.planned, v.actual, v.valid, v.pending], [actual, actual, valid, pending])
     assert.deepEqual(v.rates.valid, { numerator: valid, denominator: actual, ratio: 0.8 })
     assert.deepEqual(v.rates.mention, { numerator: mentions, denominator: valid, ratio: 0.3 })
+    assert.equal(v.misses, 84 * size)
+    assert.equal(v.failures, 30 * size)
     assert.equal(v.rates.official.numerator, 0)
     assert.equal(v.rates.external.numerator, 12 * size)
     assert.equal(percent(valid, actual), '80.0%')
@@ -87,6 +89,8 @@ test('独立复算 150 题，固定每平台 36 提及、84 未提及和 30 超�
     assert.ok(csv.includes(['检测有效率', '80.00%', valid, actual].join(',')))
     assert.ok(csv.includes(['自然提及率', '30.00%', mentions, valid].join(',')))
     assert.ok(csv.includes('待核实或未采样,' + pending))
+    assert.ok(csv.includes('有效未提及,' + 84 * size))
+    assert.ok(csv.includes('其中明确请求失败,' + 30 * size))
     const totals = [v.planned, v.actual, v.valid, v.rates.mention.numerator, v.pending]
     console.log('合成复算', selected.join('+'), totals.join('/'))
   }
@@ -97,6 +101,7 @@ test('独立复算 150 题，固定每平台 36 提及、84 未提及和 30 超�
   seal(reviewer, { rid: next.rid })
   const view = platformMetrics(client, next.rid, ['doubao'])
   assert.equal(view.actual, 1)
+  assert.equal(view.failures, 0)
   assert.deepEqual([view.delta.comparable, view.delta.gained, view.delta.incomparable], [1, 1, 149])
   assert.equal(platformMetrics(client, rid, ['doubao']).valid, 120)
   assert.equal(platformMetrics(client, next.rid, ['doubao', 'qwen']).delta.net, null)
@@ -125,6 +130,8 @@ test('原始采样时间超出冻结窗口的记录不参与统计或导出', (t
   db.run('UPDATE attempts SET observed=? WHERE id=?', round(operator, rid).starts - 1, id)
   const v = platformMetrics(client, rid, ['doubao'])
   assert.deepEqual([v.actual, v.valid, v.pending, v.rates.mention.ratio], [0, 0, 1, null])
+  assert.equal(v.misses, null)
+  assert.equal(v.failures, null)
   assert.throws(() => platformReport(client, rid, ['doubao']), /有效样本/)
 })
 

@@ -3,19 +3,23 @@ import { audit, type User } from './auth'
 
 type Lane = 'detection' | 'generation'
 
-export function paidOpen(db: Store) {
+function canResume(db: Store) {
   return (
     db.realm === 'live' &&
     (process.env.PAUSE_PAID === 'false' ||
       (process.env.PAUSE_PAID === undefined && db.path === ':memory:')) &&
-    db.storage().ok &&
-    db.count('SELECT paused n FROM spending_guard WHERE singleton=1') === 0
+    db.storage().ok
   )
+}
+
+export function paidOpen(db: Store) {
+  return canResume(db) && db.count('SELECT paused n FROM spending_guard WHERE singleton=1') === 0
 }
 
 export function pauseSpending(db: Store, user: User, paused: boolean) {
   ensure(db.realm === 'live' && user.admin === 1, '限平台管理员', 403)
   db.transaction(() => {
+    ensure(paused || canResume(db), '服务端暂停或存储保护生效，无法恢复付费调用', 409)
     db.run('UPDATE spending_guard SET paused=?,updated=? WHERE singleton=1', Number(paused), Date.now())
     audit(db, null, user.id, paused ? '暂停全站付费调用' : '解除全站付费暂停')
   })
@@ -47,6 +51,7 @@ export function spendingSummary(db: Store, at = Date.now()) {
   const generation = spend('generation')
   return {
     open: paidOpen(db),
+    canResume: canResume(db),
     visitor,
     detection,
     generation,

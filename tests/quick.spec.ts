@@ -5,7 +5,7 @@ test('匿名品牌初查展示本次问题，刷新恢复，换访客和换企�
   const company = '合成晓栀工业设备有限公司'
   await page.goto('/quick')
   await page.getByLabel('企业或品牌名称').fill(company)
-  await btn(page, '免费检测').click()
+  await btn(page, '预览 3 个问题').click()
   await expect(page.getByRole('heading', { name: company })).toBeVisible()
   await expect(page.locator('.q-sheet li')).toHaveCount(3)
   await page.getByRole('checkbox').check()
@@ -27,7 +27,7 @@ test('匿名品牌初查展示本次问题，刷新恢复，换访客和换企�
   const original = page.url()
   await btn(page, '查询其他企业').click()
   await page.getByLabel('企业或品牌名称').fill('晴桥')
-  await btn(page, '免费检测').click()
+  await btn(page, '预览 3 个问题').click()
   await expect(page.getByLabel('所属行业')).toBeVisible()
   await expect(page.getByText(company)).toHaveCount(0)
   await expect(page.getByText('青岚数字科技')).toHaveCount(0)

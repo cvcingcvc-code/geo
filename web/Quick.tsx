@@ -96,7 +96,7 @@ function Report({ task }: { task: QuickResult }) {
                   <p>{a.official ? '已引用所填官网域名。' : '本题已识别的引用中未见所填官网域名。'}</p>
                 )}
                 <p className="q-advice">{a.advice}</p>
-                <small>第 {a.position} 题 · 脱敏证据摘要（SHA-256）</small>
+                <small>第 {a.position} 题 · 证据核对编号</small>
                 <code className="q-digest">{a.digest}</code>
               </>
             ) : (
@@ -144,7 +144,10 @@ function Consultation({ id, saved }: { id: string; saved?: string }) {
       ) : (
         <>
           {receipt ? (
-            <p role="status">已收到申请。请保存线索编号 {receipt}</p>
+            <>
+              <p role="status">已收到申请。请保存线索编号 {receipt}</p>
+              <p>本页有效期内可直接撤回。记录到期后，请通过页底的隐私联络方式提供编号申请撤回。</p>
+            </>
           ) : (
             <form
               onSubmit={(e) => {
@@ -352,6 +355,7 @@ function Visit() {
     }
   }
   async function remove() {
+    setMessage('')
     if (!task || !confirm('删除初查记录后无法恢复。咨询授权需先单独撤回，已发出的请求无法撤回。')) return
     setBusy(true)
     try {
@@ -385,7 +389,11 @@ function Visit() {
               <br />
               能找到你的企业吗？
             </h1>
-            <p>从 3 个常见采购场景出发，查看品牌提及、同行信息与 AI 引用的来源。</p>
+            <p>
+              {opening?.enabled
+                ? '从 3 个常见采购场景出发，查看品牌提及、同行信息与 AI 引用的来源。'
+                : '输入企业名称，看看客户挑选供应商时可能会问的 3 个问题。'}
+            </p>
           </div>
         )}
         {message && <p role="alert">{message}</p>}
@@ -438,7 +446,7 @@ function Visit() {
                     autoComplete="off"
                   />
                   <button className="q-primary" disabled={busy || !opening}>
-                    {busy ? '准备中…' : '免费检测'} <ArrowRight size={18} />
+                    {busy ? '准备中…' : opening?.enabled ? '免费检测' : '预览 3 个问题'} <ArrowRight size={18} />
                   </button>
                 </div>
                 <p className="q-notice">
@@ -577,7 +585,7 @@ function Visit() {
           {opening?.entity && <p>服务提供方　{opening.entity}</p>}
           {opening?.disclosure && <p>生成式人工智能服务　{opening.disclosure}</p>}
           <p>本站通过必要的浏览器会话恢复进度，按日使用网络地址摘要限制重复提交。</p>
-          初查资料保存 24 小时。自愿提交的咨询单独保存 90 天。删除初查前可先撤回咨询。
+          初查资料保存 24 小时。自愿提交的咨询单独保存 90 天。如已申请咨询，删除初查前请先撤回。
           {opening?.privacy && <span> 查询、更正或申请删除请联系 {opening.privacy}。</span>}
         </footer>
       </div>

@@ -16,4 +16,23 @@ jobs:
         with:
           node-version: '24'
       - run: npm ci
-      - run: node --import tsx --test tests/quick.test.ts tests/rc-funds.test.ts tests/sales.test.ts
+      - run: node --import tsx --test tests/quick.test.ts tests/rc-funds.test.ts tests/sales.test.ts tests/rc-tenants.test.ts tests/rc-metrics.test.ts
+      - name: Compare formatting in a temporary copy
+        if: always()
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          git archive HEAD | tar -x -C "$out"
+          ln -s "$PWD/node_modules" "$out/node_modules"
+          cd "$out"
+          git init -q
+          git add -f -- tests web server
+          npm run format > "$RUNNER_TEMP/format.log"
+          git diff --exit-code --no-color --unified=1
+      - name: Test browser handoff and actual CSV download
+        if: '!cancelled()'
+        run: |
+          set -euo pipefail
+          npm run build
+          npx playwright install chromium --with-deps
+          npm run test:e2e -- tests/rc-crosscheck.spec.ts tests/visitor-sales.spec.ts

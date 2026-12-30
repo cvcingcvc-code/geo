@@ -66,7 +66,7 @@ test('首访资料响应超时后能重连，保留无外发模式', async ({ pa
     release()
   }
   await btn(page, '重新连接').click()
-  await expect(btn(page, '免费检测')).toBeEnabled()
+  await expect(btn(page, '预览 3 个问题')).toBeEnabled()
   await expect(page.getByText(/自动检测暂未开放/)).toBeVisible()
 })
 

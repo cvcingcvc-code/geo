@@ -4,7 +4,7 @@ import { Store } from '../server/db'
 import { createProject, project } from '../server/services/enterprise'
 import { confirmBillingOrder, createBillingOrder, cancelBillingOrder } from '../server/services/membership'
 import { access, insertUser } from '../server/auth'
-import { paidOpen, reconcilePublic, reservePublic } from '../server/spending'
+import { paidOpen, pauseSpending, reconcilePublic, reservePublic, spendingSummary } from '../server/spending'
 
 test('RC01 访客在途预占不能提前核账，恢复待核后只能结算一次', () => {
   const db = new Store('live', ':memory:')
@@ -72,6 +72,26 @@ test('预占核算日与入账日按同一时刻，跨北京时间零点不挤�
     db.transaction(() => reservePublic(db, 'midnight', 20, before))
     assert.equal(db.count("SELECT created n FROM public_costs WHERE call='midnight'"), before)
   } finally {
+    db.close()
+  }
+})
+
+test('服务端强制暂停期间不能提前解除后台暂停，配置恢复仍需独立确认', () => {
+  const db = new Store('live', ':memory:')
+  const env = { ...process.env }
+  try {
+    const admin = insertUser(db, 'guard', '合成复核人', null, true)
+    pauseSpending(db, admin, true)
+    process.env.PAUSE_PAID = 'true'
+    assert.equal(spendingSummary(db).canResume, false)
+    assert.throws(() => pauseSpending(db, admin, false), /无法恢复/)
+    process.env.PAUSE_PAID = 'false'
+    assert.equal(paidOpen(db), false)
+    assert.equal(spendingSummary(db).canResume, true)
+    pauseSpending(db, admin, false)
+    assert.equal(paidOpen(db), true)
+  } finally {
+    process.env = env
     db.close()
   }
 })

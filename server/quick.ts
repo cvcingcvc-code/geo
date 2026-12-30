@@ -444,9 +444,21 @@ export function registerQuick(app: FastifyInstance, live: Store) {
     return revokeLead(live, t.id, t.visitorHash)
   })
   app.post('/api/quick/:id/delete', limited, async (req) => {
-    const t = owned(req)
-    live.run('DELETE FROM quick_tasks WHERE id=? AND visitorHash=?', t.id, t.visitorHash)
-    return { ok: true }
+    return live.transaction(() => {
+      const t = owned(req)
+      ensure(
+        !live.get(
+          'SELECT 1 FROM sales_leads WHERE task=? AND visitor=? AND expires>?',
+          t.id,
+          t.visitorHash,
+          Date.now(),
+        ),
+        '请先撤回本次咨询授权，再删除初查记录。若已在其他页面提交申请，请刷新后撤回。',
+        409,
+      )
+      live.run('DELETE FROM quick_tasks WHERE id=? AND visitorHash=?', t.id, t.visitorHash)
+      return { ok: true }
+    })
   })
 }
 

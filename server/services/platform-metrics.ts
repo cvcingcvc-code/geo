@@ -93,8 +93,12 @@ function observations(
   const channel = r.entry === 'demo' ? '模拟数据' : r.entry === 'api' ? '官方直连' : '人工提交'
   // 只检查最终选中的一次，失败不被当作未提及。离线协议测试不能进入官方直连口径。
   const retained = new Set<string>()
-  const records = ctx.db.all<{ id: string; platform: Platform; policy: string }>(
-    `SELECT a.id,c.platform,a.policy FROM attempts a
+  const failed = new Set<string>()
+  const records = ctx.db.all<{ id: string; platform: Platform; policy: string; failure: number }>(
+    `SELECT a.id,c.platform,a.policy,
+       CASE WHEN json_valid(a.proof) THEN json_extract(a.proof,'$.public.error')
+         IN ('timeout','broken','failed','rate') ELSE 0 END AS failure
+     FROM attempts a
      JOIN cells c ON c.pid=a.pid AND c.selected=a.id AND c.id=a.cell
      WHERE c.pid=? AND c.rid=? AND a.channel=? AND a.purged IS NULL AND a.expires>?
      AND a.observed BETWEEN ? AND ? AND a.proof IS NOT NULL AND proof_ok(a.proof,a.digest)`,
@@ -110,7 +114,10 @@ function observations(
     if (!wanted.has(p)) continue
     const allowed = capturedRule(intersect(r.config.rules[p], current[p]), item.policy)
     if (mode === 'export' && !allowed.export) continue
-    if (allowed.analyze && readable(allowed)) retained.add(item.id)
+    if (allowed.analyze && readable(allowed)) {
+      retained.add(item.id)
+      if (item.failure) failed.add(item.id)
+    }
   }
   const competitor = includeCompetition && ctx.role !== 'customer' ? competition(ctx, r.id) : null
   const rivalAnswers = new Set<string>()
@@ -123,10 +130,12 @@ function observations(
     rows.map((row) => [row.qid, { text: row.text, valid: 0, mentions: 0, first: Infinity, last: 0 }]),
   )
   let actual = 0
+  let failures = 0
   for (const row of rows) {
     for (const p of selected) {
       const id = row.meta[p].selected
       if (id && retained.has(id)) actual++
+      if (id && failed.has(id)) failures++
     }
   }
   let valid = 0
@@ -174,6 +183,8 @@ function observations(
     actual,
     valid,
     pending: planned - valid,
+    misses: valid ? valid - mentions : null,
+    failures: actual ? failures : null,
     earliest: valid ? first : null,
     latest: valid ? last : null,
     rates: {
@@ -331,7 +342,10 @@ export function platformReport(ctx: Ctx, rid: string, requested: Platform[]) {
     ['计划检测数', stats.planned],
     ['可复核实际检测数', stats.actual],
     ['有效回答数', stats.valid],
+    ['有效未提及', stats.misses],
     ['待核实或未采样', stats.pending],
+    ['其中明确请求失败', stats.failures],
+    ['失败口径', '仅统计超时、限流、响应中断和调用失败。未采样不计失败。'],
     rate('检测有效率', stats.rates.valid),
     rate('自然提及率', stats.rates.mention),
     rate('明确推荐率', stats.rates.recommended),

@@ -17,6 +17,7 @@ export default function Control() {
   async function refresh(action?: object) {
     lock(true)
     fail('')
+    setReceipts(undefined)
     try {
       if (action) await request('/spending', action)
       show(await request<Summary>('/spending'))
@@ -67,7 +68,7 @@ export default function Control() {
             {value.visitor}） · 生成 {value.generation} / {value.generationCap}
           </p>
           <button
-            disabled={busy}
+            disabled={busy || (!value.open && !value.canResume)}
             onClick={() => {
               if (value.open || confirm('预算、凭据及授权均已核实，恢复队列中的付费任务？'))
                 void refresh({ paused: value.open })
@@ -75,7 +76,8 @@ export default function Control() {
           >
             {value.open ? '立即暂停全部付费调用' : '解除后台暂停'}
           </button>
-          <p>服务端强制暂停须由运维解除。企业检测与生成账单在项目任务调度中核对。</p>
+          {!value.canResume && <p>服务端暂停或存储保护生效，请联系运维核对配置和磁盘空间。</p>}
+          <p>企业检测与生成账单请在项目任务调度中核对。</p>
           <h2>供应商回执核对</h2>
           <p>留空看最近 30 笔。有 HTTP 响应也须核准实际账单。缺失的用量或请求编号保留为空。</p>
           <form
