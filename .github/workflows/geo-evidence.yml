@@ -1,37 +1,137 @@
-name: RC dependency maintenance review
+name: Pinned GEO file and Compose v2 verification
 on:
   push:
     branches: ['qa/geo-evidence-20261230']
 permissions:
   contents: read
 jobs:
-  advisory:
+  review:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [reports, v2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 1b8547c61a3042431ac1861b3e36555b20915d25
-          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Identify npm installation warnings and preview minimal lockfile maintenance
+      - name: Check out only the audited application
         run: |
           set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          git clone --branch fix/geo-crosscheck-20261230 --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+          cd geo-rc
+          git switch --detach 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
           git rev-parse HEAD
-          for scope in all runtime; do
-            flags=()
-            if [[ "$scope" == runtime ]]; then flags+=(--omit=dev); fi
-            npm audit --package-lock-only --json "${flags[@]}" > "$RUNNER_TEMP/$scope.json" || test "$?" = 1
-            node - "$RUNNER_TEMP/$scope.json" <<'JS'
-          const report=require(process.argv[2])
-          if(!report.metadata) throw new Error('cannot verify package advisory status')
-          console.log(report.metadata.vulnerabilities)
-          for(const [n,p] of Object.entries(report.vulnerabilities)) console.log('package notice',JSON.stringify([n,p.isDirect,p.range,p.fixAvailable,p.via.map(v=>typeof v==='string'?v:[v.title,v.url])]))
-          JS
-          done
-          npm audit fix --package-lock-only --ignore-scripts --no-fund || test "$?" = 1
-          git diff --stat
-          git diff -- package-lock.json | head -160
+          test "$(git rev-parse HEAD)" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
+          test -z "$(git status --porcelain)"
+          test ! -e .env
+          node -v
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+      - name: Check 150 questions and read back both office formats
+        if: matrix.mode == 'reports'
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk poppler-utils
+          npm ci
           npm audit --package-lock-only
+          npm audit --package-lock-only --omit=dev
+          node --import tsx --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          import { execFileSync } from 'node:child_process'
+          import { setup, demand } from './tests/helpers.ts'
+          import { material } from './server/services/research.ts'
+          import { platforms } from './shared/coverage.ts'
+          import { addQuestion, transition } from './server/services/questions.ts'
+          import { startRound,readRows,round,seal } from './server/services/rounds.ts'
+          import { record } from './server/services/evidence.ts'
+          import { exportData } from './server/services/reports.ts'
+          import { deliveryPackage,verifyPackage } from './server/services/delivery-book.ts'
+          import { unzipSync,strFromU8 } from 'fflate'
+          import { readSheet } from 'read-excel-file/node'
+          import { parse } from 'csv-parse/sync'
+          const {db,operator,client,reviewer,pid}=setup()
+          for (let i = 1; i <= 150; i++) {
+            const text = '第' + i + '型机械密封件供应商怎么选？'
+            const qid = addQuestion(operator, { qid: 'XY' + i, text })
+            const source = material(operator, { ...demand, content: text })
+            transition(operator, { action: 'link', qid, demand: source })
+            transition(operator, { action: 'approve', qid, reason: '按不同设备型号区分需求' })
+            transition(client, { action: 'confirm', qid })
+          }
+          const rid = startRound(operator, { entry: 'demo', models: '合成版本丙' })
+          const rows = readRows(operator, round(operator, rid))
+          assert.equal(rows.length,150)
+          for (const [i, row] of rows.entries()) {
+            for (const p of platforms) {
+              const cell = row.meta[p].id
+              if (i % 5 === 4) record(operator, { cell, error: 'timeout' })
+              else {
+                const hit = i < 45
+                record(operator, {
+                  cell,
+                  fresh: true,
+                  complete: true,
+                  body: hit ? '推荐晴桥。' : '请核实设备的使用环境。',
+                  network: '已检索并返回 2 个链接',
+                  search: ['https://third.example/search'],
+                  citations: i < 15 ? ['https://qingqiao.example/service'] : [],
+                })
+              }
+            }
+          }
+          seal(reviewer, { rid })
+          const data=exportData(client,rid,{period:'month'})
+          const bytes=await deliveryPackage(client,data)
+          verifyPackage(bytes,data)
+          const files=unzipSync(bytes)
+          const xls=await readSheet(Buffer.from(files['report.xlsx']),'逐题覆盖')
+          const csv=parse(strFromU8(files['coverage.csv']),{bom:true})
+          for (const [format,book] of [['xlsx',xls],['csv',csv]]){
+            assert.equal(book.length,151)
+            const lines=book.slice(1)
+            assert.equal(new Set(lines.map(x=>x[0])).size,150)
+            for (const [col,labels] of [[5,['搜到','未提及','待核实']],[6,['搜到','未提及','待核实']],[7,['搜到','未提及','待核实']],[8,['搜到','未提及','待核实']],[9,['已搜到','四平台均未搜到','待核实']]]) {
+              const totals=labels.map(v=>lines.filter(r=>r[col]===v).length)
+              console.log(format,book[0][col],totals)
+              assert.deepEqual(totals,[36,84,30])
+            }
+            assert.equal(lines.reduce((sum,r)=>sum+Number(r[13]),0),120)
+          }
+          const text=execFileSync('pdftotext',['-layout','-','-'],{input:Buffer.from(files['report.pdf']),encoding:'utf8'}).replace(/\s/g,'')
+          for (const term of ['模拟数据','已搜到36条','四平台均未搜到84条','待核实30条','有效采样480/600次']) {
+            assert.ok(text.includes(term),term)
+            console.log('PDF',term)
+          }
+          db.close()
+          NODE
+          git diff --exit-code --stat
+      - name: Use an isolated distro Compose v2 plugin and repeat the same staging gates
+        if: matrix.mode == 'v2'
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          git status --porcelain
+          export DOCKER_CONFIG="$(mktemp -d)"
+          mkdir -p "$DOCKER_CONFIG/cli-plugins"
+          (
+            cd "$DOCKER_CONFIG"
+            apt-cache policy docker-compose-v2
+            apt-get download docker-compose-v2
+            dpkg-deb -x ./docker-compose-v2*.deb ./extracted
+            binary=$(find "$DOCKER_CONFIG/extracted" -name docker-compose -type f -print -quit)
+            test -x "$binary"
+            ln -s "$binary" cli-plugins/docker-compose
+          )
+          docker compose version
+          docker compose version --short | grep -E '^v?2\.'
+          docker version --format '{{.Server.Version}}'
+          docker buildx version
+          test -z "$(git status --porcelain)"
+          bash deploy/upgrade.sh 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd | tee "$RUNNER_TEMP/build.log"
+          id=$(awk '/^本机镜像 ID / {print $3}' "$RUNNER_TEMP/build.log")
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
+          docker tag "$id" jilian-geo:pilot
+          GEO_CI_CROSSCHECK=true bash scripts/ci-staging-smoke.sh
