@@ -18,20 +18,20 @@ jobs:
           [[ "$RUNNER_ENVIRONMENT" = github-hosted ]]
           git clone --branch fix/geo-crosscheck-20261230 --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
           cd geo-rc
-          git switch --detach 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
+          git switch --detach bfceecf9e76787e1b93c4f151e5aaadc77a4bf67
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
+          test "$(git rev-parse HEAD)" = "bfceecf9e76787e1b93c4f151e5aaadc77a4bf67"
           test -z "$(git status --porcelain)"
           test ! -e .env
           docker compose version
-          bash deploy/upgrade.sh 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd | tee "$RUNNER_TEMP/build.log"
+          bash deploy/upgrade.sh bfceecf9e76787e1b93c4f151e5aaadc77a4bf67 | tee "$RUNNER_TEMP/build.log"
           id=$(awk '/^本机镜像 ID / {print $3}' "$RUNNER_TEMP/build.log")
-          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "bfceecf9e76787e1b93c4f151e5aaadc77a4bf67"
           docker tag "$id" jilian-geo:pilot
       - name: Install Chromium in a separate test checkout
         run: |
           set -euo pipefail
-          git -C geo-rc worktree add --detach ../geo-browser 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
+          git -C geo-rc worktree add --detach ../geo-browser bfceecf9e76787e1b93c4f151e5aaadc77a4bf67
           cd geo-browser
           npm ci
           npx playwright install chromium --with-deps
@@ -41,7 +41,8 @@ jobs:
         run: |
           set -euo pipefail
           export GEO_CI_CROSSCHECK=true
-          source scripts/ci-staging-smoke.sh
+          # 此处使用已核对的产品检出提交，编排分支只保存本测试。
+          GITHUB_SHA="$(git rev-parse HEAD)" source scripts/ci-staging-smoke.sh
           export TEST_CERT_PIN=$(openssl x509 -in "$d/tls/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
           test -n "$TEST_CERT_PIN"
           (
@@ -97,7 +98,13 @@ jobs:
               const authorized=desk.waitForResponse(origin+'/api/login')
               await desk.getByRole('button',{name:'登录',exact:true}).click()
               expect((await authorized).status()).toBe(200)
-              await desk.goto(origin+'/sales')
+              stage='empty workspace and first admin entry points'
+              await expect(desk.getByText('创建第一家企业')).toBeVisible()
+              await expect(desk.locator('.setup-links a')).toHaveCount(4)
+              await expect(desk.locator('.sidebar nav button:disabled')).toHaveCount(15)
+              await desk.locator('.setup-links a[href="/sales"]').click()
+              await expect(desk.locator('h1')).toHaveText('销售管理')
+              console.log('HTTPS first admin, 15 pending enterprise modules and four live links confirmed')
               stage='desktop follow-up and order'
               const item = desk.locator('.sales-row').filter({ hasText: receipt })
               await expect(item).toContainText('139****0009')
@@ -138,5 +145,13 @@ jobs:
           } finally { await browser.close() }
           NODE
           )
+          # 只改临时代理的副本，不接触业务主机。确认错误的上游路径不会通过验收。
+          sed -i '/^    location \/ {/i\    location = /quick { return 404; }' "$d/site.conf"
+          docker stop "$cid" >/dev/null
+          cid=$("${proxy[@]}" -d nginx:stable-alpine -g 'daemon off;')
+          "${https[@]}" --retry 6 --retry-connrefused "$origin/api/ready" > "$d/recheck.json"
+          if bash deploy/check-entrypoints.sh "$origin" > "$d/negative.log" 2>&1; then exit 1; fi
+          grep -F 'HTTPS /quick' "$d/negative.log" | grep -F 'HTTP 404'
+          echo 'Proxy mismatch rejected while readiness remained healthy'
           git status --porcelain
           test -z "$(git status --porcelain)"
