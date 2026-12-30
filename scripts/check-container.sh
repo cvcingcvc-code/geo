@@ -18,7 +18,14 @@ for(let i=0;i<200;i++){
 const get=(path,cookie='')=>fetch(base+path,{headers:{cookie}})
 assert.equal((await (await get('/api/health')).json()).ok,true)
 assert.equal((await (await get('/api/ready')).json()).ok,true)
-assert.match(await (await get('/login')).text(),/基连互动/)
+for(const route of ['/','/login','/quick','/sales','/entitlements','/control']){
+ const page=await fetch(base+route,{redirect:'manual'})
+ assert.equal(page.status,200,route)
+ assert.match(page.headers.get('content-type')||'',/^text\/html/i)
+ const html=await page.text()
+ assert.match(html,/基连互动/)
+ assert.match(html,/src="\/assets\/[^"]+\.js"/)
+}
 assert.equal((await (await get('/api/session')).json()).demoEnabled,demo)
 const resp=await fetch(base+'/api/demo',{method:'POST',headers:{'Content-Type':'application/json','x-geo-request':'1'},body:JSON.stringify({role:'customer'})})
 assert.equal(resp.status,demo?200:404)

@@ -1407,3 +1407,51 @@ details[open] > summary {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.sidebar nav button:disabled {
+  color: #67676e;
+  background: transparent;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.setup {
+  margin: 0 auto;
+  max-width: 840px;
+  padding: clamp(4px, 3vw, 36px);
+}
+.setup h1 {
+  font-size: clamp(22px, 3vw, 30px);
+  margin: 0;
+}
+.setup h2 {
+  margin: 36px 0 0;
+  font-size: 18px;
+}
+.setup p {
+  margin: 8px 0 18px;
+  color: #56565c;
+}
+.setup-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.setup-links a {
+  padding: 16px;
+  background: #f5f8fc;
+  color: #515158;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.setup-links a:hover,
+.setup-links a:focus-visible {
+  border-color: var(--accent);
+  background: var(--pale);
+}
+.setup-links strong {
+  display: block;
+  color: var(--accent-hover);
+  margin-bottom: 4px;
+  font-size: 16px;
+}

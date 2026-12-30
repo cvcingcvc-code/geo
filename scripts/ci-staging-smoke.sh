@@ -21,6 +21,11 @@ image=$(docker image inspect --format '{{.Id}}' jilian-geo:pilot)
 stack=(docker compose --env-file "$d/staging.env" -p geo-staging -f compose.production.yaml -f compose.staging.yaml -f "$d/staging.image.yaml")
 check=(bash deploy/check-release.sh staging)
 echo '检查隔离配置'
+export GEO_EXPECTED_REVISION="${GITHUB_SHA:?}"
+if GEO_EXPECTED_REVISION=0000000000000000000000000000000000000000 "${check[@]}" config "$d/staging.env" "$origin" "$image"; then
+  echo '错误的镜像来源未被拦截' >&2
+  exit 1
+fi
 "${check[@]}" config "$d/staging.env" "$origin" "$image"
 mkdir "$d/tls"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=geo-staging.example.com \
@@ -47,6 +52,10 @@ echo '等待首次启动'
 cid=$("${proxy[@]}" -d nginx:stable-alpine -g 'daemon off;')
 https=(curl --silent --show-error --fail --max-time 10 --noproxy '*' --connect-to geo-staging.example.com:443:127.0.0.1:10443 --cacert "$d/tls/fullchain.pem")
 "${https[@]}" --retry 6 --retry-connrefused "$origin/api/ready" > "$d/ready.json"
+if [[ "${GEO_CI_CROSSCHECK:-}" == true ]]; then
+  export GEO_CI_CROSSCHECK
+  bash deploy/check-entrypoints.sh "$origin"
+fi
 echo '根据预发布手册创建合成管理员并经受控 HTTPS 登录'
 (
   export GEO_ADMIN_PASSWORD

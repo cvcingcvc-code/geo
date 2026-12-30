@@ -126,7 +126,7 @@ jobs:
           umask 077
           printf '%s\n' GEO_PUBLIC_ORIGIN=https://geo-staging.example.com GEO_HTTP_PORT=3031 PAUSE_PAID=true > "$d/staging.env"
           printf 'services:\n  geo:\n    image: jilian-geo:pilot\n' > "$d/staging.image.yaml"
-          bash deploy/check-release.sh staging config "$d/staging.env" https://geo-staging.example.com "$(docker image inspect --format '{{.Id}}' jilian-geo:pilot)"
+          GEO_EXPECTED_REVISION="$GITHUB_SHA" bash deploy/check-release.sh staging config "$d/staging.env" https://geo-staging.example.com "$(docker image inspect --format '{{.Id}}' jilian-geo:pilot)"
       - name: Rehearse isolated HTTPS and volume recovery on the ephemeral runner
         run: bash scripts/ci-staging-smoke.sh
   recovery:

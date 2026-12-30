@@ -4,11 +4,11 @@
 
 ## 交接顺序
 
-1. [12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)中的代码 SHA 必须与[候选回归](https://github.com/cvcingcvc-code/geo/actions/runs/52674033126)一致。先核准 `fix/geo-crosscheck-20261230` 的 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。不从 main、旧候选分支或后续纯文档提交构建。若有新的非文档改动须重测并生成新镜像。
+1. 从 `main` 的 [当前交接入口](../README.md) 获取已验证代码号。校验 `docs/DEPLOY_COMMIT` 与审批单一致，后续有代码变更须重新回归并生成镜像。
 2. 按[预发布手册](STAGING_DEPLOYMENT.md)第 1 节在新目录检出，核对 `git rev-parse HEAD` 和 `git status --porcelain`，再执行 `bash deploy/upgrade.sh "$APPROVED_COMMIT"`。脚本构建和检查本机镜像，服务启动需单独审批。Git、Docker BuildKit、Compose v2、Bash、Python、中文字体和软件源访问须提前准备。
-3. 使用独立域名、证书、准入网关、日志与卷。按手册建立权限 600 的仓库外配置和镜像文件，固定镜像摘要。先运行 `bash deploy/check-release.sh staging config "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"`。禁止输出含实际值的 Compose 展开结果。确认没有使用生产目录或生产网络凭据。
+3. 使用独立域名、证书、准入网关、日志与卷。按手册建立权限 600 的仓库外配置和镜像文件，固定镜像摘要。按预发布手册导出审批单的 `GEO_EXPECTED_REVISION`，先运行 `bash deploy/check-release.sh staging config "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"`。禁止输出含实际值的 Compose 展开结果。确认没有使用生产目录或生产网络凭据。
 4. 按手册在授权预发布主机启动，检查 `/api/health`、`/api/ready`、Worker 心跳、队列积压和磁盘。使用手册的安全输入方式在容器中运行 `npm run admin -- geo-stage-admin`，仅对该进程传递一次性口令。登录后确认没有任何示例企业，禁止共享管理员。
-5. 通过受控域名验证 TLS、禁止未授权访问、代理 IP 与限流、Cookie 和禁止缓存敏感页。检查登录、跨账号、三题清单、合成咨询、订单和报告。按相同配置重建容器，重复核对会话、任务、证据与数据库卷。执行 `bash deploy/check-release.sh staging ready "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"`，再按[业务清单](BUSINESS_ACCEPTANCE.md)逐项签字。
+5. 同机管理网络运行 `bash deploy/check-entrypoints.sh "$ORIGIN"`，确认六个路由、主脚本、样式与匿名会话。通过受控域名验证 TLS、禁止未授权访问、代理 IP 与限流、Cookie 和禁止缓存敏感页。检查登录、跨账号、三题清单、合成咨询、订单和报告。按相同配置重建容器，重复核对会话、任务、证据与数据库卷。执行 `bash deploy/check-release.sh staging ready "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"`，再按[业务清单](BUSINESS_ACCEPTANCE.md)逐项签字。
 6. 按[备份手册](BACKUP_RECOVERY.md)在公司同款主机验证专用账号、systemd 凭据、单元和定时器、磁盘余量与告警。确认独立异地密文可读、密钥可用，实际恢复到新目录，核对一致性、敏感记录清除、未决费用及撤权，再登记恢复耗时。
 7. 升级前先暂停外发、停止新增写入、等待执行中任务结束或进入待核、制作可恢复的加密快照，保留旧镜像及配置。迁移只能在副本先演练。回退遇到更高版本数据库时切回匹配旧镜像的已核验副本，由财务和业务核对增量、删除及授权，禁止直接覆盖现库。任何关键检查失败都不切换流量。
 

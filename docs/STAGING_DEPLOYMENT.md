@@ -6,16 +6,17 @@
 
 在独立构建机准备 Linux、Bash、Git、Docker Engine、支持 `config --format json` 和 `up --wait` 的 Docker Compose v2。验收脚本还需要 Python 3.9 以上。核对分支提交、类型检查、单元及集成回归、桌面和手机测试、Netlify 演示包检查和容器任务结果。任何失败均需回到具体记录处理。
 
-本轮从修复分支 `fix/geo-crosscheck-20261230` 获取代码。[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)中的代码提交为 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。原始核对分支 feat/geo-release-qa 不含后续修复。公司审批记录应写明完整的候选提交号。构建机需有 Git、Docker 的 BuildKit 支持、剩余磁盘与访问批准软件源的权限。在干净目录内运行下列命令，按提示输入已核实的 40 位提交号，禁止直接使用浮动分支头。
+本次只从 `main` 取得交接资料。以仓库根目录 [README](../README.md) 的当前发布说明和公司审批单为准，禁止直接构建浮动分支头。旧修复分支、历史验收报告和 Netlify 演示包只供追溯。构建机需配备 Git、Docker BuildKit 和充足的可用磁盘，并能访问批准的软件源。在新目录运行下列命令，输入审批单的完整代码提交号。若版本锁定文件与审批单不符或其后已有代码变化，立即停止。
 
 ```bash
 set -euo pipefail
 read -r -p '已批准的完整候选提交号 ' APPROVED_COMMIT
 [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-[[ "$APPROVED_COMMIT" == "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd" ]]
-git clone --branch fix/geo-crosscheck-20261230 --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+git clone --branch main --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
 cd geo-rc
+test "$(cat docs/DEPLOY_COMMIT)" = "$APPROVED_COMMIT"
 git merge-base --is-ancestor "$APPROVED_COMMIT" HEAD
+git diff --quiet "$APPROVED_COMMIT" HEAD -- . ':(exclude)*.md' ':(exclude)docs/DEPLOY_COMMIT'
 git switch --detach "$APPROVED_COMMIT"
 git rev-parse HEAD
 test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
@@ -70,6 +71,9 @@ services:
 ```bash
 set -euo pipefail
 set +x
+read -r -p '审批单中的完整代码提交号 ' GEO_EXPECTED_REVISION
+export GEO_EXPECTED_REVISION
+test "$(git rev-parse HEAD)" = "$GEO_EXPECTED_REVISION"
 read -r -p '审批单中的镜像 ID ' EXPECTED_ID
 ORIGIN=https://geo-staging.example.com
 ENVFILE=/etc/geo/staging.env
@@ -87,7 +91,7 @@ bash deploy/check-release.sh staging ready "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"
 
 生产 Compose 的 `geo-live` 挂载由预发布文件按同一目标 `/data` 替换。预发布实际卷应为 `geo-staging_stage-db`。使用正式模式的隔离测试库，数据库内部标记仍为 live，不能拿该卷当成公司正式库。避免只运行 `compose.staging.yaml` 或混入开发用 `compose.yaml`。改变环境变量后应由同事确认再重建容器，单独 restart 不会重读配置。
 
-仅在全新测试库首次建管理员。使用独立随机密码，至少 12 字符，不放到命令参数、截图、Git 或群聊中。
+只在全新测试库首次建管理员。已有管理员请沿用受控账户，不重复初始化。使用独立随机密码，至少 12 字符，不放到命令参数、截图、Git 或群聊中。
 
 ```bash
 (
@@ -102,6 +106,14 @@ bash deploy/check-release.sh staging ready "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"
 ## 4　HTTPS 与业务验收
 
 按 [生产手册](PRODUCTION_DEPLOYMENT.md) 调整 [Nginx 样例](../deploy/nginx-geo.conf)。预发布域名、上游端口、证书和限流区名均需独立。由公司网关对预发布整站限制访问。通过真实 HTTPS 测试安全 Cookie，直接打开回环 HTTP 不代表可以登录。
+
+在已获管理网段授权的预发布主机上使用 curl、Python 3 和系统信任链检查代理。此脚本不发送口令。若入口依赖额外的网关登录，需由公司在获准网络验证，保留准入策略。禁止跳过证书校验。
+
+```bash
+bash deploy/check-entrypoints.sh "$ORIGIN"
+```
+
+六个页面都应返回同一版本的应用入口，主脚本、样式和匿名会话也应通过。管理网段外的访问应被拦截。若回环成功而 HTTPS 错误，排查域名上游、旧静态目录、代理重写和缓存。仅看首页或健康探针不足以验收。用新浏览器打开根路径应进入初查，管理员从 `/login` 登录。空库管理员应看到四个常用入口和待建档的企业菜单。新建一家合成企业后菜单可用，正式模式不包含运营演练。
 
 | 操作 | 预期结果 |
 |---|---|

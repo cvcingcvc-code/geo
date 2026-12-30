@@ -1,8 +1,10 @@
 # 基连互动 GEO 智能检索优化平台
 
-> **2026-12-30 · 新修复候选**　[部署验收与五项放行结论](docs/RELEASE_CROSSCHECK_20261230.md) · [历史问题逐项复核](docs/RC41_RECHECK.md) · [公司预发布步骤](docs/STAGING_DEPLOYMENT.md)。本次只允许内部合成演示和封闭演练。构建分支 `fix/geo-crosscheck-20261230`，固定代码提交 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。禁止用 main、浮动分支头或报告提交构建。下方旧交付记录仅用于追溯。
+> **部署从 main 开始**　只在公司受限预发布环境使用。本仓库的 [预发布操作手册](docs/STAGING_DEPLOYMENT.md) 和 [验收检查单](docs/DEPLOYMENT_CHECKLIST.md) 是当前操作入口。仅构建已通过回归并经批准的完整代码提交。缺少版本锁定文件时暂停构建。
 
-> **2026-12-29 商业化候选分支**　先读[交付结论与 8 项决策](docs/FINAL_DELIVERY_REPORT.md)，再看[受限预发布](docs/STAGING_DEPLOYMENT.md)、[业务验收](docs/BUSINESS_ACCEPTANCE.md)和[上线检查单](docs/GO_LIVE_CHECKLIST.md)。本版默认暂停付费，公开体验入口是正式后端的 `/quick`。未接入时仅保存问题，静态演示站不能收集真实线索。历史材料记录旧版流程，部署和模型配置请使用本次手册。
+- 使用完整 Node 服务与独立 Worker。不要复制静态演示目录，不使用开发用 `compose.yaml`。
+- 访客从 `/` 进入初查。员工从 `/login` 登录。新管理员可以先访问初查、销售、合同权益和费用控制，建档后启用企业工作台。
+- 仅限合成测试，关闭所有真实调用。历史分支、旧报告及下方演示截图不作为部署依据。
 
 为企业核对一件事，**本轮有多少个独立问题能在联网回答正文中搜到企业**。每个问题只计一次，原问、入口、采样过程、可查证据、内容与复测分开留存。系统包含中文浏览器界面、HTTP 服务、独立任务进程、SQLite 迁移和隔离演示。
 

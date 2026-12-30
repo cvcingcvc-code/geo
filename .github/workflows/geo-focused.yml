@@ -35,4 +35,4 @@ jobs:
           set -euo pipefail
           npm run build
           npx playwright install chromium --with-deps
-          npm run test:e2e -- tests/rc-crosscheck.spec.ts tests/visitor-sales.spec.ts
+          npm run test:e2e -- tests/rc-crosscheck.spec.ts tests/visitor-sales.spec.ts tests/members.spec.ts

@@ -1,5 +1,6 @@
 name: Isolated GEO crosscheck
 on:
+  workflow_dispatch:
   push:
     branches: ['fix/geo-crosscheck-20261230']
     paths-ignore: ['docs/**', '*.md']
@@ -22,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RUNNER_ENVIRONMENT" = github-hosted ]]
-          git clone --branch 'fix/geo-crosscheck-20261230' --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+          git clone --branch "$GITHUB_REF_NAME" --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
           rev="$GITHUB_SHA"
           cd geo-rc
           git merge-base --is-ancestor "$rev" HEAD

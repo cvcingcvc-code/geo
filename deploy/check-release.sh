@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 python3 -I - "$@" <<'PY'
 import ipaddress
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -90,6 +91,12 @@ def main():
     verify(port == ("3031" if tier=="staging" else "3030"), "端口与本交付示例不符")
     image = json.loads(capture("docker","image","inspect",geo["image"]))[0]
     verify(image["Id"]==image_id and image["Config"]["User"]=="node","本机镜像 ID 或镜像用户不符")
+    revision = os.environ.get("GEO_EXPECTED_REVISION")
+    if tier == "staging" or revision is not None:
+        verify(re.fullmatch(r"[0-9a-f]{40}", revision or ""), "请设置审批单的 GEO_EXPECTED_REVISION 完整代码提交号")
+        labels = image["Config"].get("Labels") or {}
+        verify(labels.get("org.opencontainers.image.revision") == revision, "镜像来源提交与审批记录不符")
+        print("核对镜像来源通过", revision)
     if action == "ready":
         cid = capture(*cmd, "ps", "-q", "geo")
         verify(re.fullmatch(r"[0-9a-f]{12,64}",cid), "应有且仅有一个运行中实例")

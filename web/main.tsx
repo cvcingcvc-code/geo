@@ -440,7 +440,7 @@ function App() {
             </Button>
           </div>
           <nav>
-            {!!state &&
+            {(!!state || !!session.user.admin) &&
               sections
                 .filter((x) => x.items.length)
                 .map((g) => (
@@ -449,8 +449,9 @@ function App() {
                     {g.items.map((item) => (
                       <button
                         key={item.page}
-                        title={item.label}
-                        className={active.page === item.page ? 'selected' : ''}
+                        disabled={!state}
+                        title={state ? item.label : '请先新建企业，再进入' + item.label}
+                        className={state && active.page === item.page ? 'selected' : ''}
                         onClick={() => go(item.page)}
                       >
                         <item.icon />
@@ -634,7 +635,7 @@ function App() {
             ) : (
               <>
                 <Welcome />
-                {!session.demo && <a href="/sales">销售工作台</a>}
+                {!session.demo && !session.user.admin && <a href="/sales">销售工作台</a>}
               </>
             )}
           </main>

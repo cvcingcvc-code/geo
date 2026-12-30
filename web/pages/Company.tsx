@@ -117,21 +117,42 @@ export function Welcome() {
     [open, set] = useState(false)
   return (
     <Card>
-      <Empty
-        title={session.user?.admin ? '创建第一家企业' : '暂无可访问的企业'}
-        info={
-          session.user?.admin
-            ? '录入企业和别名，导入候选词，补齐调研依据，再邀请客户签认。'
-            : '请联系管理员分配企业权限。'
-        }
-      >
-        {!!session.user?.admin && (
+      {session.user?.admin ? (
+        <section className="setup">
+          <h1>创建第一家企业</h1>
+          <p>先填写企业名称，建档后即可使用词库、检测、内容审核与客户报告。每家企业的数据独立保存。</p>
           <Button className="primary" onClick={() => set(true)}>
             <Plus />
             新建企业
           </Button>
-        )}
-      </Empty>
+          {!session.demo && (
+            <>
+              <h2>常用入口</h2>
+              <p>无需先建档。销售和费用管理请通过公司授权网络访问。</p>
+              <div className="setup-links">
+                <a href="/quick">
+                  <strong>访客初查</strong>
+                  预览客户会问的三个问题
+                </a>
+                <a href="/sales">
+                  <strong>销售工作台</strong>
+                  查看咨询、分配负责人并跟进
+                </a>
+                <a href="/entitlements">
+                  <strong>套餐与合同权益</strong>
+                  核对订单、服务期限和额度
+                </a>
+                <a href="/control">
+                  <strong>费用控制台</strong>
+                  检查调用开关、预算和任务
+                </a>
+              </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <Empty title="暂无可访问的企业" info="请联系管理员分配企业权限。" />
+      )}
       {open && (
         <ProjectForm
           close={() => set(false)}
