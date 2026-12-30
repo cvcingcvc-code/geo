@@ -16,7 +16,12 @@ test('两家合成企业各五种角色，独立会话与分配的销售线索�
   const api = await buildApp(db)
   const headers = { 'x-geo-request': '1' }
   const signIn = async (username: string, password: string) => {
-    const res = await api.inject({ url: '/api/login', method: 'POST', headers, payload: { username, password } })
+    const res = await api.inject({
+      url: '/api/login',
+      method: 'POST',
+      headers,
+      payload: { username, password },
+    })
     assert.equal(res.statusCode, 200)
     const token = res.cookies.find((x) => x.name === 'geo_session')
     assert.ok(token)
@@ -63,7 +68,10 @@ test('两家合成企业各五种角色，独立会话与分配的销售线索�
         if (role === 'sales') {
           assert.equal(own.length, 0)
           assert.equal(board.statusCode, 200)
-          assert.deepEqual(board.json().leads.map((v: { id: string }) => v.id), [leads[i].id])
+          assert.deepEqual(
+            board.json().leads.map((v: { id: string }) => v.id),
+            [leads[i].id],
+          )
           assert.ok(!board.body.includes('1390000000' + i))
         } else {
           assert.equal(own.length, 1)

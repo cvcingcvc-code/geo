@@ -100,7 +100,14 @@ test('按平台复算，数据库选中记录、HTTP、页面和实际下载的�
       expect(csv).toContain('其中明确请求失败,' + 30 * size)
       expect(csv).not.toContain('third.example')
       await fits(page)
-      console.log('四处一致：平台数、有效、提及、未提及、超时', size, data.valid, 36 * size, data.misses, data.failures)
+      console.log(
+        '四处一致：平台数、有效、提及、未提及、超时',
+        size,
+        data.valid,
+        36 * size,
+        data.misses,
+        data.failures,
+      )
     }
   } finally {
     await closeBrowserFixture(api)

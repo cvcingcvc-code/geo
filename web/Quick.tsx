@@ -446,7 +446,8 @@ function Visit() {
                     autoComplete="off"
                   />
                   <button className="q-primary" disabled={busy || !opening}>
-                    {busy ? '准备中…' : opening?.enabled ? '免费检测' : '预览 3 个问题'} <ArrowRight size={18} />
+                    {busy ? '准备中…' : opening?.enabled ? '免费检测' : '预览 3 个问题'}{' '}
+                    <ArrowRight size={18} />
                   </button>
                 </div>
                 <p className="q-notice">

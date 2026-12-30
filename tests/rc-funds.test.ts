@@ -4,7 +4,13 @@ import { Store } from '../server/db'
 import { createProject, project } from '../server/services/enterprise'
 import { confirmBillingOrder, createBillingOrder, cancelBillingOrder } from '../server/services/membership'
 import { access, insertUser } from '../server/auth'
-import { paidOpen, pauseSpending, reconcilePublic, reservePublic, spendingSummary } from '../server/spending'
+import {
+  paidOpen,
+  pauseSpending,
+  reconcilePublic,
+  reservePublic,
+  spendingSummary,
+} from '../server/spending'
 
 test('RC01 访客在途预占不能提前核账，恢复待核后只能结算一次', () => {
   const db = new Store('live', ':memory:')
