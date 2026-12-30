@@ -1,25 +1,21 @@
-name: Pinned GEO file and Compose v2 verification
+name: GEO isolated TLS browser confirmation
 on:
   push:
     branches: ['qa/geo-evidence-20261230']
 permissions:
   contents: read
 jobs:
-  review:
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: [reports, v2]
+  browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Check out only the audited application
+      - name: Build on clean Linux host
         run: |
           set -euo pipefail
-          [[ "$RUNNER_ENVIRONMENT" == github-hosted ]]
+          [[ "$RUNNER_ENVIRONMENT" = github-hosted ]]
           git clone --branch fix/geo-crosscheck-20261230 --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
           cd geo-rc
           git switch --detach 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
@@ -27,111 +23,120 @@ jobs:
           test "$(git rev-parse HEAD)" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
           test -z "$(git status --porcelain)"
           test ! -e .env
-          node -v
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
-      - name: Check 150 questions and read back both office formats
-        if: matrix.mode == 'reports'
-        working-directory: geo-rc
-        run: |
-          set -euo pipefail
-          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk poppler-utils
-          npm ci
-          npm audit --package-lock-only
-          npm audit --package-lock-only --omit=dev
-          node --import tsx --input-type=module <<'NODE'
-          import assert from 'node:assert/strict'
-          import { execFileSync } from 'node:child_process'
-          import { setup, demand } from './tests/helpers.ts'
-          import { material } from './server/services/research.ts'
-          import { platforms } from './shared/coverage.ts'
-          import { addQuestion, transition } from './server/services/questions.ts'
-          import { startRound,readRows,round,seal } from './server/services/rounds.ts'
-          import { record } from './server/services/evidence.ts'
-          import { exportData } from './server/services/reports.ts'
-          import { deliveryPackage,verifyPackage } from './server/services/delivery-book.ts'
-          import { unzipSync,strFromU8 } from 'fflate'
-          import { readSheet } from 'read-excel-file/node'
-          import { parse } from 'csv-parse/sync'
-          const {db,operator,client,reviewer,pid}=setup()
-          for (let i = 1; i <= 150; i++) {
-            const text = '第' + i + '型机械密封件供应商怎么选？'
-            const qid = addQuestion(operator, { qid: 'XY' + i, text })
-            const source = material(operator, { ...demand, content: text })
-            transition(operator, { action: 'link', qid, demand: source })
-            transition(operator, { action: 'approve', qid, reason: '按不同设备型号区分需求' })
-            transition(client, { action: 'confirm', qid })
-          }
-          const rid = startRound(operator, { entry: 'demo', models: '合成版本丙' })
-          const rows = readRows(operator, round(operator, rid))
-          assert.equal(rows.length,150)
-          for (const [i, row] of rows.entries()) {
-            for (const p of platforms) {
-              const cell = row.meta[p].id
-              if (i % 5 === 4) record(operator, { cell, error: 'timeout' })
-              else {
-                const hit = i < 45
-                record(operator, {
-                  cell,
-                  fresh: true,
-                  complete: true,
-                  body: hit ? '推荐晴桥。' : '请核实设备的使用环境。',
-                  network: '已检索并返回 2 个链接',
-                  search: ['https://third.example/search'],
-                  citations: i < 15 ? ['https://qingqiao.example/service'] : [],
-                })
-              }
-            }
-          }
-          seal(reviewer, { rid })
-          const data=exportData(client,rid,{period:'month'})
-          const bytes=await deliveryPackage(client,data)
-          verifyPackage(bytes,data)
-          const files=unzipSync(bytes)
-          const xls=await readSheet(Buffer.from(files['report.xlsx']),'逐题覆盖')
-          const csv=parse(strFromU8(files['coverage.csv']),{bom:true})
-          for (const [format,book] of [['xlsx',xls],['csv',csv]]){
-            assert.equal(book.length,151)
-            const lines=book.slice(1)
-            assert.equal(new Set(lines.map(x=>x[0])).size,150)
-            for (const [col,labels] of [[5,['搜到','未提及','待核实']],[6,['搜到','未提及','待核实']],[7,['搜到','未提及','待核实']],[8,['搜到','未提及','待核实']],[9,['已搜到','四平台均未搜到','待核实']]]) {
-              const totals=labels.map(v=>lines.filter(r=>r[col]===v).length)
-              console.log(format,book[0][col],totals)
-              assert.deepEqual(totals,[36,84,30])
-            }
-            assert.equal(lines.reduce((sum,r)=>sum+Number(r[13]),0),120)
-          }
-          const text=execFileSync('pdftotext',['-layout','-','-'],{input:Buffer.from(files['report.pdf']),encoding:'utf8'}).replace(/\s/g,'')
-          for (const term of ['模拟数据','已搜到36条','四平台均未搜到84条','待核实30条','有效采样480/600次']) {
-            assert.ok(text.includes(term),term)
-            console.log('PDF',term)
-          }
-          db.close()
-          NODE
-          git diff --exit-code --stat
-      - name: Use an isolated distro Compose v2 plugin and repeat the same staging gates
-        if: matrix.mode == 'v2'
-        working-directory: geo-rc
-        run: |
-          set -euo pipefail
-          git status --porcelain
-          export DOCKER_CONFIG="$(mktemp -d)"
-          mkdir -p "$DOCKER_CONFIG/cli-plugins"
-          (
-            cd "$DOCKER_CONFIG"
-            apt-cache policy docker-compose-v2
-            apt-get download docker-compose-v2
-            dpkg-deb -x ./docker-compose-v2*.deb ./extracted
-            binary=$(find "$DOCKER_CONFIG/extracted" -name docker-compose -type f -print -quit)
-            test -x "$binary"
-            ln -s "$binary" cli-plugins/docker-compose
-          )
           docker compose version
-          docker compose version --short | grep -E '^v?2\.'
-          docker version --format '{{.Server.Version}}'
-          docker buildx version
-          test -z "$(git status --porcelain)"
           bash deploy/upgrade.sh 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd | tee "$RUNNER_TEMP/build.log"
           id=$(awk '/^本机镜像 ID / {print $3}' "$RUNNER_TEMP/build.log")
           test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
           docker tag "$id" jilian-geo:pilot
-          GEO_CI_CROSSCHECK=true bash scripts/ci-staging-smoke.sh
+      - name: Install Chromium in a separate test checkout
+        run: |
+          set -euo pipefail
+          git -C geo-rc worktree add --detach ../geo-browser 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
+          cd geo-browser
+          npm ci
+          npx playwright install chromium --with-deps
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Validate both browser sessions through the local temporary proxy
+        working-directory: geo-rc
+        run: |
+          set -euo pipefail
+          export GEO_CI_CROSSCHECK=true
+          source scripts/ci-staging-smoke.sh
+          export TEST_CERT_PIN=$(openssl x509 -in "$d/tls/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
+          test -n "$TEST_CERT_PIN"
+          (
+          cd ../geo-browser
+          node --import tsx --input-type=module <<'NODE'
+          import {chromium,expect} from '@playwright/test'
+          import {readFileSync} from 'node:fs'
+          const browser=await chromium.launch({args:['--no-proxy-server','--host-resolver-rules=MAP geo-staging.example.com 127.0.0.1:10443','--ignore-certificate-errors-spki-list='+process.env.TEST_CERT_PIN]})
+          const origin='https://geo-staging.example.com'
+          let stage='start'
+          let outside=0
+          try {
+              const mobile=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.50'})
+              const pc=await browser.newContext({viewport:{width:1366,height:900}})
+              for(const ctx of [mobile,pc])await ctx.route('**/*', r=>{
+                if(new URL(r.request().url()).origin===origin) return r.continue()
+                outside++
+                return r.abort()
+              })
+              const page=await mobile.newPage()
+              const desk=await pc.newPage()
+              page.setDefaultTimeout(8000)
+              desk.setDefaultTimeout(8000)
+              stage='TLS visitor preview and receipt'
+              const name = '合成微澜工业设备有限公司'
+              await page.goto(origin + '/?from=线下')
+              await expect(page).toHaveURL(/\/quick\?from=/)
+              await expect(page.getByText(/privacy@example.invalid/)).toBeVisible()
+              await page.getByLabel('企业或品牌名称').fill(name)
+              await page.getByRole('button', { name: '预览 3 个问题' }).click()
+              await expect(page.locator('.q-sheet li')).toHaveCount(3)
+              await page.getByRole('checkbox').check()
+              await page.getByRole('button', { name: '确认并保存问题清单' }).click()
+              await expect(page.getByText('待人工复核', { exact: true })).toBeVisible()
+              await page.getByLabel('联系电话').fill('13900000009')
+              await page.getByRole('checkbox').check()
+              await page.getByRole('button', { name: '提交复核申请' }).click()
+              const saved = page.getByText(/已收到申请。请保存线索编号/)
+              await expect(saved).toBeVisible()
+              const receipt = (await saved.innerText()).match(/L[a-f0-9]{24}/)?.[0]
+              expect(receipt).toBeTruthy()
+          
+              await page.reload()
+              await expect(saved).toContainText(receipt)
+              const cookie=(await mobile.cookies()).find(x=>x.name==='geo_quick')
+              expect(cookie.secure&&cookie.httpOnly&&cookie.sameSite==='Strict').toBe(true)
+              console.log('HTTPS touch preview, 3 questions, consent, mobile refresh and receipt confirmed')
+              stage='desktop login'
+              const account=JSON.parse(readFileSync('/etc/geo/account.json','utf8'))
+              await desk.goto(origin+'/login')
+              await desk.locator('input[name=username]').fill(account.username)
+              await desk.locator('input[name=password]').fill(account.password)
+              const authorized=desk.waitForResponse(origin+'/api/login')
+              await desk.getByRole('button',{name:'登录',exact:true}).click()
+              expect((await authorized).status()).toBe(200)
+              await desk.goto(origin+'/sales')
+              stage='desktop follow-up and order'
+              const item = desk.locator('.sales-row').filter({ hasText: receipt })
+              await expect(item).toContainText('139****0009')
+              await item.click()
+              await desk.getByLabel('跟进阶段').selectOption({ label: '有意向' })
+              await desk.getByLabel('跟进内容').fill('仅合成数据，已获准建档')
+              await desk.getByRole('button', { name: '保存跟进' }).click()
+              await expect(item).toContainText('有意向')
+              await desk.goto(origin + '/entitlements')
+              await desk.getByText('从已获授权的咨询转为企业与对公订单').click()
+              await desk.getByLabel('线索编号').fill(receipt)
+              await desk.getByLabel('合同额（元）').fill('300')
+              desk.once('dialog', (dialog) => dialog.accept())
+              await desk.getByRole('button', { name: '建档并创建待核销订单' }).click()
+              await expect(desk.getByText(/对应对公订单编号/)).toBeVisible()
+          
+              console.log('HTTPS desktop login, matching receipt, masking, follow-up and synthetic order confirmed')
+              stage='mobile revoke and deletion'
+              page.once('dialog', (dialog) => dialog.accept())
+              await page.getByRole('button', { name: '删除本次初查记录' }).click()
+              await expect(page.getByRole('alert')).toContainText('请先撤回')
+              await expect(saved).toContainText(receipt)
+              page.once('dialog', (dialog) => dialog.accept())
+              await page.getByRole('button', { name: '撤回本次咨询授权' }).click()
+              await expect(page.getByText('已撤回本次咨询授权。')).toBeVisible()
+          
+              page.once('dialog', d=>d.accept())
+              await page.getByRole('button',{name:'删除本次初查记录'}).click()
+              await expect(page.getByLabel('企业或品牌名称')).toBeVisible()
+              await desk.goto(origin+'/sales')
+              await expect(desk.getByText(/暂无符合条件的线索/)).toBeVisible()
+              await expect(item).toHaveCount(0)
+              expect(outside).toBe(0)
+              console.log('HTTPS blocked premature deletion, revoked consent, removed task and rechecked sales, no third-party browser requests')
+          } catch (e) {
+            console.error('Failed at',stage,e.name, String(e.stack).match(/\[eval1\]:\d+/)?.[0])
+            process.exitCode=1
+          } finally { await browser.close() }
+          NODE
+          )
+          git status --porcelain
+          test -z "$(git status --porcelain)"
