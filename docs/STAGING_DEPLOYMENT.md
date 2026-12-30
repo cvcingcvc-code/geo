@@ -6,16 +6,22 @@
 
 在独立构建机准备 Linux、Bash、Git、Docker Engine、支持 `config --format json` 和 `up --wait` 的 Docker Compose v2。验收脚本还需要 Python 3.9 以上。核对分支提交、类型检查、单元及集成回归、桌面和手机测试、Netlify 演示包检查和容器任务结果。任何失败均需回到具体记录处理。
 
-本轮首次接手从独立分支获取代码。公司审批记录应写明完整的候选提交号。构建机需有 Git、Docker 的 BuildKit 支持、剩余磁盘与访问批准软件源的权限。在干净目录内运行下列命令，按提示输入已核实的 40 位提交号，禁止直接使用浮动分支头。
+本轮从修复分支 `fix/geo-crosscheck-20261230` 获取代码。[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)中的代码提交为 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。原始核对分支 feat/geo-release-qa 不含后续修复。公司审批记录应写明完整的候选提交号。构建机需有 Git、Docker 的 BuildKit 支持、剩余磁盘与访问批准软件源的权限。在干净目录内运行下列命令，按提示输入已核实的 40 位提交号，禁止直接使用浮动分支头。
 
 ```bash
 set -euo pipefail
 read -r -p '已批准的完整候选提交号 ' APPROVED_COMMIT
 [[ "$APPROVED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
-git clone --branch feat/geo-release-qa --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
+[[ "$APPROVED_COMMIT" == "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd" ]]
+git clone --branch fix/geo-crosscheck-20261230 --single-branch https://github.com/cvcingcvc-code/geo.git geo-rc
 cd geo-rc
 git merge-base --is-ancestor "$APPROVED_COMMIT" HEAD
 git switch --detach "$APPROVED_COMMIT"
+git rev-parse HEAD
+test "$(git rev-parse HEAD)" = "$APPROVED_COMMIT"
+git status --porcelain
+test -z "$(git status --porcelain)"
+test ! -e .env
 bash deploy/upgrade.sh "$APPROVED_COMMIT"
 ```
 
@@ -42,6 +48,7 @@ ALLOW_QUICK_DETECTION=false
 ALLOW_GENERATION=false
 ALLOW_RESEARCH=false
 DOUBAO_ENABLED=false
+DOUBAO_TERMS_CONFIRMED=false
 QWEN_ENABLED=false
 YUANBAO_ENABLED=false
 DEEPSEEK_ENABLED=false

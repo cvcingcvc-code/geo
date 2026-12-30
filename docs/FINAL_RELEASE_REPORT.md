@@ -1,5 +1,7 @@
 # 基连互动 GEO 候选验收报告
 
+> **历史快照**　下文结果对应上一次交接。修复后的代码、测试与本轮限制以[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)和[逐项复核](RC41_RECHECK.md)为准。
+
 2026 年 12 月 29 日　｜　**可以交给公司技术同事做受限预发布。暂不对外开放免费 AI 诊断或商业收费。**
 
 代码提交为 [44e8cdf83f2567b0e944d08783e9cd67e850572d](https://github.com/cvcingcvc-code/geo/commit/44e8cdf83f2567b0e944d08783e9cd67e850572d)，以此提交为构建依据。分支为 `feat/geo-release-qa`，基于 `feat/geo-commercial-pilot` 的 `498f564cf6c2eaeddca8c14693e0d2431f00b0fb`。交接资料使用候选分支后续纯文档提交。未合入稳定分支，未发布镜像、部署生产、接入真实模型或操作生产数据。

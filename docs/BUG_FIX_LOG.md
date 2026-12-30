@@ -1,6 +1,21 @@
 # 修复与复验证据
 
-本次共 40 项，按可分开复现与修复的原因计数。P0 有 20 项，P1 有 19 项，P2 有 1 项，P3 有 0 项。包含集成时发现的构建阻断，未将格式差异、同一问题的多次报错、未获授权的生产验收计为缺陷。编号可跨表查阅。
+## 2026-12-30 本次修复
+
+完整代码 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。本次回归均重新运行，见[部署验收报告](RELEASE_CROSSCHECK_20261230.md)与[浏览器记录](RC_BROWSER_MATRIX.md)。
+
+| 编号 | 修改位置 | 验证结果 |
+|---|---|---|
+| X01 | [访客接口](../server/quick.ts)、[初查](../web/Quick.tsx) | [原始失败](https://github.com/cvcingcvc-code/geo/actions/runs/52671303010/job/163003019618)及[修复后 HTTPS](https://github.com/cvcingcvc-code/geo/actions/runs/52674288669/job/163012726435)。有效咨询先撤回再删除。 |
+| X02 | [费用守卫](../server/spending.ts)、[控制台](../web/Control.tsx) | [请求与界面](../tests/rc-crosscheck.spec.ts)双重拒绝提前恢复。 |
+| X03 | [按平台计数](../server/services/platform-metrics.ts)、[指标面板](../web/components/PlatformMetrics.tsx) | [四处复算](https://github.com/cvcingcvc-code/geo/actions/runs/52674033113/job/163011895204)和[文件回读](https://github.com/cvcingcvc-code/geo/actions/runs/52674098262/job/163012114189)相符。 |
+| X04 | [初查](../web/Quick.tsx) | [窄屏与桌面](https://github.com/cvcingcvc-code/geo/actions/runs/52674091717/job/163012091711)明确未开放自动检测。 |
+| X05 | [控制台](../web/Control.tsx) | [回执查询](../tests/rc-crosscheck.spec.ts)在刷新后恢复空态。 |
+| X06 | [锁文件](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd) | [审计和回读](https://github.com/cvcingcvc-code/geo/actions/runs/52674098262/job/163012114189)均通过。 |
+
+## 上一轮修复记录
+
+上一轮共 40 项，按可分开复现与修复的原因计数。P0 有 20 项，P1 有 19 项，P2 有 1 项，P3 有 0 项。包含集成时发现的构建阻断，未将格式差异、同一问题的多次报错、未获授权的生产验收计为缺陷。编号可跨表查阅。
 
 [问题详情](BUG_REPORT.md)给出复现步骤和根因。[回归记录](REGRESSION_TEST_REPORT.md)列出最终候选环境和原始任务链接。表内提交为主要修复落点，测试以最终代码树为准。配置模板的通过范围止于静态检查与对应命令演练。
 

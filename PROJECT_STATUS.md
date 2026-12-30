@@ -1,5 +1,11 @@
 # 基连互动 GEO · 交接与恢复
 
+## 2026-12-30 · 独立受限预发布复核
+
+[本次报告](docs/RELEASE_CROSSCHECK_20261230.md)与[41 项台账](docs/RC41_RECHECK.md)取代下方历史放行结论。以 `feat/geo-release-qa` 的 44e8cdf 和 3e6a4ab 为核对起点，在 `fix/geo-crosscheck-20261230` 产生候选 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。原分支未变。修复咨询撤回顺序、强制暂停解除保护、按平台未提及及失败统计、初查文案、回执刷新和依赖告警。重新运行独立构建、全量回归、QA01、交付峰值、重启、双企业隔离、HTTPS 和断网恢复。
+
+允许内部合成演示与封闭演练。临时 Linux 作业结束后环境已释放，未发布镜像。没有真实联调、实体手机验收、公司主机验收、公开服务或生产切换。公司团队使用[预发布操作手册](docs/STAGING_DEPLOYMENT.md)，只按已批准的完整代码 SHA 重建。
+
 ## 2026-12-29 · 独立商业化分支
 
 从 `63c9bd9` 开始，在 `feat/geo-commercial-pilot` 追加访客诊断、销售、模型授权、合同权益、按平台分析、内容签认、成本和运维能力。原有迁移、正式四平台和演示包保留。云端 CI 采用合成数据。审查范围、提交、实测结果与未验证项分别见[审查台账](docs/PROJECT_AUDIT.md)、[交接报告](docs/FINAL_DELIVERY_REPORT.md)和[验收清单](docs/BUSINESS_ACCEPTANCE.md)。

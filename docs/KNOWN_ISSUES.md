@@ -1,5 +1,7 @@
 # 已知问题与待验收事项
 
+**12 月 30 日状态**　见[12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)。修复候选 [467486e](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd) 的 [QA01 专项](https://github.com/cvcingcvc-code/geo/actions/runs/52674033126/job/163011895346)在桌面与手机视口共运行 30 次，未复现。保留 P2 观察。完整限制见[历史问题台账](RC41_RECHECK.md)。咨询授权、强停保护、指标、文案、回执与锁文件告警的修复记录在报告第 4、5 节。
+
 ## QA01　P2　浏览器自动化偶发超时，保留观察
 
 - 涉及隔离浏览器服务的关闭和跨标签交接。复现入口为 `npm run test:e2e -- --project=mobile`，见 [4fbe068 的原始失败任务](https://github.com/cvcingcvc-code/geo/actions/runs/52501650288/job/162424800590)。当次 35 项通过，1 项超过原定 90 秒。同一提交的桌面 36 项通过。

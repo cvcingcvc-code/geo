@@ -4,7 +4,7 @@
 
 ## 交接顺序
 
-1. [最终报告](FINAL_RELEASE_REPORT.md)中的完整代码提交号和[回归报告](REGRESSION_TEST_REPORT.md)的任务必须对应。只从 `feat/geo-release-qa` 取已核验的提交。后续文档提交与代码版本分别记录，若有非文档改动则重新全量验证。禁止直接从 main 构建本候选。
+1. [12 月 30 日部署验收报告](RELEASE_CROSSCHECK_20261230.md)中的代码 SHA 必须与[候选回归](https://github.com/cvcingcvc-code/geo/actions/runs/52674033126)一致。先核准 `fix/geo-crosscheck-20261230` 的 [467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd](https://github.com/cvcingcvc-code/geo/commit/467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd)。不从 main、旧候选分支或后续纯文档提交构建。若有新的非文档改动须重测并生成新镜像。
 2. 按[预发布手册](STAGING_DEPLOYMENT.md)第 1 节在新目录检出，核对 `git rev-parse HEAD` 和 `git status --porcelain`，再执行 `bash deploy/upgrade.sh "$APPROVED_COMMIT"`。脚本构建和检查本机镜像，服务启动需单独审批。Git、Docker BuildKit、Compose v2、Bash、Python、中文字体和软件源访问须提前准备。
 3. 使用独立域名、证书、准入网关、日志与卷。按手册建立权限 600 的仓库外配置和镜像文件，固定镜像摘要。先运行 `bash deploy/check-release.sh staging config "$ENVFILE" "$ORIGIN" "$EXPECTED_ID"`。禁止输出含实际值的 Compose 展开结果。确认没有使用生产目录或生产网络凭据。
 4. 按手册在授权预发布主机启动，检查 `/api/health`、`/api/ready`、Worker 心跳、队列积压和磁盘。使用手册的安全输入方式在容器中运行 `npm run admin -- geo-stage-admin`，仅对该进程传递一次性口令。登录后确认没有任何示例企业，禁止共享管理员。
