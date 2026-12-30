@@ -1,0 +1,106 @@
+name: GEO isolated visual review
+on:
+  push:
+    branches: ['qa/geo-visual-20261230']
+    paths: ['.github/workflows/geo-visual.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 1b8547c61a3042431ac1861b3e36555b20915d25
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Review the exact candidate in an isolated checkout
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "1b8547c61a3042431ac1861b3e36555b20915d25"
+          test -z "$(git status --porcelain)"
+          test ! -e .env
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk poppler-utils
+          npm ci
+          npm run build
+          npx playwright install chromium --with-deps
+      - name: Inspect only synthetic exports and the empty public form on loopback
+        run: |
+          set -euo pipefail
+          export HOST=127.0.0.1 PORT=39936 DATA_DIR="$(mktemp -d)" ENABLE_DEMO=false
+          export PAUSE_PAID=true GEO_REQUIRE_ENTITLEMENTS=true SECURE_COOKIE=false
+          export ALLOW_DETECTION=false ALLOW_GENERATION=false ALLOW_QUICK_DETECTION=false ALLOW_RESEARCH=false
+          export DOUBAO_ENABLED=false QWEN_ENABLED=false DEEPSEEK_ENABLED=false YUANBAO_ENABLED=false ALLOW_FEISHU_NOTIFY=false
+          npm run csv:check
+          out=$(mktemp -d)
+          npm run demo:export -- "$out"
+          npm run delivery:check -- "$out"/GEO-*/GEO-demo.zip
+          pdf=$(find "$out" -name GEO-demo.pdf -print -quit)
+          pdfinfo "$pdf" | grep -E 'Pages|Page size'
+          pdftotext -layout "$pdf" "$out/report.txt"
+          grep -q '模拟' "$out/report.txt"
+          pdftoppm -jpeg -jpegopt quality=70 -scale-to 1060 -f 1 -l 1 -singlefile "$pdf" "$out/page"
+          export PREVIEW="$out/page.jpg"
+          node scripts/run.mjs &
+          api=$!
+          trap 'kill -TERM "$api" 2>/dev/null || true' EXIT
+          npm run smoke
+          node --input-type=module <<'JS'
+          import { chromium } from '@playwright/test'
+          import { readFile } from 'node:fs/promises'
+          import assert from 'node:assert/strict'
+          function preview(label, bytes) {
+            for (const chunk of bytes.toString('base64').match(/.{1,4000}/g)) console.log('SYNTHETIC_' + label + ' ' + chunk)
+          }
+          preview('PDF', await readFile(process.env.PREVIEW))
+          const browser = await chromium.launch()
+          try {
+            for (const width of [320, 375, 414, 1366]) {
+              const mobile = width < 600
+              const page = await browser.newPage({
+                viewport: {width, height: mobile ? 812 : 900}, isMobile: mobile, hasTouch: mobile,
+                ...(mobile ? {userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/129.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.50'} : {})
+              })
+              const errors=[]
+              page.on('pageerror',e=>errors.push(e.name))
+              await page.route('**/*', r => {
+                if (new URL(r.request().url()).origin==='http://127.0.0.1:39936') return r.continue()
+                errors.push('external request')
+                return r.abort()
+              })
+              const start=Date.now()
+              await page.goto('http://127.0.0.1:39936/quick')
+              const go=page.getByRole('button',{name:'预览 3 个问题',exact:true})
+              await go.waitFor({timeout:8000})
+              await page.getByText(/自动检测暂未开放/).waitFor({timeout:8000})
+              const ms=Date.now()-start
+              assert.equal(await page.getByLabel('企业或品牌名称').inputValue(),'')
+              const check=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+              await check()
+              if (width===375||width===1366) preview('W'+width,await page.screenshot({type:'jpeg',quality:65}))
+              await page.getByLabel('企业或品牌名称').fill('合成澄湖工业设备有限公司')
+              await go.click({timeout:8000})
+              await page.locator('.q-sheet li').nth(2).waitFor({timeout:8000})
+              assert.equal(await page.locator('.q-sheet li').count(),3)
+              await check()
+              await page.getByRole('checkbox').check({timeout:8000})
+              await page.getByRole('button',{name:'确认并保存问题清单'}).click({timeout:8000})
+              await page.getByText('待人工复核',{exact:true}).waitFor({timeout:8000})
+              await page.reload()
+              await page.getByText('待人工复核',{exact:true}).waitFor({timeout:8000})
+              await check()
+              assert.deepEqual(errors,[])
+              console.log('Loopback first use and refresh',width,ms,'ms')
+              await page.close()
+            }
+          } finally {
+            await browser.close()
+          }
+          JS
+          kill -TERM "$api"
+          wait "$api"
+          trap - EXIT
