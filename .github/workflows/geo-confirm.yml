@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 1b8547c61a3042431ac1861b3e36555b20915d25
+          ref: 467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
@@ -20,7 +20,7 @@ jobs:
       - name: Confirm isolated checkout
         run: |
           git rev-parse HEAD
-          test "$(git rev-parse HEAD)" = "1b8547c61a3042431ac1861b3e36555b20915d25"
+          test "$(git rev-parse HEAD)" = "467486ec2b026d9fcb23caa2a5c2ca6eb49d2efd"
           test -z "$(git status --porcelain)"
           test ! -e .env
           df -h .
@@ -30,6 +30,8 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
           sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk
       - run: npm ci
+      - run: npm audit --package-lock-only
+      - run: npm audit --package-lock-only --omit=dev
       - run: npx playwright install chromium --with-deps
       - run: npm run verify
       - run: git diff --exit-code --stat
