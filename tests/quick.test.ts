@@ -243,3 +243,29 @@ test('商业模式核对公示主体和受理渠道，禁止未配置时收集�
     await context.close()
   }
 })
+
+test('有效咨询仍在时先保留初查和自助撤回入口，撤回后才可删除', async () => {
+  const ctx = await fixture()
+  try {
+    const owner = await ctx.visitor()
+    const task = (await owner.post({ ...input, external: false })).json()
+    const path = '/' + task.id
+    const data = { contact: '13900000008', consent: true }
+    const result = await owner.post(data, path + '/lead')
+    assert.equal(result.statusCode, 200)
+    const receipt = result.json().id
+    assert.ok(receipt)
+    const blocked = await owner.post({}, path + '/delete')
+    assert.equal(blocked.statusCode, 409)
+    assert.match(blocked.body, /先撤回/)
+    assert.equal((await owner.read(task.id)).json().receipt, receipt)
+    assert.equal(ctx.db.count('SELECT count(*) n FROM sales_leads'), 1)
+    assert.equal((await owner.post({}, path + '/lead/revoke')).statusCode, 200)
+    assert.equal(ctx.db.count('SELECT count(*) n FROM sales_leads'), 0)
+    assert.equal((await owner.post({}, path + '/delete')).statusCode, 200)
+    assert.equal((await owner.read(task.id)).statusCode, 404)
+    assert.equal(ctx.db.count('SELECT count(*) n FROM public_costs'), 0)
+  } finally {
+    await ctx.close()
+  }
+})

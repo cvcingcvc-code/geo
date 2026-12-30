@@ -1,0 +1,19 @@
+name: GEO focused regression
+on:
+  push:
+    branches: ['fix/geo-crosscheck-20261230']
+    paths-ignore: ['docs/**', '*.md']
+permissions:
+  contents: read
+jobs:
+  consent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: node --import tsx --test tests/quick.test.ts tests/rc-funds.test.ts tests/sales.test.ts
