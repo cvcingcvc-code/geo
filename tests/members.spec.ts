@@ -32,7 +32,27 @@ test('两个独立的正式账号从建档、授权到客户访问、撤销与�
   try {
     await login(p, admin.username, password)
     await expect(p.getByText('创建第一家企业')).toBeVisible()
+    const menu = p.locator('.sidebar nav button')
+    await expect(menu).toHaveCount(15)
+    await expect(menu.filter({ hasText: '检测中心' })).toBeDisabled()
+    await expect(p.getByText('运营演练', { exact: true })).toHaveCount(0)
+    await fits(p)
+    for (const [path, title] of [
+      ['/quick', '能找到你的企业吗'],
+      ['/sales', '销售管理'],
+      ['/entitlements', '服务与合同权益'],
+      ['/control', '全站费用控制'],
+    ]) {
+      const link = p.locator('.setup-links a[href="' + path + '"]')
+      await expect(link).toBeVisible()
+      await link.click()
+      await expect(p.locator('h1')).toContainText(title)
+      await p.goto(origin + '/login')
+      await expect(p.getByText('创建第一家企业')).toBeVisible()
+    }
     await create('未授权的模拟企业甲')
+    await expect(menu.filter({ hasText: '检测中心' })).toBeEnabled()
+    await expect(p.locator('.setup-links')).toHaveCount(0)
     await create('允许访问的模拟企业乙')
     await btn(p, '添加成员').click()
     await p.getByLabel('登录账号').fill('client.test')
@@ -60,6 +80,7 @@ test('两个独立的正式账号从建档、授权到客户访问、撤销与�
     await expect(client.getByText('允许访问的模拟企业乙')).toHaveCount(0)
     await login(client, 'client.test', customerPassword)
     await expect(client.getByText('暂无可访问的企业')).toBeVisible()
+    await expect(client.locator('.setup-links, .sidebar nav button')).toHaveCount(0)
     await btn(p, '添加成员').click()
     await p.getByLabel('账号来源').selectOption('existing')
     await p.getByLabel('登录账号').fill('client.test')
