@@ -1,0 +1,35 @@
+name: GEO clean verification on Ubuntu 24
+on:
+  push:
+    branches: ['qa/geo-visual-20261230']
+    paths: ['.github/workflows/geo-confirm.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 1b8547c61a3042431ac1861b3e36555b20915d25
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Confirm isolated checkout
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "1b8547c61a3042431ac1861b3e36555b20915d25"
+          test -z "$(git status --porcelain)"
+          test ! -e .env
+          df -h .
+          node --version
+      - name: Install CJK fonts
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+          sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends fonts-noto-cjk
+      - run: npm ci
+      - run: npx playwright install chromium --with-deps
+      - run: npm run verify
+      - run: git diff --exit-code --stat
